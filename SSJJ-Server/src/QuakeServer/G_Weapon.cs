@@ -145,9 +145,9 @@ namespace SSJJ.Server.QuakeServer
             {
                 if ((isMelee || isRifleMeleeSecondary) && secondaryDown)
                 {
-                    if (shooter.ClientTime < shooter.NextSecondaryAttackTimer) return false;
+                    if (shooter.ClientTime <= shooter.NextSecondaryAttackTimer) return false;
                 }
-                else if (shooter.ClientTime < shooter.NextAttackTimer)
+                else if (shooter.ClientTime <= shooter.NextAttackTimer)
                 {
                     return false;
                 }

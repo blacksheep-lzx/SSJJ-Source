@@ -38,7 +38,7 @@ namespace SSJJ.Server.Config
         public int ClipPerShot { get; init; } = 1;
         public float ShotDistance { get; init; } = 20000f;
         public float DefaultAccuracy { get; init; } = 0.2f;
-        internal WeaponBallistics? Ballistics { get; init; }
+        internal WeaponBallistics? Ballistics { get; set; }
         public int SlashSlashMs { get; init; } = 400;
         public int SlashStabMs { get; init; } = 500;
         public int StabStabMs { get; init; } = 850;
@@ -183,13 +183,6 @@ namespace SSJJ.Server.Config
             if (!File.Exists(path)) return;
             using var doc = JsonDocument.Parse(File.ReadAllText(path));
             if (!doc.RootElement.TryGetProperty("rows", out var rows) || rows.ValueKind != JsonValueKind.Array) return;
-            string sharedConfigPath = Path.Combine(Path.GetDirectoryName(path)!, "predicableConfig.xml");
-            var sharedWeapons = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            if (File.Exists(sharedConfigPath))
-            {
-                foreach (var key in XDocument.Load(sharedConfigPath).Descendants("weaponKey"))
-                    sharedWeapons.Add(key.Value.Trim());
-            }
             foreach (var row in rows.EnumerateArray())
             {
                 string name = Str(row, "Name");
@@ -223,7 +216,7 @@ namespace SSJJ.Server.Config
                     ClipPerShot = Math.Max(0, Int(row, "ClipPerShot", isMelee ? 0 : 1)),
                     ShotDistance = Math.Max(120f, Float(row, "ShotDistParam", isMelee ? 280f : 20000f)),
                     DefaultAccuracy = Float(row, "DefaultAccuracy", 0.2f),
-                    Ballistics = sharedWeapons.Contains(name) ? null : WeaponBallistics.FromTable(
+                    Ballistics = isMelee ? null : WeaponBallistics.FromTable(
                         attackType, Str(row, "AccuracyType"), Str(row, "AccuracyParam"),
                         Float(row, "AccuracyDivisor", -1f), Float(row, "AccuracyOffset", 0f), Float(row, "MaxInaccuracy", 0f),
                         Str(row, "SpreadType"), Str(row, "SpreadParam"), Float(row, "SpreadScaleY", 1f),
@@ -269,6 +262,22 @@ namespace SSJJ.Server.Config
                         {
                             def.MaxSpeed = parts[0];
                         }
+                    }
+
+                    string kbType = el.Element("kickBackType")?.Value?.Trim() ?? "";
+                    string kbArgs = el.Element("kickBackArgs")?.Value?.Trim() ?? "";
+                    if (!def.IsMelee && !string.IsNullOrEmpty(kbArgs))
+                    {
+                        string spType = el.Element("spreadType")?.Value?.Trim() ?? "";
+                        string spArgs = el.Element("spreadArgs")?.Value?.Trim() ?? "";
+                        string accType = el.Element("accuracyType")?.Value?.Trim() ?? "None";
+                        string accArgs = el.Element("accuracyArgs")?.Value?.Trim() ?? "";
+                        float divisor = float.TryParse(el.Element("accuracyDivisor")?.Value, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float dv) ? dv : -1f;
+                        float offset = float.TryParse(el.Element("accuracyOffset")?.Value, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float ov) ? ov : 0f;
+                        float maxInacc = float.TryParse(el.Element("maxInaccuracy")?.Value, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float mv) ? mv : 0f;
+                        float scaleY = float.TryParse(el.Element("spreadScaleY")?.Value, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float sy) ? sy : 1f;
+                        var xmlBallistics = WeaponBallistics.FromTable(def.AttackType, accType, accArgs, divisor, offset, maxInacc, spType, spArgs, scaleY, kbType, kbArgs);
+                        if (xmlBallistics != null) def.Ballistics = xmlBallistics;
                     }
                 }
             }

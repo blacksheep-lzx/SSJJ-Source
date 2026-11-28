@@ -15,19 +15,31 @@ internal sealed class WeaponBallistics(
         string attackType, string accuracyType, string accuracyArgs, float divisor, float offset, float maxInaccuracy,
         string spreadType, string spreadArgs, float verticalScale, string recoilType, string recoilArgs)
     {
-        if (attackType is not ("Rifle" or "Pistol" or "SniperRifle" or "ShotGun")) return null;
-        if (accuracyType is not ("Normal" or "Submachine" or "Pistol" or "None")) return null;
-        int spreadLength = spreadType switch { "Rifle" => 2, "Pistol" => 4, "Pistol1" => 1, "Sniper" => 6, _ => 0 };
-        int recoilLength = recoilType switch { "Rifle" => 28, "Sniper" => 1, _ => 0 };
-        if (spreadLength == 0 || recoilLength == 0) return null;
-        if (!TryReadParameters(spreadArgs, spreadLength, out var spread)
-            || !TryReadParameters(recoilArgs, recoilLength, out var recoil)) return null;
-        float[] accuracy = [];
-        if (accuracyType == "Pistol" && (!TryReadParameters(accuracyArgs, 3, out accuracy) || accuracy[2] > accuracy[1]))
-            return null;
+        if (string.IsNullOrWhiteSpace(recoilArgs)) return null;
+        string effAccType = accuracyType is ("Normal" or "Submachine" or "Pistol" or "None") ? accuracyType : "None";
+        int recoilLength = recoilType switch
+        {
+            "Rifle" => 28,
+            "Sniper" or "SinglePistol" => 1,
+            _ => recoilArgs.Split(',').Length is 28 or 1 ? recoilArgs.Split(',').Length : 0
+        };
+        if (recoilLength == 0 || !TryReadParameters(recoilArgs, recoilLength, out var recoil)) return null;
 
-        return new WeaponBallistics(accuracyType, accuracy, divisor, offset, maxInaccuracy,
-            spreadType, spread, verticalScale, recoil, attackType == "Pistol");
+        int spreadLength = spreadType switch { "Rifle" => 2, "Pistol" => 4, "Pistol1" or "Fixed" => 1, "Sniper" => 6, _ => 0 };
+        string effSpreadType = spreadType;
+        float[] spread;
+        if (spreadLength == 0 || !TryReadParameters(spreadArgs, spreadLength, out spread))
+        {
+            effSpreadType = "Fixed";
+            spread = [0.02f];
+        }
+
+        float[] accuracy = [];
+        if (effAccType == "Pistol" && (!TryReadParameters(accuracyArgs, 3, out accuracy) || accuracy[2] > accuracy[1]))
+            effAccType = "None";
+
+        return new WeaponBallistics(effAccType, accuracy, divisor, offset, maxInaccuracy,
+            effSpreadType, spread, verticalScale, recoil, attackType == "Pistol");
     }
 
     private static bool TryReadParameters(string value, int count, out float[] parameters)

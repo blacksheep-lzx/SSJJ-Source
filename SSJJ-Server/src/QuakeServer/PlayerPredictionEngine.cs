@@ -373,14 +373,25 @@ namespace SSJJ.Server.QuakeServer
                 p.LeftViewAnim = p.ViewAnim;
                 p.LeftViewAnimSpeed = 1.0f;
                 p.ViewAnimRemainMs = GetDefaultViewAnimDurationMs(wDef, p.ViewAnim);
+                if (wDef.IsMelee || wDef.IsThrowable || isSecondary)
+                {
+                    return;
+                }
                 if (ballistics != null)
                 {
                     ballistics.ApplyRecoil(p, atkMs);
                 }
                 else
                 {
-                    p.DecayTime = Math.Max(40, atkMs / 2);
-                    p.PunchPitch = Math.Max(-8f, p.PunchPitch - (wDef.WeaponType == 5 ? 2.5f : 0.65f));
+                    // Official client uses positive PunchPitch (upward) and only sets DecayTime when hitting upMax.
+                    float step = wDef.WeaponType == 5 ? 2.5f : 0.45f;
+                    float upMax = wDef.WeaponType == 5 ? 5.0f : 3.5f;
+                    p.PunchPitch += step;
+                    if (p.PunchPitch > upMax + atkMs * 0.01f)
+                    {
+                        p.PunchPitch = upMax;
+                        p.DecayTime = Math.Max(40, atkMs / 2);
+                    }
                     float maxAcc = wDef.WeaponType == 5 ? 0.65f : 0.45f;
                     p.WeaponAccuracy = Math.Min(maxAcc, wDef.DefaultAccuracy + p.ShotsFired * 0.025f);
                 }
