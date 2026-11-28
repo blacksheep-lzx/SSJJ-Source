@@ -43,19 +43,26 @@ namespace SSJJ.Server.Config
         public static BspMapData Load(int sceneId, string battleClientDir)
         {
             var data = new BspMapData { MapId = sceneId };
-            string streaming = Path.Combine(battleClientDir, "SSJJ_BattleClient_Unity_Data", "StreamingAssets");
-            string[] candidates = sceneId >= 100000
-                ? new[]
+            var searchRoots = new List<string>();
+            string? envBspDir = Environment.GetEnvironmentVariable("SSJJ_BSP_DIR");
+            if (!string.IsNullOrWhiteSpace(envBspDir)) searchRoots.Add(envBspDir);
+            string projectRoot = ServerConfig.ResolveDefaultProjectRoot();
+            searchRoots.Add(Path.Combine(projectRoot, "extracted", "bsp"));
+            if (!string.IsNullOrWhiteSpace(battleClientDir))
+            {
+                searchRoots.Add(Path.Combine(battleClientDir, "SSJJ_BattleClient_Unity_Data", "StreamingAssets"));
+            }
+
+            var candidates = new List<string>();
+            foreach (string root in searchRoots)
+            {
+                candidates.Add(Path.Combine(root, $"map{sceneId}", "model.bsp.raw"));
+                candidates.Add(Path.Combine(root, $"map{sceneId}", "data", "model.bsp.raw.bytes"));
+                if (sceneId < 100000)
                 {
-                    Path.Combine(streaming, $"map{sceneId}", "model.bsp.raw"),
-                    Path.Combine(streaming, $"map{sceneId}", "data", "model.bsp.raw.bytes"),
+                    candidates.Add(Path.Combine(root, $"map{sceneId % 1000}", "model.bsp.raw"));
                 }
-                : new[]
-                {
-                    Path.Combine(streaming, $"map{sceneId}", "model.bsp.raw"),
-                    Path.Combine(streaming, $"map{sceneId}", "data", "model.bsp.raw.bytes"),
-                    Path.Combine(streaming, $"map{sceneId % 1000}", "model.bsp.raw"),
-                };
+            }
 
             string? path = null;
             foreach (var c in candidates)

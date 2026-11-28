@@ -8,7 +8,7 @@ public class BuildFullStorage {
         byte[] b = Files.readAllBytes(Paths.get("../cache/gamedata1.amf3"));
         Map<?, ?> m = (Map<?, ?>) new Amf3Decoder(b).decodeOne();
 
-        File sf = new File("d:/逆向/SSJJ双塔惊魂/_work/storage_grand_slam.bin");
+        File sf = Paths.get("../../storage_grand_slam.bin").toAbsolutePath().normalize().toFile();
         ByteArrayOutputStream baos = new ByteArrayOutputStream(1024 * 1024 * 8);
         DataOutputStream dos = new DataOutputStream(baos);
 

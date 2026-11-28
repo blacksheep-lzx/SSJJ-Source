@@ -64,6 +64,7 @@ Game-SSJJ/shots/
 Game-SSJJ/UserSettings/
 Game-SSJJ/Assets/Bundles/
 Game-SSJJ/Assets/Plugins/
+SSJJ-Server/Assets/Plugins/
 Game-SSJJ/Assets/StreamingAssets/
 Game-SSJJ/Assets/**/*.asset
 Game-SSJJ/SourceBuild/_entitas_probe/

@@ -555,7 +555,7 @@ namespace SSJJ.Server.Tests
 
         private static void CheckAirborneCorpse()
         {
-            const string client = @"D:\SSJJ-4399\battle\3_64";
+            string client = ServerConfig.ResolveDefaultBattleClientDir();
             var bsp = BspMapData.Load(12, client);
             using var physics = new OfficialPhysicsWorld();
             Assert(physics.Initialize(12, bsp.RawBspBytes), "CheckAirborneCorpse: load native BSP collision world");

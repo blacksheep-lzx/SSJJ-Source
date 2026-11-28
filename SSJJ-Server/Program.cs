@@ -61,12 +61,15 @@ namespace SSJJ.Server
             tables.Load(cfg.ProjectRoot);
 
             var bsp = BspMapData.Load(cfg.MapId, cfg.BattleClientDir);
-            string clipPath = System.IO.Path.Combine(AppContext.BaseDirectory, "Data", "Maps", $"map{cfg.MapId}_clip.json");
-            if (!System.IO.File.Exists(clipPath))
+            string[] clipCandidates =
             {
-                clipPath = System.IO.Path.Combine(cfg.ProjectRoot, "SSJJ-Server", "Data", "Maps", $"map{cfg.MapId}_clip.json");
-            }
-            if (System.IO.File.Exists(clipPath))
+                System.IO.Path.Combine(AppContext.BaseDirectory, "Data", "Maps", $"map{cfg.MapId}_clip.json"),
+                System.IO.Path.Combine(cfg.ProjectRoot, "SSJJ-Server", "Data", "Maps", $"map{cfg.MapId}_clip.json"),
+                System.IO.Path.Combine(AppContext.BaseDirectory, "Data", "Maps", $"map{cfg.MapId}_solid.json"),
+                System.IO.Path.Combine(cfg.ProjectRoot, "SSJJ-Server", "Data", "Maps", $"map{cfg.MapId}_solid.json"),
+            };
+            string? clipPath = clipCandidates.FirstOrDefault(System.IO.File.Exists);
+            if (!string.IsNullOrEmpty(clipPath))
             {
                 Quake3Pmove.CollisionMap = ClipMap.Load(clipPath);
             }

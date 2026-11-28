@@ -119,6 +119,7 @@ class LobbyHostWindow:
             )
             user32.ShowWindow(hwnd, 5)  # SW_SHOW
             user32.SetForegroundWindow(hwnd)
+            user32.SetFocus(child)
             return 0
         if msg in (WM_ACTIVATE, WM_SETFOCUS) and self.child_hwnd:
             if msg == WM_SETFOCUS or (wparam & 0xFFFF) != 0:

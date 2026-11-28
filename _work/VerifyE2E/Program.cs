@@ -460,7 +460,7 @@ internal static class Program
             return (_map12Physics, _map12Nav);
         }
 
-        var bsp = SSJJ.Server.Config.BspMapData.Load(12, @"D:\SSJJ-4399\battle\3_64");
+        var bsp = SSJJ.Server.Config.BspMapData.Load(12, SSJJ.Server.Config.ServerConfig.ResolveDefaultBattleClientDir());
         var physics = new SSJJ.Server.Physics.OfficialPhysicsWorld();
         Assert(physics.Initialize(12, bsp.RawBspBytes), "VerifyE2E initialized Map 12 OfficialPhysicsWorld");
         var nav = new SSJJ.Server.Bots.BspNavGraph();

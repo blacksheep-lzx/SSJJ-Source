@@ -19,35 +19,51 @@ namespace SSJJ.Server.NativeEngine
         /// 从 map{sceneId} 的 model.bsp.raw 中解析出生点
         /// 返回格式：{ X, 水平Z, 高度Y, 阵营(1=CT, 0=T, 2=I), yaw }
         /// </summary>
-        public static List<float[]> LoadMapSpawns(int sceneId, string streamingAssetsDir = @"D:\SSJJ-4399\battle\3_64\SSJJ_BattleClient_Unity_Data\StreamingAssets")
+        public static List<float[]> LoadMapSpawns(int sceneId, string? streamingAssetsDir = null)
         {
             if (s_cache.TryGetValue(sceneId, out var cached)) return cached;
             var list = new List<float[]>();
 
             try
             {
-                string root = Path.Combine(streamingAssetsDir, "map" + sceneId);
-                string path = Path.Combine(root, "model.bsp.raw");
-                if (!File.Exists(path)) path = Path.Combine(root, "data", "model.bsp.raw.bytes");
+                var roots = new List<string>();
+                if (!string.IsNullOrWhiteSpace(streamingAssetsDir) && Directory.Exists(streamingAssetsDir))
+                    roots.Add(streamingAssetsDir);
+                string? envBsp = Environment.GetEnvironmentVariable("SSJJ_BSP_DIR");
+                if (!string.IsNullOrWhiteSpace(envBsp) && Directory.Exists(envBsp))
+                    roots.Add(envBsp);
+                string extractedBsp = Path.Combine(Config.ServerConfig.ResolveDefaultProjectRoot(), "extracted", "bsp");
+                if (Directory.Exists(extractedBsp))
+                    roots.Add(extractedBsp);
+                string defaultSa = Path.Combine(Config.ServerConfig.ResolveDefaultBattleClientDir(), "SSJJ_BattleClient_Unity_Data", "StreamingAssets");
+                if (Directory.Exists(defaultSa))
+                    roots.Add(defaultSa);
+
+                string path = "";
+                foreach (string baseRoot in roots)
+                {
+                    string root = Path.Combine(baseRoot, "map" + sceneId);
+                    string p1 = Path.Combine(root, "model.bsp.raw");
+                    if (File.Exists(p1)) { path = p1; break; }
+                    string p2 = Path.Combine(root, "data", "model.bsp.raw.bytes");
+                    if (File.Exists(p2)) { path = p2; break; }
+                    int altId = sceneId % 1000;
+                    string altPath = Path.Combine(baseRoot, "map" + altId, "model.bsp.raw");
+                    if (File.Exists(altPath)) { path = altPath; break; }
+                }
 
                 if (!File.Exists(path))
                 {
-                    int altId = sceneId % 1000;
-                    string altPath = Path.Combine(streamingAssetsDir, "map" + altId, "model.bsp.raw");
-                    if (File.Exists(altPath))
+                    foreach (string baseRoot in roots)
                     {
-                        path = altPath;
-                    }
-                    else
-                    {
-                        string map1 = Path.Combine(streamingAssetsDir, "map1", "model.bsp.raw");
-                        if (File.Exists(map1)) path = map1;
+                        string map1 = Path.Combine(baseRoot, "map1", "model.bsp.raw");
+                        if (File.Exists(map1)) { path = map1; break; }
                     }
                 }
 
                 if (!File.Exists(path))
                 {
-                    Console.WriteLine($"[SSJJ-Server] Warning: BSP raw missing for map{sceneId}: {path}");
+                    Console.WriteLine($"[SSJJ-Server] Warning: BSP raw missing for map{sceneId}");
                     s_cache[sceneId] = list;
                     return list;
                 }

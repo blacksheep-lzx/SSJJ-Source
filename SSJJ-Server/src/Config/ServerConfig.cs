@@ -125,9 +125,44 @@ namespace SSJJ.Server.Config
         [JsonIgnore] public bool PrintLa { get; set; }
         [JsonIgnore] public string BattleServerIp { get; private set; } = IPAddress.Loopback.ToString();
         [JsonIgnore] public bool TraceProbe { get; set; }
-        [JsonIgnore] public string ResourceBase { get; set; } = "http://127.0.0.1:8080/s3/";
-        [JsonIgnore] public string ProjectRoot { get; set; } = @"D:\逆向\SSJJ双塔惊魂";
-        [JsonIgnore] public string BattleClientDir { get; set; } = @"D:\SSJJ-4399\battle\3_64";
+        [JsonIgnore] public string ResourceBase { get; set; } = Environment.GetEnvironmentVariable("SSJJ_RESOURCE_BASE") ?? "http://127.0.0.1:8080/s3/";
+        [JsonIgnore] public string ProjectRoot { get; set; } = ResolveDefaultProjectRoot();
+        [JsonIgnore] public string BattleClientDir { get; set; } = ResolveDefaultBattleClientDir();
+
+        public static string ResolveDefaultProjectRoot()
+        {
+            string? envRoot = Environment.GetEnvironmentVariable("SSJJ_PROJECT_ROOT");
+            if (!string.IsNullOrWhiteSpace(envRoot) && Directory.Exists(envRoot)) return envRoot;
+            foreach (string start in new[] { Directory.GetCurrentDirectory(), AppContext.BaseDirectory })
+            {
+                var dir = new DirectoryInfo(start);
+                while (dir != null)
+                {
+                    if (File.Exists(Path.Combine(dir.FullName, "SSJJ-Server", "SSJJ-Server.csproj")))
+                    {
+                        return dir.FullName;
+                    }
+                    dir = dir.Parent;
+                }
+            }
+            if (Directory.Exists(@"D:\逆向\SSJJ双塔惊魂")) return @"D:\逆向\SSJJ双塔惊魂";
+            return Directory.GetCurrentDirectory();
+        }
+
+        public static string ResolveDefaultBattleClientDir()
+        {
+            string? envDir = Environment.GetEnvironmentVariable("SSJJ_BATTLE_DIR");
+            if (!string.IsNullOrWhiteSpace(envDir) && Directory.Exists(envDir)) return envDir;
+            foreach (string cand in new[]
+            {
+                @"D:\Game\SSJJ-4399\battle\21_64",
+                @"D:\SSJJ-4399\battle\3_64",
+            })
+            {
+                if (File.Exists(Path.Combine(cand, "SSJJ_BattleClient_Unity.exe"))) return cand;
+            }
+            return @"D:\SSJJ-4399\battle\3_64";
+        }
 
         public List<BagSlotConfig> GetHumanBags(long characterId)
         {
