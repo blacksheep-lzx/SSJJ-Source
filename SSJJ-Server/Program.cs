@@ -789,7 +789,8 @@ namespace SSJJ.Server
                             else
                             {
                                 var respawnBags = cfg.GetHumanBags(p.CharacterId);
-                                int activeBag = Math.Clamp(cfg.GetHumanActiveBag(p.CharacterId), 1, respawnBags.Count);
+                                int preferredBag = p.CurrentBagId > 0 ? p.CurrentBagId : cfg.GetHumanActiveBag(p.CharacterId);
+                                int activeBag = Math.Clamp(preferredBag, 1, respawnBags.Count);
                                 var bagCfg = respawnBags[activeBag - 1];
                                 int slot = meleeOnly ? 3 : 1;
                                 string wName = tables.ResolveWeaponName(bagCfg.GetSlotWeapon(slot), p.Team);
@@ -1219,8 +1220,17 @@ namespace SSJJ.Server
         private static void ApplyWeaponSlotSwitch(ServerConfig cfg, GameTables tables, HumanRuntime human, DecodedUserCmd cmd, bool meleeOnly)
         {
             var p = human.Player;
-            if (p.IsDead) return;
             var bags = cfg.GetHumanBags(p.CharacterId);
+            if (p.IsDead)
+            {
+                if (cmd.BagId >= 1 && cmd.BagId <= bags.Count && cmd.BagId != p.CurrentBagId)
+                {
+                    p.CurrentBagId = cmd.BagId;
+                    cfg.SetHumanActiveBag(p.CharacterId, cmd.BagId);
+                    cfg.PersistSelectedBag(p.CharacterId, cmd.BagId);
+                }
+                return;
+            }
             int bagId = p.CanChangeBag && !p.IsDead && cmd.BagId >= 1 && cmd.BagId <= bags.Count
                 ? cmd.BagId
                 : p.CurrentBagId;
@@ -1286,7 +1296,12 @@ namespace SSJJ.Server
                 return;
             }
 
-            activeLoadout.Switch(p, bagId, sourceSlot, slot, weaponIndex, tables);
+            int prevBagId = p.CurrentBagId;
+            if (activeLoadout.Switch(p, bagId, sourceSlot, slot, weaponIndex, tables) && bagId != prevBagId)
+            {
+                cfg.SetHumanActiveBag(p.CharacterId, bagId);
+                cfg.PersistSelectedBag(p.CharacterId, bagId);
+            }
         }
 
         private static int FindNextThrowableSlot(BagSlotConfig bag, int currentIndex)
