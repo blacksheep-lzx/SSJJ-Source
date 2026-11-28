@@ -85,15 +85,15 @@ namespace SSJJ.Server.QuakeServer
             string wName,
             bool isMeleeOrSecondary,
             bool secondary,
-            int? overrideIntervalMs = null)
+            int? overrideIntervalMs = null,
+            bool isMeleeCombo = false)
         {
             if (isMeleeOrSecondary)
             {
-                int primaryDelay = secondary ? tblDef?.StabSlashMs ?? 850 : tblDef?.SlashSlashMs ?? 400;
-                int secondaryDelay = secondary ? tblDef?.StabStabMs ?? 850 : tblDef?.SlashStabMs ?? 500;
-                shooter.NextAttackTimer = shooter.ClientTime + primaryDelay;
-                shooter.NextSecondaryAttackTimer = shooter.ClientTime + secondaryDelay;
-                if (tables != null && tblDef != null) CombatAnimation.StartAttack(shooter, tables, tblDef, secondary);
+                if (tables != null && tblDef != null) CombatAnimation.StartAttack(shooter, tables, tblDef, secondary, isMeleeCombo);
+                int cooldownMs = CombatAnimation.GetMeleeAttackCooldownMs(tables, tblDef, shooter.ViewAnim, secondary);
+                shooter.NextAttackTimer = shooter.ClientTime + cooldownMs;
+                shooter.NextSecondaryAttackTimer = shooter.ClientTime + cooldownMs;
                 return;
             }
 
@@ -141,7 +141,8 @@ namespace SSJJ.Server.QuakeServer
                 return false;
             }
 
-            if (shooter.ClientTime > 0)
+            bool isMeleeCombo = isMelee && primaryDown && !secondaryDown && CombatAnimation.CanTriggerMeleeCombo(shooter, tables);
+            if (shooter.ClientTime > 0 && !isMeleeCombo)
             {
                 if ((isMelee || isRifleMeleeSecondary) && secondaryDown)
                 {

@@ -1479,6 +1479,7 @@ namespace SSJJ.Server
                     float intervalScale = wDef.AttackIntervalMs > 0
                         ? (float)effIntervalMs / wDef.AttackIntervalMs
                         : 1f;
+                    bool isMeleeCombo = isMelee && isAttack && !isAttack2 && CombatAnimation.CanTriggerMeleeCombo(p, tables);
                     wpn.TryFireEx(p, phys, isAttack, isAttack2, tables, officialPhysics, freeForAll, allEntities,
                         out didFire, out _, positionHistory, shotTimeMs, dmgMul, intervalScale);
                     if (didFire)
@@ -1493,7 +1494,7 @@ namespace SSJJ.Server
                             p.CanChangeBag = false;
                         }
                         G_Weapon.ApplyPostFireState(p, tables, wDef, wDef.Name, isMelee || isMeleeSecondary, isMeleeSecondary,
-                            (!isMelee && !isMeleeSecondary && effIntervalMs > 0) ? effIntervalMs : null);
+                            (!isMelee && !isMeleeSecondary && effIntervalMs > 0) ? effIntervalMs : null, isMeleeCombo);
                     }
                 }
             }

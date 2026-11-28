@@ -92,12 +92,79 @@ internal static class CombatAnimation
                 }
                 return idleState;
 
+            case TORSO_KNIFE_ATTACK1:
+                if (tables != null)
+                {
+                    int raiseDuration = tables.GetViewAnimationDuration(player.CurrentWeaponName, nameof(TORSO_ATTACK_RAISE1));
+                    if (raiseDuration > 0)
+                    {
+                        nextDuration = raiseDuration;
+                        return TORSO_ATTACK_RAISE1;
+                    }
+                }
+                return idleState;
+
+            case TORSO_KNIFE_ATTACK2:
+                if (tables != null)
+                {
+                    int raiseDuration = tables.GetViewAnimationDuration(player.CurrentWeaponName, nameof(TORSO_ATTACK_RAISE2));
+                    if (raiseDuration > 0)
+                    {
+                        nextDuration = raiseDuration;
+                        return TORSO_ATTACK_RAISE2;
+                    }
+                }
+                return idleState;
+
             default:
                 return idleState;
         }
     }
 
-    internal static void StartAttack(PlayerBasicInfo player, GameTables tables, WeaponDef weapon, bool secondary)
+    internal static bool CanTriggerMeleeCombo(PlayerBasicInfo player, GameTables? tables)
+    {
+        if (tables == null) return false;
+        if (player.ViewAnim == TORSO_ATTACK_RAISE)
+        {
+            int raiseDur = tables.GetViewAnimationDuration(player.CurrentWeaponName, nameof(TORSO_ATTACK_RAISE));
+            return raiseDur > 0 && (raiseDur - player.ViewAnimRemainMs) <= 50;
+        }
+        if (player.ViewAnim == TORSO_ATTACK_RAISE1
+            && tables.GetViewAnimationDuration(player.CurrentWeaponName, nameof(TORSO_KNIFE_ATTACK2)) > 0)
+        {
+            int raiseDur = tables.GetViewAnimationDuration(player.CurrentWeaponName, nameof(TORSO_ATTACK_RAISE1));
+            return raiseDur > 0 && (raiseDur - player.ViewAnimRemainMs) <= 50;
+        }
+        return false;
+    }
+
+    internal static int GetMeleeAttackCooldownMs(GameTables? tables, WeaponDef? weapon, int viewAnimState, bool secondary)
+    {
+        if (tables != null && weapon != null)
+        {
+            int dur = viewAnimState switch
+            {
+                TORSO_KNIFE_ATTACK => SumDurations(tables, weapon.Name, nameof(TORSO_KNIFE_ATTACK), nameof(TORSO_ATTACK_RAISE)),
+                TORSO_KNIFE_ATTACK1 => SumDurations(tables, weapon.Name, nameof(TORSO_KNIFE_ATTACK1), nameof(TORSO_ATTACK_RAISE1)),
+                TORSO_KNIFE_ATTACK2 => SumDurations(tables, weapon.Name, nameof(TORSO_KNIFE_ATTACK2), nameof(TORSO_ATTACK_RAISE2)),
+                TORSO_ATTACK2 => tables.GetViewAnimationDuration(weapon.Name, nameof(TORSO_ATTACK2)),
+                TORSO_SECONDARY_ATTACK => tables.GetViewAnimationDuration(weapon.Name, nameof(TORSO_SECONDARY_ATTACK)),
+                _ => 0
+            };
+            if (dur > 0) return dur;
+        }
+        return secondary ? weapon?.StabStabMs ?? 850 : weapon?.SlashSlashMs ?? 400;
+    }
+
+    private static int SumDurations(GameTables tables, string weaponName, string firstAction, string secondAction)
+    {
+        int d1 = tables.GetViewAnimationDuration(weaponName, firstAction);
+        if (d1 <= 0) return 0;
+        int d2 = tables.GetViewAnimationDuration(weaponName, secondAction);
+        return d1 + Math.Max(0, d2);
+    }
+
+    internal static void StartAttack(PlayerBasicInfo player, GameTables tables, WeaponDef weapon, bool secondary, bool isMeleeCombo = false)
     {
         int state;
         string action;
@@ -108,8 +175,34 @@ internal static class CombatAnimation
         }
         else if (weapon.IsMelee)
         {
-            state = player.SpecialMode ? TORSO_ATTACK2 : TORSO_KNIFE_ATTACK;
-            action = player.SpecialMode ? nameof(TORSO_ATTACK2) : nameof(TORSO_KNIFE_ATTACK);
+            if (isMeleeCombo)
+            {
+                if (player.ViewAnim == TORSO_ATTACK_RAISE1 && tables.GetViewAnimationDuration(weapon.Name, nameof(TORSO_KNIFE_ATTACK2)) > 0)
+                {
+                    state = TORSO_KNIFE_ATTACK2;
+                    action = nameof(TORSO_KNIFE_ATTACK2);
+                }
+                else if (tables.GetViewAnimationDuration(weapon.Name, nameof(TORSO_KNIFE_ATTACK1)) > 0)
+                {
+                    state = TORSO_KNIFE_ATTACK1;
+                    action = nameof(TORSO_KNIFE_ATTACK1);
+                }
+                else if (tables.GetViewAnimationDuration(weapon.Name, nameof(TORSO_ATTACK2)) > 0)
+                {
+                    state = TORSO_ATTACK2;
+                    action = nameof(TORSO_ATTACK2);
+                }
+                else
+                {
+                    state = TORSO_KNIFE_ATTACK;
+                    action = nameof(TORSO_KNIFE_ATTACK);
+                }
+            }
+            else
+            {
+                state = TORSO_KNIFE_ATTACK;
+                action = nameof(TORSO_KNIFE_ATTACK);
+            }
         }
         else if (weapon.HasDoubleAttack && player.ShotsFired > 3)
         {
