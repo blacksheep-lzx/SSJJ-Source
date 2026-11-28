@@ -141,6 +141,7 @@ internal static class CombatAnimation
         int duration = tables.GetViewAnimationDuration(weapon.Name, nameof(TORSO_RELOAD));
         if (duration <= 0) return;
         player.Fov = 90;
+        player.CanChangeBag = false;
         player.IsStartReload = true;
         player.ReloadEndTime = player.ClientTime + duration;
         player.NextAttackTimer = player.NextSecondaryAttackTimer = player.ReloadEndTime;

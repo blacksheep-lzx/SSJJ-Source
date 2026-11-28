@@ -631,6 +631,7 @@ namespace SSJJ.Server
                                 && (cmd.Buttons & (ButtonConstant.ThrowWeapon | ButtonConstant.Attack2)) == ButtonConstant.ThrowWeapon
                                 && (prevButtons & ButtonConstant.ThrowWeapon) == 0
                                 && weaponDrops.DropEquipped(human.Player);
+                            if (dropped) human.Player.CanChangeBag = false;
 
                             if (!dropped && !modeCoord.IsWeaponMaster && !modeCoord.IsFlyKnife
                                 && (modeCoord.Biohazard == null || !BiohazardRound.IsInfected(human.Player)))
@@ -645,7 +646,10 @@ namespace SSJJ.Server
                             bool isDefusing = modeCoord.IsPlayerDefusingC4(human.Player, cmd);
                             float cmdDt = Math.Clamp(cmd.FrameInterval, 1, 100) / 1000f;
                             modeCoord.HandlePlayerExplodeCommand(human.Player, cmd, prevButtons, cmdDt, tcp);
-                            skillSystem.ProcessCommand(human.Player, cmd, prevButtons, now, freeForAll, isDefusing, allEntities, tcp);
+                            if (skillSystem.ProcessCommand(human.Player, cmd, prevButtons, now, freeForAll, isDefusing, allEntities, tcp) != null)
+                            {
+                                human.Player.CanChangeBag = false;
+                            }
 
                             if (human.Player.IsDead && !modeCoord.IsPve)
                             {
@@ -1449,6 +1453,7 @@ namespace SSJJ.Server
                 p.TorsoAnim = 23;
                 p.TorsoAnimStartTime = G_Combat.CurrentServerTimeMs;
                 p.TorsoAnimRemainMs = tables.GetTorsoAnimationDuration(p.Career, wDef, "TORSO_THROW");
+                p.CanChangeBag = false;
                 didFire = true;
             }
             else if ((isAttack || isMeleeSecondary) && !p.IsStartReload && p.ReloadEndTime == 0)
@@ -1476,9 +1481,14 @@ namespace SSJJ.Server
                         out didFire, out _, positionHistory, shotTimeMs, dmgMul, intervalScale);
                     if (didFire)
                     {
-                        if (isAttack2 && wDef.IsMelee)
+                        if (isAttack2 && wDef.IsMelee
+                            && skillSystem.TriggerMeleeHeavyDerived(p, wDef, nowSec, freeForAll, allEntities, tcp) > 0)
                         {
-                            skillSystem.TriggerMeleeHeavyDerived(p, wDef, nowSec, freeForAll, allEntities, tcp);
+                            p.CanChangeBag = false;
+                        }
+                        if (!isMelee)
+                        {
+                            p.CanChangeBag = false;
                         }
                         G_Weapon.ApplyPostFireState(p, tables, wDef, wDef.Name, isMelee || isMeleeSecondary, isMeleeSecondary,
                             (!isMelee && !isMeleeSecondary && effIntervalMs > 0) ? effIntervalMs : null);

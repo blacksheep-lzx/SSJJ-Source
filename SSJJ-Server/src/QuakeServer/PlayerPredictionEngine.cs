@@ -231,6 +231,7 @@ namespace SSJJ.Server.QuakeServer
             else if (reloadPressed && !p.IsStartReload && p.MaxClip > 0 && p.CurrentClip < p.MaxClip && p.CurrentCarryClip > 0)
             {
                 int durMs = isShotgun ? 450 : GetDefaultViewAnimDurationMs(wDef, 17);
+                p.CanChangeBag = false;
                 p.IsStartReload = true;
                 p.ReloadEndTime = p.ClientTime + durMs;
                 p.NextAttackTimer = p.ClientTime + durMs;
