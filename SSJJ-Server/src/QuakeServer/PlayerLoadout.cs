@@ -66,10 +66,10 @@ public sealed class PlayerLoadout
         }
     }
 
-    public bool Switch(PlayerBasicInfo player, int bag, int storageSlot, int protocolSlot, int weaponIndex, GameTables tables, bool playRaise = true)
+    public bool Switch(PlayerBasicInfo player, int bag, int storageSlot, int protocolSlot, int weaponIndex, GameTables tables, bool playRaise = true, bool savePrevious = true)
     {
         if (Get(bag, storageSlot) is not { } weapon) return false;
-        SaveEquipped(player);
+        if (savePrevious) SaveEquipped(player);
         Equip(player, bag, protocolSlot, weaponIndex, weapon, tables.GetWeapon(weapon.Name), tables, playRaise);
         return true;
     }

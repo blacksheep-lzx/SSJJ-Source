@@ -777,7 +777,16 @@ namespace SSJJ.Server
                             p.RecoilRunUpMax = false;
                             p.Fov = p.LastFov = 90;
                             p.ResumeZoom = false;
-                            if (weaponDrops != null)
+                            if (modeCoord.IsWeaponMaster || modeCoord.IsFlyKnife)
+                            {
+                                var curDef = tables.GetWeapon(p.CurrentWeaponName);
+                                p.MaxClip = curDef.MaxClip;
+                                p.CurrentClip = curDef.MaxClip;
+                                p.CurrentCarryClip = curDef.MaxCarryClip;
+                                p.IsStartReload = false;
+                                p.ReloadEndTime = 0;
+                            }
+                            else
                             {
                                 var respawnBags = cfg.GetHumanBags(p.CharacterId);
                                 int activeBag = Math.Clamp(cfg.GetHumanActiveBag(p.CharacterId), 1, respawnBags.Count);
@@ -790,7 +799,7 @@ namespace SSJJ.Server
                                 var newLoadout = new PlayerLoadout(respawnBags, tables);
                                 p.Loadout = newLoadout;
                                 human.Loadout = newLoadout;
-                                if (!newLoadout.Switch(p, activeBag, slot, slot, slot, tables, playRaise: false))
+                                if (!newLoadout.Switch(p, activeBag, slot, slot, slot, tables, playRaise: false, savePrevious: false))
                                 {
                                     PlayerLoadout.Equip(p, activeBag, slot, slot, CarriedWeapon.FromConfig(wName, wSkin, wDef), wDef, tables, playRaise: false);
                                 }
@@ -1256,11 +1265,14 @@ namespace SSJJ.Server
 
             if (bagId == p.CurrentBagId && slot == p.CurrentWeapon && weaponIndex == p.CurrentWeaponIndex) return;
 
+            var activeLoadout = p.Loadout ?? human.Loadout;
+            human.Loadout = activeLoadout;
+
             if (slot == 5)
             {
                 if (p.HasC4)
                 {
-                    human.Loadout.SaveEquipped(p);
+                    activeLoadout.SaveEquipped(p);
                     p.CurrentBagId = bagId;
                     p.CurrentWeapon = 5;
                     p.CurrentWeaponIndex = 5;
@@ -1274,7 +1286,7 @@ namespace SSJJ.Server
                 return;
             }
 
-            human.Loadout.Switch(p, bagId, sourceSlot, slot, weaponIndex, tables);
+            activeLoadout.Switch(p, bagId, sourceSlot, slot, weaponIndex, tables);
         }
 
         private static int FindNextThrowableSlot(BagSlotConfig bag, int currentIndex)

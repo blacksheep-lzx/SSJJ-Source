@@ -993,10 +993,10 @@ namespace SSJJ.Server.GameModes
                     var bags = _cfg.GetHumanBags(hp.CharacterId);
                     hp.Loadout = new PlayerLoadout(bags, _tables);
                     int bagId = Math.Clamp(hp.CurrentBagId, 1, bags.Count);
-                    if (!hp.Loadout.Switch(hp, bagId, 1, 1, 1, _tables, playRaise: false) &&
-                        !hp.Loadout.Switch(hp, bagId, 2, 2, 2, _tables, playRaise: false))
+                    if (!hp.Loadout.Switch(hp, bagId, 1, 1, 1, _tables, playRaise: false, savePrevious: false) &&
+                        !hp.Loadout.Switch(hp, bagId, 2, 2, 2, _tables, playRaise: false, savePrevious: false))
                     {
-                        hp.Loadout.Switch(hp, bagId, 3, 3, 3, _tables, playRaise: false);
+                        hp.Loadout.Switch(hp, bagId, 3, 3, 3, _tables, playRaise: false, savePrevious: false);
                     }
                 }
 
