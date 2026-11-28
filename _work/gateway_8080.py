@@ -37,16 +37,29 @@ LOCAL_LOBBY_PATCHED = os.path.join(ROOT_DIR, "_work", "_probe3", "Lobby_29b1b7b7
 # Official original only. The diag_asm build injects RemoteLogPost probes into
 # LobbyLoader.bytesLoadComplete and must not be used for render validation.
 LOCAL_LOBBY = os.environ.get('SSJJ_LOBBY_SWF') or LOCAL_LOBBY_ORIGINAL
-# A/B 开关：SSJJ_LOBBY_SWF=<路径> 可强制指定要发的 Lobby 本体。
-# 默认固定为官方未插桩 Lobby_0312bff9…swf；diag_asm 仅作为历史诊断产物保留，
-# 不再参与默认分发。其文件名 hash 与自身字节一致，md5 首请求即通过。
-LOCAL_RESC_LOCAL = os.path.join(ROOT_DIR, "_work", "lobby_host", "res_config_local.xml")
+if not os.path.isfile(LOCAL_LOBBY):
+    _lobby_air_dir = os.path.join(ROOT_DIR, "_work", "lobby_air")
+    if os.path.isdir(_lobby_air_dir):
+        for _fn in sorted(os.listdir(_lobby_air_dir)):
+            if _fn.startswith("Lobby_") and _fn.endswith(".swf"):
+                LOCAL_LOBBY = os.path.join(_lobby_air_dir, _fn)
+                break
+LOCAL_RESC_LOCAL = os.environ.get('SSJJ_RES_CONFIG_LOCAL') or os.path.join(ROOT_DIR, "_work", "lobby_host", "res_config_local.xml")
 MAIN_VIEW_DEC = os.path.join(ROOT_DIR, "_work", "lobby_ui", "view_dec", "mainView.dec.xml")
 
-UNITY_VERSION = "76376c1d1efcf9fdc47cba965130b916_20261022110940"
-UNITY_MIRROR = r"D:\SSJJ\asset_mirror\Windows"
-UNITY_CACHE = r"D:\SSJJ\cache"
-UNITY_MANIFEST = os.path.join(UNITY_MIRROR, "AssetBundles_" + UNITY_VERSION + "2019.manifest")
+_TOOLS_DIR = os.path.join(ROOT_DIR, "tools")
+if _TOOLS_DIR not in sys.path:
+    sys.path.insert(0, _TOOLS_DIR)
+from local_runtime import LocalCdnProxy, resolve_battle_dir as _resolve_battle_dir
+
+UNITY_MIRROR = os.environ.get("SSJJ_UNITY_MIRROR", r"D:\SSJJ\asset_mirror\Windows")
+UNITY_CACHE = os.environ.get("SSJJ_UNITY_CACHE", r"D:\SSJJ\cache")
+CDN_PROXY = LocalCdnProxy(ROOT_DIR, UNITY_MIRROR, UNITY_CACHE)
+UNITY_VERSION = CDN_PROXY.unity_version
+UNITY_MANIFEST = CDN_PROXY.unity_manifest
+CDN_CACHE_DIR = CDN_PROXY.cdn_cache_dir
+LOCAL_PRELOAD = CDN_PROXY.local_preload
+CDN_PROXY_ENABLED = CDN_PROXY.enabled
 RESOURCE_ROOT = os.path.join(ROOT_DIR, "资源全集")
 LOG_FILE = os.path.join(ROOT_DIR, "Game-SSJJ-logs", "gateway.log")
 
@@ -66,8 +79,7 @@ except Exception:
     pass
 
 os.makedirs(CACHE, exist_ok=True)
-os.makedirs(UNITY_MIRROR, exist_ok=True)
-os.makedirs(UNITY_CACHE, exist_ok=True)
+os.makedirs(CDN_CACHE_DIR, exist_ok=True)
 os.makedirs(os.path.dirname(LOG_FILE), exist_ok=True)
 
 # --- Authoritative resource contract -------------------------------------
@@ -186,8 +198,11 @@ def _index_bundle_tree(root_dir):
 
 def index_assets():
     global WEAPON_3D_FALLBACK, PATCHED_MANIFEST_BYTES
-    battle_sa = r"D:\SSJJ-4399\battle\3_64\SSJJ_BattleClient_Unity_Data\StreamingAssets\AssetBundles\Windows"
-    _index_bundle_tree(battle_sa)
+    for cand in (_resolve_battle_dir(ROOT_DIR), r"D:\SSJJ-4399\battle\3_64"):
+        battle_sa = os.path.join(cand, "SSJJ_BattleClient_Unity_Data", "StreamingAssets", "AssetBundles", "Windows")
+        _index_bundle_tree(battle_sa)
+    _index_bundle_tree(CDN_CACHE_DIR)
+    _index_bundle_tree(UNITY_MIRROR)
     _index_bundle_tree(RESOURCE_ROOT)
 
     if os.path.isdir(RESOURCE_ROOT):
@@ -212,11 +227,12 @@ def index_assets():
                             WEAPON_3D_FALLBACK = fp
 
     for cache_dir in (
+        LOCAL_PRELOAD,
         UNITY_CACHE,
         r"C:\Users\Mahuilai\AppData\LocalLow\Wooduan\生死狙击微端战斗\Preload",
         r"C:\Users\Mahuilai\AppData\LocalLow\Wooduan\创想兵团\Preload",
     ):
-        if os.path.isdir(cache_dir):
+        if cache_dir and os.path.isdir(cache_dir):
             for fn in os.listdir(cache_dir):
                 fp = os.path.join(cache_dir, fn)
                 if os.path.isfile(fp):
@@ -227,7 +243,10 @@ def index_assets():
                     if os.path.isfile(subdata) and len(fn) == 32:
                         HASH_POOL[fn.lower()] = subdata
 
-    if os.path.isfile(UNITY_MANIFEST):
+    if os.path.isfile(UNITY_MANIFEST) and CDN_PROXY_ENABLED:
+        PATCHED_MANIFEST_BYTES = open(UNITY_MANIFEST, 'rb').read()
+        print(f"[Gateway] Loaded local manifest verbatim ({len(PATCHED_MANIFEST_BYTES)} bytes); CDN proxy -> {CDN_PROXY.cdn_base}", flush=True)
+    elif os.path.isfile(UNITY_MANIFEST):
         try:
             m_txt = open(UNITY_MANIFEST, 'r', encoding='utf-8', errors='replace').read()
             patched_cnt = 0
@@ -246,7 +265,8 @@ def index_assets():
             print(f"[Gateway] Patched {patched_cnt} manifest bundle hashes to match local disk bundles.", flush=True)
         except Exception as e:
             print(f"[Gateway] Manifest patch warn: {e}", flush=True)
-    print(f"[Gateway] Master Asset Pool ready: {len(ASSET_POOL)} keys, {len(HASH_POOL)} hashes mapped! (100% OFFLINE)", flush=True)
+    mode_tag = f"CACHE+CDN_PROXY({CDN_PROXY.cdn_base})" if CDN_PROXY_ENABLED else "100% OFFLINE"
+    print(f"[Gateway] Master Asset Pool ready: {len(ASSET_POOL)} keys, {len(HASH_POOL)} hashes mapped! ({mode_tag})", flush=True)
 
 index_assets()
 
@@ -668,10 +688,16 @@ class GatewayHandler(http.server.SimpleHTTPRequestHandler):
             return
 
         if p.endswith('version.php'):
-            self._serve_bytes(UNITY_VERSION.encode(), 'text/plain')
+            ver_file, ver_bytes = CDN_PROXY.resolve_version_file_or_bytes(log_fn=log_req)
+            if ver_file:
+                return self._serve(ver_file, 'text/plain')
+            self._serve_bytes(ver_bytes, 'text/plain')
             return
 
         if 'AssetBundles_' in p and p.endswith('.manifest'):
+            cached_m = CDN_PROXY.resolve_manifest_file(os.path.basename(p), log_fn=log_req)
+            if cached_m:
+                return self._serve(cached_m, 'text/xml')
             if PATCHED_MANIFEST_BYTES is not None:
                 return self._serve_bytes(PATCHED_MANIFEST_BYTES, 'text/xml')
             if os.path.isfile(UNITY_MANIFEST):
@@ -703,13 +729,17 @@ class GatewayHandler(http.server.SimpleHTTPRequestHandler):
                 if os.path.isfile(ll_data):
                     return self._serve(ll_data, 'application/octet-stream')
 
-            local = os.path.join(UNITY_MIRROR, name.replace('/', os.sep))
+            local = CDN_PROXY.lookup_local_windows_asset(name, target_md5, HASH_POOL) or os.path.join(UNITY_MIRROR, name.replace('/', os.sep))
             if os.path.isfile(local):
                 return self._serve(local, 'application/octet-stream')
 
             c_name = os.path.join(UNITY_CACHE, os.path.basename(name))
             if os.path.isfile(c_name):
                 return self._serve(c_name, 'application/octet-stream')
+
+            fetched = CDN_PROXY.fetch_windows_asset(name, HASH_POOL, ASSET_POOL, log_fn=log_req)
+            if fetched:
+                return self._serve(fetched, 'application/octet-stream')
 
             clean_name = name.split('$')[0].rstrip('/')
             base_key = os.path.basename(clean_name)
@@ -721,7 +751,12 @@ class GatewayHandler(http.server.SimpleHTTPRequestHandler):
             return self.send_error(404)
 
         if p == 'config/hall_config.xml': return self._serve(LOCAL_HALL, 'text/xml')
-        if p.startswith('Lobby_') and p.endswith('.swf'): return self._serve(LOCAL_LOBBY, 'application/x-shockwave-flash')
+        if p.startswith('Lobby_') and p.endswith('.swf'):
+            cand_swf = os.path.join(ROOT_DIR, '_work', 'lobby_air', p)
+            swf_path = cand_swf if os.path.isfile(cand_swf) else (LOCAL_LOBBY if os.path.isfile(LOCAL_LOBBY) else CDN_PROXY.fetch_lobby_asset(p, PRISTINE_DIR, log_fn=log_req))
+            if swf_path:
+                return self._serve(swf_path, 'application/x-shockwave-flash', preserve_bytes=True)
+            return self.send_error(404, "Lobby SWF missing")
 
         if p == 'FLUI_ASSETS_dec.swf':
             return self._serve(os.path.join(ROOT_DIR, '_work', 'lobby_host', 'cache', 'FLUI_ASSETS_dec.swf'), 'application/x-shockwave-flash')
@@ -731,7 +766,7 @@ class GatewayHandler(http.server.SimpleHTTPRequestHandler):
             return self._serve(os.path.join(ROOT_DIR, '_work', 'lobby_host', 'cache_prepared', 'resource_flas_RightButtonAssets_bf3fe9c74d592220229f27b11e534ed6.swf'), 'application/x-shockwave-flash')
         if p == 'HallModelAssets_dec.swf':
             return self._serve(os.path.join(ROOT_DIR, '_work', 'lobby_host', 'cache_prepared', 'resource_flas_HallModelAssets_051e678bb680fd0609ad61503d71d9da.swf'), 'application/x-shockwave-flash')
-        if p == 'config/res_config_38a3d077fefc79e447d6ea3efe8c8f66.xml':
+        if p.startswith('config/res_config_') and p.endswith('.xml'):
             return self._serve_bytes(res_config_bytes(), 'text/xml')
 
         declared = RES_CONTRACT.get(p)
@@ -744,11 +779,17 @@ class GatewayHandler(http.server.SimpleHTTPRequestHandler):
                     asset = None
             else:
                 asset, status = LOBBY_ASSETS.lookup(p, declared)
+                if asset is None:
+                    fetched = CDN_PROXY.fetch_lobby_asset(p, PRISTINE_DIR, log_fn=log_req)
+                    if fetched:
+                        asset, status = LOBBY_ASSETS.lookup(p, declared)
+                        if asset is None and os.path.isfile(fetched):
+                            asset, status = Path(fetched), "proxied"
             if asset is None:
                 return self.send_error(404, f"Lobby asset {status}")
             # Hashed or signed assets must reach AIR byte for byte. The
             # legacy AVM2 normalization still applies to dynamic icon SWFs.
-            return self._serve(asset, preserve_bytes=declared is not None or status == "matched")
+            return self._serve(asset, preserve_bytes=declared is not None or status in ("matched", "proxied"))
 
         key = p.replace('/', '_')
         # TitleIcon handling
@@ -785,6 +826,10 @@ class GatewayHandler(http.server.SimpleHTTPRequestHandler):
                 if 'KillIcon' in f and f.endswith('.swf') and os.path.getsize(os.path.join(CACHE, f)) >= 500:
                     log_req(f"    !! fallback {p} -> {f}")
                     return self._serve(os.path.join(CACHE, f), 'application/x-shockwave-flash')
+
+        fetched = CDN_PROXY.fetch_lobby_asset(p, PRISTINE_DIR, log_fn=log_req)
+        if fetched:
+            return self._serve(fetched, preserve_bytes=True)
 
         # 100% Zero-latency Offline: Never wait on external CDN
         self.send_error(404)

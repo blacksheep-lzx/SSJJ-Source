@@ -18,28 +18,44 @@ import os, sys, time, subprocess, socket, json, re, struct, threading, ctypes, s
 from ctypes import wintypes
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-LOBBY_DIR = r"D:\SSJJ\SSJJ-4399\Lobby"
+_TOOLS_DIR = os.path.join(ROOT, "tools")
+if _TOOLS_DIR not in sys.path:
+    sys.path.insert(0, _TOOLS_DIR)
+from local_runtime import (
+    detect_default_lobby_swf as _detect_default_lobby_swf_helper,
+    ensure_lobby_runtime_ready,
+    resolve_java_tool as _resolve_java_tool_helper,
+    resolve_lobby_source_dir,
+)
+
+def _resolve_java_tool(name):
+    return _resolve_java_tool_helper(name, ROOT)
+
+LOBBY_SOURCE_DIR = resolve_lobby_source_dir(ROOT)
+LOBBY_DIR = os.path.join(ROOT, "extracted", "lobby_air_1")
+if not os.path.isfile(os.path.join(LOBBY_DIR, "AirLobbyPreloader.exe")) and not os.path.isfile(os.path.join(ROOT, "tools", "sync_local_assets.py")):
+    if os.path.isfile(os.path.join(LOBBY_SOURCE_DIR, "AirLobbyPreloader.exe")):
+        LOBBY_DIR = LOBBY_SOURCE_DIR
+
 EXE = os.path.join(LOBBY_DIR, "AirLobbyPreloader.exe")
-CHAT_EXE = os.path.join(os.path.dirname(LOBBY_DIR), "chat", "AirAloneChat.exe")
+CHAT_EXE = os.path.join(os.path.dirname(LOBBY_SOURCE_DIR), "chat", "AirAloneChat.exe")
 PARAS = os.path.join(LOBBY_DIR, "paras.dat")
 LOCAL_HALL = os.path.join(ROOT, "_work", "lobby_host", "hall_config.xml")
 LOCAL_RESC = os.path.join(ROOT, "_work", "lobby_host", "res_config_cdn.xml")
-LOCAL_RESC_LOCAL = os.path.join(ROOT, "_work", "lobby_host", "res_config_local.xml")
+LOCAL_RESC_LOCAL = os.path.join(ROOT, "extracted", "lobby_res_config_local.xml")
 JAVA_DIR = os.path.join(ROOT, "_work", "lobby_host", "java")
 JAVA_BUILD = os.path.join(ROOT, "_work", "lobby_host", "java_build")
 PROBE_LOG = os.path.join(ROOT, "Game-SSJJ-logs", "probe.log")
 CLIENT_LOG = os.path.join(ROOT, "Game-SSJJ-logs", "client_error.log")
 
-# 官方纯净大厅（未插桩）。diag_asm 在 LobbyLoader.bytesLoadComplete 里插入
-# RemoteLogPost 探针，实测会打断 loadBytes 完成链，不能用于渲染验收。
-# 官方大厅 (已打 Stage3D Context3D 保活微补丁)
-CLEAN_LOBBY = os.path.join(ROOT, "_work", "lobby_air",
-                           "Lobby_013451cd1d4ccdad2e745525781b395e.swf")
+CLEAN_LOBBY = _detect_default_lobby_swf_helper(ROOT, PARAS)
 CLEAN_LOBBY_NAME = os.path.basename(CLEAN_LOBBY)
-# 必须在网关子进程启动前写入环境：gateway_8080.py 在 import 时决定 LOCAL_LOBBY。
 os.environ.setdefault("SSJJ_LOBBY_SWF", CLEAN_LOBBY)
 os.environ.setdefault("SSJJ_LOBBY_NAME", CLEAN_LOBBY_NAME)
-os.environ.setdefault("SSJJ_SERVE_DECRYPTED", "1")
+os.environ.setdefault("SSJJ_RES_CONFIG_LOCAL", LOCAL_RESC_LOCAL)
+_DECRYPTED_DIR = os.path.join(ROOT, "_work", "lobby_host", "decrypted")
+_HAS_DECRYPTED = os.path.isdir(_DECRYPTED_DIR) and any(os.scandir(_DECRYPTED_DIR))
+os.environ.setdefault("SSJJ_SERVE_DECRYPTED", "1" if _HAS_DECRYPTED else "0")
 
 HTTP_PORT = 8080
 LOGIN_PORT = 2000
@@ -165,13 +181,18 @@ class MicroServer(threading.Thread):
             pass
 
 def compile_lobby_server():
-    sources = ["LobbyLoginServer.java", "AdventureLobby.java", "ProfileManager.java", "RpcTable.java"]
+    sources = ["LobbyLoginServer.java", "AdventureLobby.java", "ProfileManager.java", "RpcTable.java", "BuildFullStorage.java"]
     amf = os.path.join("com", "strikegod", "downloader", "service")
     sources.extend(os.path.join(amf, name) for name in (
         "Amf3Encoder.java", "Amf3TypedObject.java", "Amf3Decoder.java",
     ))
     os.makedirs(JAVA_BUILD, exist_ok=True)
-    subprocess.run(["javac", "-encoding", "UTF-8", "-d", JAVA_BUILD, *sources], cwd=JAVA_DIR, check=True)
+    subprocess.run([_resolve_java_tool("javac"), "-encoding", "UTF-8", "-d", JAVA_BUILD, *sources], cwd=JAVA_DIR, check=True)
+    storage_bin = os.path.join(ROOT, "_work", "storage_grand_slam.bin")
+    gamedata_amf = os.path.join(ROOT, "_work", "lobby_host", "cache", "gamedata1.amf3")
+    if (not os.path.isfile(storage_bin) or os.path.getsize(storage_bin) < 1024) and os.path.isfile(gamedata_amf):
+        print("[Lobby] Generating _work/storage_grand_slam.bin from gamedata1.amf3...", flush=True)
+        subprocess.run([_resolve_java_tool("java"), "-Dfile.encoding=UTF-8", "-cp", JAVA_BUILD, "BuildFullStorage"], cwd=JAVA_DIR, check=True)
 
 
 def ensure_services():
@@ -210,7 +231,7 @@ def ensure_services():
         print("[Lobby] Starting Java AMF3 LobbyLoginServer on :2000...", flush=True)
         srv_log_path = os.path.join(ROOT, "Game-SSJJ-logs", "server.log")
         srv_log = open(srv_log_path, "a", encoding="utf-8", buffering=1)
-        java_cmd = ['java', '-Dfile.encoding=UTF-8']
+        java_cmd = [_resolve_java_tool('java'), '-Dfile.encoding=UTF-8']
         # 由 Java 自己打开日志文件。原先只依赖这里的 shell 重定向，
         # 实测 DETACHED_PROCESS 起的子进程 stdout 没落到 server.log，
         # 自动化一直在读旧文件（服务端断言全部失效）。
@@ -263,7 +284,7 @@ def apply_decrypted_manifest(cfg_text):
     def fix(attrs, value):
         for key in ("md5", "size", "encode", "compress"):
             pat = re.compile(r'(\s)' + key + r'="[^"]*"')
-            repl = '\g<1>' + key + '="' + value[key] + '"'
+            repl = r'\g<1>' + key + '="' + value[key] + '"'
             if pat.search(attrs):
                 attrs = pat.sub(repl, attrs)
             else:
@@ -309,7 +330,7 @@ def apply_plain_manifest(cfg_text):
     def fix(attrs, value):
         for key in ("md5", "size", "encode", "compress"):
             pat = re.compile(r'(\s)' + key + r'="[^"]*"')
-            repl = '\g<1>' + key + '="' + value[key] + '"'
+            repl = r'\g<1>' + key + '="' + value[key] + '"'
             if pat.search(attrs):
                 attrs = pat.sub(repl, attrs)
             else:
@@ -372,8 +393,20 @@ def update_configs():
         open(LOCAL_HALL, 'w', encoding='utf-8').write(txt)
 
     # res_config_local.xml
-    if os.path.exists(LOCAL_RESC):
-        rs = open(LOCAL_RESC, encoding='utf-8', errors='replace').read()
+    orig_paras_data = {}
+    orig_paras_file = PARAS + '.orig.bak' if os.path.isfile(PARAS + '.orig.bak') else PARAS
+    if os.path.isfile(orig_paras_file):
+        try:
+            orig_paras_data = json.load(open(orig_paras_file, encoding='utf-8-sig'))
+        except Exception:
+            orig_paras_data = {}
+
+    active_resc_name = orig_paras_data.get('resConfigFileName') or 'res_config_38a3d077fefc79e447d6ea3efe8c8f66.xml'
+    pristine_resc = os.path.join(ROOT, '_work', 'lobby_host', 'cdn_pristine', f'config_{active_resc_name}')
+    resc_source = pristine_resc if os.path.isfile(pristine_resc) else LOCAL_RESC
+    if os.path.exists(resc_source):
+        rs = open(resc_source, encoding='utf-8', errors='replace').read()
+        rs = rs.replace('http://cdn.4399ssjj.com/s21/', f'http://127.0.0.1:{HTTP_PORT}/')
         rs = rs.replace('http://cdn.4399ssjj.com/s3/', f'http://127.0.0.1:{HTTP_PORT}/')
         # [PATCH 2026-11-01] 恢复官方协议语义（关键修复）。
         #
@@ -452,27 +485,25 @@ def update_configs():
             print("[Lobby] DoABC-stripped prepared overrides ENABLED.", flush=True)
         else:
             print("[Lobby] prepared DoABC-stripped overrides disabled; serving contract-checked CDN bytes.", flush=True)
+        os.makedirs(os.path.dirname(LOCAL_RESC_LOCAL), exist_ok=True)
         open(LOCAL_RESC_LOCAL, 'w', encoding='utf-8').write(rs)
 
     # paras.dat
     if os.path.exists(PARAS):
         if not os.path.exists(PARAS + '.orig.bak'):
             shutil.copy2(PARAS, PARAS + '.orig.bak')
-        d = json.load(open(PARAS, encoding='utf-8-sig'))
+        d = json.load(open(PARAS + '.orig.bak', encoding='utf-8-sig'))
         d['resurl'] = f'http://127.0.0.1:{HTTP_PORT}/'
+        d['resurl_back'] = f'http://127.0.0.1:{HTTP_PORT}'
+        d['globalResurl'] = f'http://127.0.0.1:{HTTP_PORT}'
+        d['testClientResurl'] = f'http://127.0.0.1:{HTTP_PORT}/test'
         d['server'] = f'127.0.0.1:{LOGIN_PORT}'
         d['microPort'] = MICRO_PORT
-        # Patched build: addInnerLoadPanel is returnvoid. The name is the file's
-        # own MD5, so the preloader's hash check succeeds immediately.
-        #
-        # [PATCH 2026-11-01] 根因：diag_asm 构建在 LobbyLoader.bytesLoadComplete
-        # 里插了诊断探针 PostLogUtil.postMsg("PROBELD::ok::<url>")，该调用经
-        # errorutil::RemoteLogPost 抛异常，把 bytesLoadComplete 整个打断
-        # -> "load bytes complete" 打不出来 -> 资源队列停死 -> 大厅黑屏。
-        # SSJJ_LOBBY_NAME 可切回未打补丁的官方基线做 A/B 对照。
-        d['lobbyFileName'] = os.environ.get('SSJJ_LOBBY_NAME', CLEAN_LOBBY_NAME)
-        d['roleCreatorFileName'] = 'HallCreateRole_416563d4b1132ac0544c508f36c41f13.swf'
-        d['resConfigFileName'] = 'res_config_38a3d077fefc79e447d6ea3efe8c8f66.xml'
+        d['lobbyFileName'] = os.environ.get('SSJJ_LOBBY_NAME', d.get('lobbyFileName') or CLEAN_LOBBY_NAME)
+        if not d.get('roleCreatorFileName'):
+            d['roleCreatorFileName'] = 'HallCreateRole_416563d4b1132ac0544c508f36c41f13.swf'
+        if not d.get('resConfigFileName'):
+            d['resConfigFileName'] = active_resc_name
         d['isDebug'] = True
         json.dump(d, open(PARAS, 'w', encoding='utf-8'), ensure_ascii=False, separators=(',', ':'))
 
@@ -571,12 +602,26 @@ def launch_air(exe=EXE, directory=LOBBY_DIR, clear_stale=True):
 
 def main():
     dual_lobby = "--local-dual" in sys.argv[1:]
+    smoke_seconds = 0
+    for idx, arg in enumerate(sys.argv[1:], start=1):
+        if arg == "--smoke-seconds" and idx + 1 < len(sys.argv):
+            smoke_seconds = max(0, int(sys.argv[idx + 1]))
+    started_at = time.monotonic()
     if dual_lobby:
         os.environ["SSJJ_LOBBY_LOCAL_DUAL"] = "1"
         print("[Lobby] 本地双大厅已启用。两个账号进入同一频道和房间后，由房主开始游戏。", flush=True)
     print("=======================================================", flush=True)
     print("   4399生死狙击 官方AIR大厅启动器 (Java AMF3 服务端)    ", flush=True)
     print("=======================================================", flush=True)
+
+    global LOBBY_DIR, EXE, PARAS, CLEAN_LOBBY, CLEAN_LOBBY_NAME
+    LOBBY_DIR = ensure_lobby_runtime_ready(ROOT, LOBBY_SOURCE_DIR, LOBBY_DIR)
+    EXE = os.path.join(LOBBY_DIR, "AirLobbyPreloader.exe")
+    PARAS = os.path.join(LOBBY_DIR, "paras.dat")
+    CLEAN_LOBBY = _detect_default_lobby_swf_helper(ROOT, PARAS)
+    CLEAN_LOBBY_NAME = os.path.basename(CLEAN_LOBBY)
+    os.environ["SSJJ_LOBBY_SWF"] = CLEAN_LOBBY
+    os.environ["SSJJ_LOBBY_NAME"] = CLEAN_LOBBY_NAME
     
     # 确保本地 micro 适配器启动（AIR preloader 的核心保活握手）
     kill_port(MICRO_PORT)
@@ -664,6 +709,10 @@ def main():
     try:
         while True:
             time.sleep(2)
+            if smoke_seconds > 0 and (time.monotonic() - started_at) >= smoke_seconds:
+                print(f"[Lobby] Smoke timeout ({smoke_seconds}s) reached; shutting down cleanly.", flush=True)
+                stop_old_air_chat()
+                break
             if host_window and host_window.closed.is_set():
                 print("[Lobby] Host window closed by user.", flush=True)
                 stop_old_air_chat()

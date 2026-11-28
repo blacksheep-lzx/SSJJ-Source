@@ -10,6 +10,7 @@ import argparse
 import ctypes
 from ctypes import wintypes
 import hashlib
+import json
 import os
 import socket
 import subprocess
@@ -17,12 +18,28 @@ import sys
 import time
 
 ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SERVER_EXE = os.path.join(ROOT_DIR, "SSJJ-Server", "bin", "Debug", "net10.0", "SSJJ-Server.exe")
+_TOOLS_DIR = os.path.join(ROOT_DIR, "tools")
+if _TOOLS_DIR not in sys.path:
+    sys.path.insert(0, _TOOLS_DIR)
+from local_runtime import resolve_battle_dir as _resolve_battle_dir, resolve_preload_dir as _resolve_preload_dir
+
+_DEBUG_SERVER_EXE = os.path.join(ROOT_DIR, "SSJJ-Server", "bin", "Debug", "net10.0", "SSJJ-Server.exe")
+_RELEASE_SERVER_EXE = os.path.join(ROOT_DIR, "SSJJ-Server", "bin", "Release", "net10.0", "SSJJ-Server.exe")
+SERVER_EXE = _DEBUG_SERVER_EXE if os.path.isfile(_DEBUG_SERVER_EXE) else _RELEASE_SERVER_EXE
 GATEWAY_PY = os.path.join(ROOT_DIR, "_work", "gateway_8080.py")
-BATTLE_DIR = r"D:\SSJJ-4399\battle\3_64"
+
+BATTLE_DIR = _resolve_battle_dir(ROOT_DIR)
 CLIENT_EXE = os.path.join(BATTLE_DIR, "SSJJ_BattleClient_Unity.exe")
 CLIENT_DLL = os.path.join(BATTLE_DIR, "SSJJ_BattleClient_Unity_Data", "Managed", "Assembly-CSharp.dll")
+PRELOAD_DIR = _resolve_preload_dir(ROOT_DIR)
+EXTRACTED_BSP_DIR = os.environ.get("SSJJ_BSP_DIR") or os.path.join(ROOT_DIR, "extracted", "bsp")
 ORIG_SHA256 = "28D8901BCEAEF5ED39000D1603F094532120EDA15D46F2AB0DEBF4C6EE45F089"
+ALLOWED_CLIENT_SHA256S = {
+    ORIG_SHA256,  # 3_64 official unmodified
+    "6C590747CA885588A55F612C75F1428B30C70DB2A0F0A4E4A8B5BF2C52108295",  # 21_64 (1.0.1.698) official unmodified
+}
+if os.environ.get("SSJJ_CLIENT_SHA256"):
+    ALLOWED_CLIENT_SHA256S.add(os.environ["SSJJ_CLIENT_SHA256"].strip().upper())
 LOG_DIR = os.path.join(BATTLE_DIR, "log")
 SERVER_LOG = os.path.join(LOG_DIR, "ssjj_server.log")
 CLIENT_LOG = os.path.join(LOG_DIR, "server_first_client.log")
@@ -35,6 +52,42 @@ def sha256_file(path: str) -> str:
         for chunk in iter(lambda: f.read(65536), b""):
             h.update(chunk)
     return h.hexdigest().upper()
+
+
+def is_verified_client_dll(path: str) -> bool:
+    return sha256_file(path) in ALLOWED_CLIENT_SHA256S
+
+
+def build_battle_client_cmd(la_token: str, client_log: str, fullscreen: bool = False) -> list[str]:
+    cmd = [
+        CLIENT_EXE,
+        "-force-d3d11",
+        "-configrevise", "0",
+        "-npopen", "0",
+        "-screen-fullscreen", "1" if fullscreen else "0",
+        "-window-mode", "fullscreen" if fullscreen else "windowed",
+        "--la", la_token,
+        "--ua", "wd",
+    ]
+    if PRELOAD_DIR and os.path.isdir(PRELOAD_DIR):
+        cmd += ["--preload_dir", PRELOAD_DIR]
+    cmd += ["-logFile", client_log]
+    return cmd
+
+
+def ensure_map_bsp_available(map_key: str) -> bool:
+    key = f"map{map_key}" if str(map_key).isdigit() else str(map_key).lower()
+    sa_dir = os.path.join(BATTLE_DIR, "SSJJ_BattleClient_Unity_Data", "StreamingAssets", key)
+    bsp_file = os.path.join(EXTRACTED_BSP_DIR, key, "model.bsp.raw")
+    mirror_dir = os.path.join(r"D:\SSJJ\asset_mirror\Windows\maps", key)
+    if os.path.exists(sa_dir) or os.path.isfile(bsp_file) or os.path.exists(mirror_dir):
+        return True
+    try:
+        from sync_local_assets import ensure_map_bsp
+        return ensure_map_bsp(key)
+    except Exception as exc:
+        print(f"[WARN] On-demand BSP extraction failed for {key}: {exc}")
+        return False
 
 
 def is_port_open(host: str, port: int, timeout: float = 0.5) -> bool:
@@ -87,8 +140,8 @@ def main():
 
     # 1. Verify unmodified client DLL
     actual_sha = sha256_file(CLIENT_DLL)
-    if actual_sha != ORIG_SHA256:
-        print(f"[FATAL] Assembly-CSharp.dll SHA256 mismatch!\n  Expected: {ORIG_SHA256}\n  Actual:   {actual_sha}", file=sys.stderr)
+    if actual_sha not in ALLOWED_CLIENT_SHA256S:
+        print(f"[FATAL] Assembly-CSharp.dll SHA256 mismatch!\n  Allowed:  {sorted(ALLOWED_CLIENT_SHA256S)}\n  Actual:   {actual_sha}", file=sys.stderr)
         sys.exit(2)
     print(f"[OK] Unmodified Assembly-CSharp.dll verified ({actual_sha[:16]}...)")
 
@@ -146,6 +199,15 @@ def main():
         if args.max_human_players > 0:
             srv_args += ["--max-human-players", str(args.max_human_players)]
 
+    if not joining:
+        target_map = args.map
+        if not target_map and args.config_json and os.path.isfile(args.config_json):
+            try:
+                target_map = json.load(open(args.config_json, encoding="utf-8-sig")).get("map")
+            except Exception:
+                pass
+        ensure_map_bsp_available(target_map or "map12")
+
     # 4. Generate native -la token
     la_proc = subprocess.run([SERVER_EXE] + srv_args + ["--print-la"], capture_output=True, text=True)
     if la_proc.returncode != 0:
@@ -167,8 +229,7 @@ def main():
         print(f"[OK] SSJJ-Server started (PID={srv_proc.pid}, log={SERVER_LOG})")
 
     # 6. Start unmodified BattleClient visibly on WinSta0\Default
-    fs_flag = "1" if args.fullscreen else "0"
-    cli_cmd = [CLIENT_EXE, "-la", la_token, "-screen-fullscreen", fs_flag, "-logFile", client_log]
+    cli_cmd = build_battle_client_cmd(la_token, client_log, fullscreen=args.fullscreen)
     cli_proc, h_cli_proc, cli_pid = launch_battle_client_visible(cli_cmd, BATTLE_DIR)
     print(f"[OK] SSJJ_BattleClient_Unity.exe started (PID={cli_pid}, log={client_log})")
 

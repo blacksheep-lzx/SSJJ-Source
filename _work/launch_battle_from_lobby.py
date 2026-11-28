@@ -12,16 +12,29 @@ import sys
 import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from launch_server_client import CLIENT_DLL, CLIENT_EXE, ORIG_SHA256, is_port_open, launch_battle_client_visible, sha256_file
+from launch_server_client import (
+    BATTLE_DIR as RESOLVED_BATTLE_DIR,
+    CLIENT_DLL,
+    CLIENT_EXE,
+    ORIG_SHA256,
+    PRELOAD_DIR,
+    build_battle_client_cmd,
+    ensure_map_bsp_available,
+    is_port_open,
+    is_verified_client_dll,
+    launch_battle_client_visible,
+    sha256_file,
+)
 
 
 ROOT = Path(__file__).resolve().parent.parent
 PROFILE_PATH = ROOT / "_work" / "lobby_host" / "user_profile.json"
 ROLES_PATH = ROOT / "_work" / "all_roles.json"
 SKINS_PATH = ROOT / "_work" / "all_skins.json"
-BATTLE_DIR = Path(r"D:\SSJJ-4399\battle\3_64")
+BATTLE_DIR = Path(RESOLVED_BATTLE_DIR)
 LAUNCH_CONFIG = BATTLE_DIR / "launch_config.json"
 STREAMING_ASSETS = BATTLE_DIR / "SSJJ_BattleClient_Unity_Data" / "StreamingAssets"
+EXTRACTED_BSP_DIR = Path(os.environ.get("SSJJ_BSP_DIR") or (ROOT / "extracted" / "bsp"))
 ASSET_MIRROR_MAPS = Path(r"D:\SSJJ\asset_mirror\Windows\maps")
 SERVER_LAUNCHER = ROOT / "_work" / "launch_server_client.py"
 LOG_PATH = ROOT / "_work" / "lobby_host" / "battle-bridge.log"
@@ -248,9 +261,16 @@ def battle_process_running() -> bool:
 def validate_battle_assets(map_key: str, mode_key: str) -> None:
     if mode_key not in set(RACE_TYPE_TO_MODE.values()):
         raise RuntimeError(f"离线战斗端暂不支持模式: {mode_key}")
-    has_map = (STREAMING_ASSETS / map_key).exists() or (ASSET_MIRROR_MAPS / map_key).exists()
+    has_map = (
+        (STREAMING_ASSETS / map_key).exists()
+        or (EXTRACTED_BSP_DIR / map_key / "model.bsp.raw").is_file()
+        or (ASSET_MIRROR_MAPS / map_key).exists()
+    )
     if not has_map:
-        raise RuntimeError(f"本地缺少地图资产包: {map_key}（请先安装该地图或检查 D:\\SSJJ-4399 资源）")
+        log(f"map {map_key} BSP missing locally; attempting on-demand extraction...")
+        has_map = ensure_map_bsp_available(map_key)
+    if not has_map:
+        raise RuntimeError(f"本地缺少地图资产包: {map_key}（请先运行 tools\\sync_local_assets.py 或检查客户端资源）")
 
 
 def prepare_config(profile_path: Path, config_path: Path, template_path: Path | None = None,
@@ -357,7 +377,7 @@ def launch_multiplayer(config: dict, control: Path, room_id: int, seats: list[li
     if not server_only:
         if (BATTLE_DIR / "LookSceneDebug.txt").exists():
             raise RuntimeError("LookSceneDebug.txt 会强制离线模式，请先移开该文件")
-        if sha256_file(CLIENT_DLL) != ORIG_SHA256:
+        if not is_verified_client_dll(CLIENT_DLL):
             raise RuntimeError("原版战斗客户端 DLL SHA256 校验失败")
         if not is_port_open("127.0.0.1", 8080):
             raise RuntimeError("大厅资源网关 127.0.0.1:8080 未启动")
@@ -402,7 +422,8 @@ def launch_multiplayer(config: dict, control: Path, room_id: int, seats: list[li
                 token = subprocess.check_output([*launch_args, "--battle-host", "127.0.0.1", "--char-id", str(cid), "--print-la"],
                                                 cwd=project, env=environment, text=True, timeout=10).strip().splitlines()[-1]
                 client_log = str(control / f"client-{cid}.log")
-                client = launch_battle_client_visible([CLIENT_EXE, "-la", token, "-screen-fullscreen", "0", "-logFile", client_log], str(BATTLE_DIR))
+                cli_cmd = build_battle_client_cmd(token, client_log, fullscreen=False)
+                client = launch_battle_client_visible(cli_cmd, str(BATTLE_DIR))
                 clients.append(client)
                 log(f"room {room_id} role {cid} launched native client PID {client[2]}")
                 if seat_idx < len(cids):
