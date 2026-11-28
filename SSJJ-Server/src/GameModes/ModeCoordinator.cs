@@ -991,7 +991,7 @@ namespace SSJJ.Server.GameModes
                 if (!hp.IsBot)
                 {
                     var bags = _cfg.GetHumanBags(hp.CharacterId);
-                    hp.Loadout = new PlayerLoadout(bags, _tables);
+                    hp.Loadout = new PlayerLoadout(bags, _tables, hp.Team);
                     int bagId = Math.Clamp(hp.CurrentBagId, 1, bags.Count);
                     if (!hp.Loadout.Switch(hp, bagId, 1, 1, 1, _tables, playRaise: false, savePrevious: false) &&
                         !hp.Loadout.Switch(hp, bagId, 2, 2, 2, _tables, playRaise: false, savePrevious: false))

@@ -116,7 +116,7 @@ namespace SSJJ.Server.Snapshot
                     var equipped = isEquipped ? bagOwner : null;
                     string wpnName = (observer != null && equipped != null)
                         ? equipped.CurrentWeaponName
-                        : (loadout == null ? bagCfg.GetSlotWeapon(storageSlot) : carried?.Name ?? "");
+                        : (loadout == null ? tables.ResolveWeaponName(bagCfg.GetSlotWeapon(storageSlot), bagOwner?.Team ?? 1) : carried?.Name ?? "");
                     if (string.IsNullOrWhiteSpace(wpnName)) return null;
                     string wpnSkin = (observer != null && equipped != null)
                         ? equipped.CurrentWeaponSkinName

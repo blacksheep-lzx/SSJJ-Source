@@ -792,11 +792,11 @@ namespace SSJJ.Server
                                 int activeBag = Math.Clamp(cfg.GetHumanActiveBag(p.CharacterId), 1, respawnBags.Count);
                                 var bagCfg = respawnBags[activeBag - 1];
                                 int slot = meleeOnly ? 3 : 1;
-                                string wName = bagCfg.GetSlotWeapon(slot);
+                                string wName = tables.ResolveWeaponName(bagCfg.GetSlotWeapon(slot), p.Team);
                                 if (string.IsNullOrWhiteSpace(wName)) wName = meleeOnly ? "dagger" : "m4a1";
                                 string wSkin = bagCfg.GetSlotSkin(slot);
                                 var wDef = tables.GetWeapon(wName);
-                                var newLoadout = new PlayerLoadout(respawnBags, tables);
+                                var newLoadout = new PlayerLoadout(respawnBags, tables, p.Team);
                                 p.Loadout = newLoadout;
                                 human.Loadout = newLoadout;
                                 if (!newLoadout.Switch(p, activeBag, slot, slot, slot, tables, playRaise: false, savePrevious: false))
@@ -1070,14 +1070,14 @@ namespace SSJJ.Server
             int activeBag = Math.Clamp(cfg.GetHumanActiveBag(characterId), 1, bags.Count);
             var activeBagCfg = bags[activeBag - 1];
             int startSlot = meleeOnly ? 3 : 1;
-            string startWpn = activeBagCfg.GetSlotWeapon(startSlot);
+            string startWpn = tables.ResolveWeaponName(activeBagCfg.GetSlotWeapon(startSlot), team);
             if (string.IsNullOrWhiteSpace(startWpn)) startWpn = meleeOnly ? "dagger" : "m4a1";
             string startSkin = activeBagCfg.GetSlotSkin(startSlot);
             var startDef = tables.GetWeapon(startWpn);
             string career = cfg.GetHumanCareer(characterId);
             string careerSkin = cfg.GetHumanCareerSkin(characterId);
             string handName = cfg.GetHumanHand(characterId);
-            var loadout = new PlayerLoadout(bags, tables);
+            var loadout = new PlayerLoadout(bags, tables, team);
 
             var player = new PlayerBasicInfo
             {

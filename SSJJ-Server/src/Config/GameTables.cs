@@ -370,6 +370,33 @@ namespace SSJJ.Server.Config
             return new WeaponDef { Name = name ?? "m4a1" };
         }
 
+        public string ResolveWeaponName(string? name, int team = 1)
+        {
+            if (string.IsNullOrWhiteSpace(name)) return "";
+            string trimmed = name.Trim();
+            if (_weapons.ContainsKey(trimmed)) return trimmed;
+            string primary = team == 2 ? "_ct" : "_t";
+            string fallback = team == 2 ? "_t" : "_ct";
+            if (_weapons.TryGetValue(trimmed + primary, out var def1)) return def1.Name;
+            if (_weapons.TryGetValue(trimmed + fallback, out var def2)) return def2.Name;
+            return trimmed;
+        }
+
+        public IEnumerable<string> ResolvePreloadWeaponNames(string? name)
+        {
+            if (string.IsNullOrWhiteSpace(name)) yield break;
+            string trimmed = name.Trim();
+            if (_weapons.ContainsKey(trimmed))
+            {
+                yield return trimmed;
+                yield break;
+            }
+            bool matched = false;
+            if (_weapons.TryGetValue(trimmed + "_t", out var defT)) { matched = true; yield return defT.Name; }
+            if (_weapons.TryGetValue(trimmed + "_ct", out var defCt)) { matched = true; yield return defCt.Name; }
+            if (!matched) yield return trimmed;
+        }
+
         public bool TryGetSkill(string? name, out WeaponSkillDef? skill)
         {
             skill = null;

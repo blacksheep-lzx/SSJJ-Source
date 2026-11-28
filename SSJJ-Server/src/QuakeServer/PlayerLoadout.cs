@@ -19,18 +19,18 @@ public sealed class PlayerLoadout
     private static readonly int[] BagStorageSlots = { 1, 2, 3, 4, 6, 7 };
     private readonly Dictionary<(int Bag, int StorageSlot), CarriedWeapon> _weapons = new();
 
-    public PlayerLoadout(ServerConfig config, GameTables tables) : this(config.Bags, tables)
+    public PlayerLoadout(ServerConfig config, GameTables tables) : this(config.Bags, tables, config.PlayerTeam)
     {
     }
 
-    public PlayerLoadout(IReadOnlyList<BagSlotConfig> bags, GameTables tables)
+    public PlayerLoadout(IReadOnlyList<BagSlotConfig> bags, GameTables tables, int team = 1)
     {
         for (int bagIdx = 0; bagIdx < bags.Count; bagIdx++)
         {
             var bag = bags[bagIdx];
             foreach (int storageSlot in BagStorageSlots)
             {
-                string name = bag.GetSlotWeapon(storageSlot);
+                string name = tables.ResolveWeaponName(bag.GetSlotWeapon(storageSlot), team);
                 if (!string.IsNullOrWhiteSpace(name))
                 {
                     _weapons.Add((bagIdx + 1, storageSlot),

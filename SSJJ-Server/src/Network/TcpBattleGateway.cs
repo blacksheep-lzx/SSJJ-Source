@@ -519,7 +519,18 @@ namespace SSJJ.Server.Network
 
         private void AddWeaponAndSkin(string? weapon, string? skin, HashSet<string> weapons, HashSet<string> skins)
         {
-            if (!string.IsNullOrWhiteSpace(weapon)) weapons.Add(weapon.Trim());
+            if (!string.IsNullOrWhiteSpace(weapon))
+            {
+                if (_tables != null)
+                {
+                    foreach (var resolved in _tables.ResolvePreloadWeaponNames(weapon))
+                        weapons.Add(resolved);
+                }
+                else
+                {
+                    weapons.Add(weapon.Trim());
+                }
+            }
             if (!string.IsNullOrWhiteSpace(skin))
             {
                 string s = skin.Trim();
