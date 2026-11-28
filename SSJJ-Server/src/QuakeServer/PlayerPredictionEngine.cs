@@ -142,7 +142,7 @@ namespace SSJJ.Server.QuakeServer
         /// <summary>
         /// 狙击枪双档开镜 (90 -> 40 -> 10 -> 90, 含 ResumeZoom) 与单倍镜武器 (90 <-> 55) FOV 切换及冷却防抖
         /// </summary>
-        public static void StepSniperZoom(PlayerBasicInfo p, WeaponDef wDef, bool secondaryDown, bool fired)
+        public static void StepSniperZoom(PlayerBasicInfo p, WeaponDef wDef, bool secondaryPressed, bool fired)
         {
             if (!wDef.IsDualScope && !wDef.IsSingleScope)
             {
@@ -150,7 +150,7 @@ namespace SSJJ.Server.QuakeServer
                 return;
             }
 
-            bool canToggle = secondaryDown && !p.IsStartReload && p.ReloadEndTime == 0
+            bool canToggle = secondaryPressed && !p.IsStartReload && p.ReloadEndTime == 0
                 && p.ClientTime > p.NextSecondaryAttackTimer;
 
             if (wDef.IsSingleScope)
