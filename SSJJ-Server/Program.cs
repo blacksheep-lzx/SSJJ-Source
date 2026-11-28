@@ -1474,6 +1474,8 @@ namespace SSJJ.Server
                     if (modeCoord.Biohazard is { } bioMode && !BiohazardRound.IsInfected(p))
                         dmgMul *= bioMode.GetHumanDamageMultiplier();
                     int effIntervalMs = skillSystem.GetEffectiveAttackIntervalMs(p, wDef);
+                    if (wDef.IsSingleScope && p.Fov != 90 && wDef.ScopeAttackIntervalMs > 0 && effIntervalMs == wDef.AttackIntervalMs)
+                        effIntervalMs = wDef.ScopeAttackIntervalMs;
                     float intervalScale = wDef.AttackIntervalMs > 0
                         ? (float)effIntervalMs / wDef.AttackIntervalMs
                         : 1f;
@@ -1496,9 +1498,9 @@ namespace SSJJ.Server
                 }
             }
 
-            // Update ballistics spread, recoil punch, ShotsFired, and sniper zoom, while keeping
+            // Update ballistics spread, recoil punch, ShotsFired, and sniper/rifle zoom, while keeping
             // CombatAnimation's verified 1P/3P ViewAnim/LeftViewAnim/TorsoAnim states intact.
-            PlayerPredictionEngine.StepSniperZoom(p, wDef, isAttack2Edge, didFire);
+            PlayerPredictionEngine.StepSniperZoom(p, wDef, isAttack2, didFire);
             if (didFire)
             {
                 int savedView = p.ViewAnim;

@@ -140,13 +140,28 @@ namespace SSJJ.Server.QuakeServer
         }
 
         /// <summary>
-        /// 狙击枪开镜 FOV 切换 (90 -> 40 -> 15 -> 90) 与开火后 ResumeZoom 自动恢复
+        /// 狙击枪双档开镜 (90 -> 40 -> 10 -> 90, 含 ResumeZoom) 与单倍镜武器 (90 <-> 55) FOV 切换及冷却防抖
         /// </summary>
-        public static void StepSniperZoom(PlayerBasicInfo p, WeaponDef wDef, bool secondaryPressed, bool fired)
+        public static void StepSniperZoom(PlayerBasicInfo p, WeaponDef wDef, bool secondaryDown, bool fired)
         {
-            if (wDef.WeaponType != 5)
+            if (!wDef.IsDualScope && !wDef.IsSingleScope)
             {
                 if (p.Fov != 90) { p.Fov = 90; p.LastFov = 90; p.ResumeZoom = false; }
+                return;
+            }
+
+            bool canToggle = secondaryDown && !p.IsStartReload && p.ReloadEndTime == 0
+                && p.ClientTime > p.NextSecondaryAttackTimer;
+
+            if (wDef.IsSingleScope)
+            {
+                if (canToggle)
+                {
+                    p.LastFov = p.Fov;
+                    p.Fov = p.Fov == 90 ? 55 : 90;
+                    p.ResumeZoom = false;
+                    p.NextSecondaryAttackTimer = p.ClientTime + (wDef.ScopeCooldownMs > 0 ? wDef.ScopeCooldownMs : 300);
+                }
                 return;
             }
 
@@ -156,22 +171,27 @@ namespace SSJJ.Server.QuakeServer
                 p.ResumeZoom = false;
             }
 
-            if (fired && p.Fov != 90)
+            if (fired)
             {
-                p.LastFov = p.Fov;
-                p.Fov = 90;
-                p.ResumeZoom = true;
+                p.NextSecondaryAttackTimer = Math.Max(p.NextSecondaryAttackTimer, p.NextAttackTimer);
+                if (p.Fov != 90)
+                {
+                    p.LastFov = p.Fov;
+                    p.Fov = 90;
+                    p.ResumeZoom = true;
+                }
             }
-            else if (secondaryPressed)
+            else if (canToggle)
             {
                 p.LastFov = p.Fov;
                 p.Fov = p.Fov switch
                 {
                     90 => 40,
-                    40 => 15,
+                    40 => 10,
                     _ => 90
                 };
                 p.ResumeZoom = false;
+                p.NextSecondaryAttackTimer = p.ClientTime + 300;
             }
         }
 

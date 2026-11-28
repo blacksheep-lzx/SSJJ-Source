@@ -18,6 +18,13 @@ namespace SSJJ.Server.Config
         public string SpecialAttackType { get; init; } = "";
         public bool HasDoubleAttack { get; init; }
         public bool HasMeleeSecondary => IsMelee || AttackType.StartsWith("RifleMelee", StringComparison.Ordinal) || InfoType.Contains("Melee", StringComparison.OrdinalIgnoreCase);
+        public int ScopeAttackIntervalMs { get; init; }
+        public int ScopeCooldownMs { get; init; }
+        public bool IsSingleScope => WeaponType != 5 && (InfoType.Equals("RifleScope", StringComparison.OrdinalIgnoreCase)
+            || AttackType.StartsWith("RifleScope", StringComparison.OrdinalIgnoreCase)
+            || AttackType.StartsWith("PistolScope", StringComparison.OrdinalIgnoreCase)
+            || ScopeCooldownMs > 0);
+        public bool IsDualScope => WeaponType == 5 && !AttackType.Contains("Bow", StringComparison.OrdinalIgnoreCase);
         public string AnimationWeaponName { get; init; } = "";
         public int AttackIntervalMs { get; init; } = 120;
         public int MaxClip { get; init; } = 30;
@@ -193,6 +200,7 @@ namespace SSJJ.Server.Config
                 string maxSpeedType = Str(row, "MaxSpeedType", "Default");
                 string maxSpeedParam = Str(row, "MaxSpeedParam", "");
                 (int maxSpeed, int maxSpeedZoom) = ParseWeaponMaxSpeed(wt, maxSpeedType, maxSpeedParam);
+                var scopeParams = ParseIntList(Str(row, "RifleScopeParams"));
                 _weapons[name] = new WeaponDef
                 {
                     Name = name,
@@ -202,6 +210,8 @@ namespace SSJJ.Server.Config
                     AttackType = attackType,
                     SpecialAttackType = Str(row, "SpecialAttackType", ""),
                     HasDoubleAttack = Bool(row, "HasDoubleAttack"),
+                    ScopeAttackIntervalMs = scopeParams.Count >= 1 ? scopeParams[0] : 0,
+                    ScopeCooldownMs = scopeParams.Count >= 2 ? scopeParams[1] : 0,
                     AnimationWeaponName = Str(row, "AnimationWeaponName", ""),
                     AttackIntervalMs = Math.Max(40, Int(row, "AttackInterval", 120)),
                     MaxClip = Math.Max(0, Int(row, "MaxClip", isMelee ? 0 : 30)),
