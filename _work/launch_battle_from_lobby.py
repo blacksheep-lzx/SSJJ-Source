@@ -416,6 +416,11 @@ def launch_multiplayer(config: dict, control: Path, room_id: int, seats: list[li
         else:
             raise RuntimeError(f"联机战斗服未就绪，见 {server_log}")
 
+        # Signal readiness as soon as SSJJ-Server is listening so LobbyLoginServer's
+        # 10s ready-wait does not prematurely abort while Unity clients stagger-load.
+        (control / "ready").touch()
+        log(f"room {room_id} ready on 127.0.0.1:{tcp_port}/{udp_port}, seats={len(roster)}, logs={control}")
+
         if not server_only:
             cids = list(roster.keys())
             for seat_idx, cid in enumerate(cids, start=1):
@@ -436,9 +441,6 @@ def launch_multiplayer(config: dict, control: Path, room_id: int, seats: list[li
                             break
                         time.sleep(0.25)
             set_lobby_visible(False, both_lobbies=True)
-
-        (control / "ready").touch()
-        log(f"room {room_id} ready on 127.0.0.1:{tcp_port}/{udp_port}, seats={len(roster)}, logs={control}")
 
         def alive(client):
             process, handle, _ = client
@@ -498,29 +500,43 @@ def launch(profile_path: Path = PROFILE_PATH, config_path: Path = LAUNCH_CONFIG,
     if udp_port is not None:
         port_args += ["--udp-port", str(udp_port)]
     flags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
+    launcher_log = ROOT / "Game-SSJJ-logs" / "single-battle-launcher.log"
+    launcher_log.parent.mkdir(parents=True, exist_ok=True)
     hid_lobby = False
     proc = None
     try:
-        proc = subprocess.Popen(
-            [sys.executable, str(SERVER_LAUNCHER), "--config-json", str(config_path), *port_args],
-            cwd=str(ROOT),
-            close_fds=os.name != "nt",
-            creationflags=flags,
-        )
-        log(f"started Server-First launcher: {SERVER_LAUNCHER} --config-json {config_path}")
-        # Wait up to 45s for SSJJ_BattleClient_Unity.exe to spin up, then hide lobby and monitor until exit.
-        deadline = time.time() + 45.0
-        seen = False
-        while time.time() < deadline:
-            if battle_process_running():
-                seen = True
-                set_lobby_visible(False)
-                hid_lobby = True
-                break
-            if proc.poll() is not None:
-                break
-            time.sleep(0.5)
-        while seen and battle_process_running():
+        with launcher_log.open("w", encoding="utf-8", errors="replace") as log_out:
+            proc = subprocess.Popen(
+                [sys.executable, "-u", str(SERVER_LAUNCHER), "--config-json", str(config_path), *port_args],
+                cwd=str(ROOT),
+                stdout=log_out,
+                stderr=subprocess.STDOUT,
+                close_fds=os.name != "nt",
+                creationflags=flags,
+            )
+            log(f"started Server-First launcher: {SERVER_LAUNCHER} --config-json {config_path} (log={launcher_log})")
+            # Wait up to 45s for SSJJ_BattleClient_Unity.exe to spin up, then hide lobby and monitor until exit.
+            deadline = time.time() + 45.0
+            seen = False
+            while time.time() < deadline:
+                if battle_process_running():
+                    seen = True
+                    set_lobby_visible(False)
+                    hid_lobby = True
+                    break
+                if proc.poll() is not None:
+                    break
+                time.sleep(0.5)
+        if not seen:
+            rc = proc.poll()
+            tail = ""
+            try:
+                lines = [ln.strip() for ln in launcher_log.read_text(encoding="utf-8", errors="replace").splitlines() if ln.strip()]
+                tail = " | ".join(lines[-5:])
+            except Exception:
+                pass
+            raise RuntimeError(f"单人战斗启动失败 (exit={rc})，详见 {launcher_log}" + (f": {tail}" if tail else ""))
+        while battle_process_running():
             time.sleep(1.0)
         log("battle client exited; restoring lobby window")
     finally:

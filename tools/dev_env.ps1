@@ -21,6 +21,7 @@ function Add-ToPathFront([string]$Dir) {
 # 1. .NET SDK
 $DotnetCand = @($env:DOTNET_ROOT)
 if ($LocalCfg -and $LocalCfg.dotnet_root) { $DotnetCand += $LocalCfg.dotnet_root }
+$DotnetCand += "C:\Program Files\dotnet"
 foreach ($cand in $DotnetCand) {
     if ($cand -and (Test-Path (Join-Path $cand "dotnet.exe"))) {
         $env:DOTNET_ROOT = $cand
