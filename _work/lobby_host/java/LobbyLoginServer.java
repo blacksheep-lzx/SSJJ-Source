@@ -1690,7 +1690,10 @@ public class LobbyLoginServer {
                         room.broadcast("onRoomBattleEndpoint", List.of(room.roomId, "127.0.0.1", room.tcpPort, room.udpPort, room.raceType, room.sceneId, room.battleSeats));
                         room.broadcast("callBackRefreshUserEndGame", List.of(charIds));
                     } else {
-                        launchBattleClient(profile.defaultCareer, profile.selectedBagIndex,
+                        ProfileManager.Profile latestProfile = ProfileManager.load(session.profileFile, null);
+                        session.career = latestProfile.defaultCareer;
+                        session.selectedBagIndex = latestProfile.selectedBagIndex;
+                        launchBattleClient(latestProfile.defaultCareer, latestProfile.selectedBagIndex,
                             room.sceneId, room.raceType, session.team, allyBots, enemyBots, 1, room.tcpPort, room.udpPort);
                         send(out, "callBackRefreshUserEndGame", List.of(charIds));
                     }
@@ -1728,7 +1731,10 @@ public class LobbyLoginServer {
                 } else if ("getMatchState".equals(fn)) {
                     send(out, "callBackGetMatchState", List.of(0));
                 } else if ("startRaceMatch".equals(fn)) {
-                    launchBattleClient(profile.defaultCareer, profile.selectedBagIndex, 12, 2003, profile.team, 4, 5, 1, 27100, 27101);
+                    ProfileManager.Profile latestProfile = ProfileManager.load(session.profileFile, null);
+                    session.career = latestProfile.defaultCareer;
+                    session.selectedBagIndex = latestProfile.selectedBagIndex;
+                    launchBattleClient(latestProfile.defaultCareer, latestProfile.selectedBagIndex, 12, 2003, latestProfile.team, 4, 5, 1, 27100, 27101);
                     send(out, "onStartRaceMatch", List.of(1));
                 } else if ("equip".equals(fn)) {
                     int bagIdx = 0;
@@ -2012,6 +2018,7 @@ public class LobbyLoginServer {
                     int maxIdx = Math.max(0, profile.bags.size() - 1);
                     int clamped = Math.max(0, Math.min(maxIdx, bagIdx));
                     profile.selectedBagIndex = clamped;
+                    session.selectedBagIndex = clamped;
                     ProfileManager.save(profile);
                     send(out, "onSelectBag", List.of(bagIdx));
                 } else if ("equipTacticalWeapon".equals(fn)) {

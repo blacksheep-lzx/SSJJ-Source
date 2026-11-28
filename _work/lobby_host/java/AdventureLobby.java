@@ -159,8 +159,10 @@ final class AdventureLobby {
         LobbyLoginServer.send(out, "callbackRpgUserChangeInGameServer", List.of(true));
 
         if (!LobbyLoginServer.isHeadlessBattleBridge()) {
+            ProfileManager.Profile latestProfile = ProfileManager.load(
+                profile.profileFile != null ? profile.profileFile : ProfileManager.getProfileFile(), null);
             LobbyLoginServer.launchBattleClient(
-                profile.defaultCareer, profile.selectedBagIndex,
+                latestProfile.defaultCareer, latestProfile.selectedBagIndex,
                 sceneId, raceType, 1, 0, 4, 1, tcpPort, udpPort);
             Process proc = LobbyLoginServer.activeBattleProc;
             if (proc != null) {
