@@ -646,7 +646,8 @@ namespace SSJJ.Server
                             bool isDefusing = modeCoord.IsPlayerDefusingC4(human.Player, cmd);
                             float cmdDt = Math.Clamp(cmd.FrameInterval, 1, 100) / 1000f;
                             modeCoord.HandlePlayerExplodeCommand(human.Player, cmd, prevButtons, cmdDt, tcp);
-                            if (skillSystem.ProcessCommand(human.Player, cmd, prevButtons, now, freeForAll, isDefusing, allEntities, tcp) != null)
+                            skillSystem.ProcessCommand(human.Player, cmd, prevButtons, now, freeForAll, isDefusing, allEntities, tcp, out bool skillTriggered);
+                            if (skillTriggered)
                             {
                                 human.Player.CanChangeBag = false;
                             }
@@ -736,7 +737,10 @@ namespace SSJJ.Server
                                 : session.Latency.ResolveShotTime(cmd.RenderTime, curMs, PlayerPositionHistory.WindowMs);
                             StepLocalPlayer(human.Player, human.Physics, human.Weapon, missileSys, skillSystem, tcp, tables, officialPhysics, modeCoord,
                                 weReady, cmd, prevButtons, freeForAll, allEntities, now, positionHistory, shotTime);
-                            human.Player.CanChangeBag &= human.LoadoutBounds.Contains(human.Player.PosX, human.Player.PosY, human.Player.PosZ);
+                            if (!human.Player.IsDead)
+                            {
+                                human.Player.CanChangeBag &= human.LoadoutBounds.Contains(human.Player.PosX, human.Player.PosY, human.Player.PosZ);
+                            }
                             human.PrevButtons = cmd.Buttons;
                             session.PreviousButtons = cmd.Buttons;
                         }
@@ -747,6 +751,7 @@ namespace SSJJ.Server
                     var p = human.Player;
                     if (p.IsDead)
                     {
+                        p.CanChangeBag = canChangeBagAtSpawn && (modeCoord.Biohazard == null || !BiohazardRound.IsInfected(p));
                         G_Combat.AdvanceDeathClock(p, curMs);
                         officialPhysics.StepCorpse(p, (int)(dt * 1000f));
                         if (modeCoord.Biohazard is { } bio)
@@ -1227,11 +1232,10 @@ namespace SSJJ.Server
             var bags = cfg.GetHumanBags(p.CharacterId);
             if (p.IsDead)
             {
-                if (cmd.BagId >= 1 && cmd.BagId <= bags.Count && cmd.BagId != p.CurrentBagId)
+                if (p.CanChangeBag && cmd.BagId >= 1 && cmd.BagId <= bags.Count && cmd.BagId != p.CurrentBagId)
                 {
                     p.CurrentBagId = cmd.BagId;
                     cfg.SetHumanActiveBag(p.CharacterId, cmd.BagId);
-                    cfg.PersistSelectedBag(p.CharacterId, cmd.BagId);
                 }
                 return;
             }
@@ -1304,7 +1308,6 @@ namespace SSJJ.Server
             if (activeLoadout.Switch(p, bagId, sourceSlot, slot, weaponIndex, tables) && bagId != prevBagId)
             {
                 cfg.SetHumanActiveBag(p.CharacterId, bagId);
-                cfg.PersistSelectedBag(p.CharacterId, bagId);
             }
         }
 

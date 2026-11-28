@@ -196,33 +196,6 @@ namespace SSJJ.Server.Config
             }
         }
 
-        public void PersistSelectedBag(long characterId, int bagId)
-        {
-            if (Headless || LobbyPlayers.Count > 1) return;
-            int idx = Math.Clamp(bagId, 1, Math.Max(1, GetHumanBags(characterId).Count)) - 1;
-            try
-            {
-                string profilePath = Path.Combine(ProjectRoot, "_work", "lobby_host", "user_profile.json");
-                if (!File.Exists(profilePath)) return;
-                string raw = File.ReadAllText(profilePath);
-                string updated = System.Text.RegularExpressions.Regex.Replace(
-                    raw,
-                    "(\"selectedBagIndex\"\\s*:\\s*)\\d+",
-                    $"${{1}}{idx}",
-                    System.Text.RegularExpressions.RegexOptions.CultureInvariant);
-                if (updated != raw)
-                {
-                    string tmp = profilePath + ".tmp";
-                    File.WriteAllText(tmp, updated);
-                    File.Move(tmp, profilePath, overwrite: true);
-                }
-            }
-            catch
-            {
-                // Best-effort cross-match persistence; never disrupt live simulation.
-            }
-        }
-
         public string GetHumanCareer(long characterId)
         {
             string? c = characterId > 0 && LobbyPlayers.TryGetValue(characterId, out var lp) && !string.IsNullOrWhiteSpace(lp.Career)

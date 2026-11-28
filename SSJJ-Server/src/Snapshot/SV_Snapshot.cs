@@ -376,7 +376,7 @@ namespace SSJJ.Server.Snapshot
                 Texture = "",
                 InvincibleTime = p.InvincibleTime,
                 CurrentBagId = p.CurrentBagId,
-                CanChangeBag = p.CanChangeBag && !p.IsDead,
+                CanChangeBag = p.CanChangeBag,
                 CurrentWeapon = p.CurrentWeapon,
                 CurrentWeaponName = string.IsNullOrWhiteSpace(p.CurrentWeaponName) ? "m4a1" : p.CurrentWeaponName,
                 CurrentWeaponIndex = p.CurrentWeaponIndex,

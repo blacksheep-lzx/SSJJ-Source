@@ -256,8 +256,10 @@ namespace SSJJ.Server.QuakeServer
             bool freeForAll,
             bool isDefusingC4,
             IReadOnlyList<PlayerBasicInfo> allEntities,
-            TcpBattleGateway tcp)
+            TcpBattleGateway tcp,
+            out bool triggered)
         {
+            triggered = false;
             if (p.IsDead) return null;
             if (!_runtime.TryGetValue(p.Id, out var rt))
             {
@@ -279,6 +281,7 @@ namespace SSJJ.Server.QuakeServer
                 && ((reloadPressed && wDef.IsMelee) || demoPressed || (inspectPressed && !wDef.IsMelee && skillDef?.Mode.Contains("Deformation", StringComparison.OrdinalIgnoreCase) == true));
             if (wantsTransform)
             {
+                triggered = true;
                 p.SpecialMode = !p.SpecialMode;
                 if (p.SpecialMode) p.WeaponEffectLevel |= 0x01;
                 else p.WeaponEffectLevel &= ~0x01;
@@ -290,6 +293,7 @@ namespace SSJJ.Server.QuakeServer
             bool wantsSkill = skillPressed || (demoPressed && !plan.SupportsTransform);
             if (wantsSkill && plan.SupportsChargedActive && cmd.RenderTime >= p.NextSkillTimer && p.WeaponPower >= plan.PowerCost)
             {
+                triggered = true;
                 p.NextSkillTimer = cmd.RenderTime + plan.CooldownMs;
                 p.WeaponPower = Math.Max(0, p.WeaponPower - plan.PowerCost);
                 p.WeaponPower2 = Math.Max(0, p.WeaponPower2 - plan.PowerCost / 2);
