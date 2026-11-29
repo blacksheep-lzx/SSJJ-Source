@@ -88,16 +88,21 @@ public static class PlayerHitboxSystem
         if (rigs.Count == 0) return null;
 
         string key = string.IsNullOrWhiteSpace(career) ? "players/police" : $"players/{career.Trim()}";
-        if (rigs.TryGetValue(key, out var exact)) return exact;
+        // players/pandora_ct / doun / doun_master 在导出的 player_hitboxes.json 中存在骨骼偏移（如 pandora_ct 头部偏移 Y=-63.6cm），
+        // 避免直接命中损坏骨架，统一路由到同体型完好骨架。
+        if (!key.Equals("players/pandora_ct", StringComparison.OrdinalIgnoreCase)
+            && !key.Equals("players/doun", StringComparison.OrdinalIgnoreCase)
+            && !key.Equals("players/doun_master", StringComparison.OrdinalIgnoreCase)
+            && rigs.TryGetValue(key, out var exact))
+        {
+            return exact;
+        }
 
         if (!string.IsNullOrWhiteSpace(career))
         {
             string lower = career.ToLowerInvariant();
-            if (lower.Contains("doun_master")) return rigs.GetValueOrDefault("players/doun_master") ?? rigs.Values.First();
-            if (lower.Contains("doun")) return rigs.GetValueOrDefault("players/doun") ?? rigs.Values.First();
-            if (lower.Contains("pandora_t")) return rigs.GetValueOrDefault("players/pandora_t") ?? rigs.Values.First();
-            if (lower.Contains("pandora") || lower.Contains("woman") || lower.Contains("queen") || lower.Contains("rose"))
-                return rigs.GetValueOrDefault("players/pandora_ct") ?? rigs.GetValueOrDefault("players/feihuwoman") ?? rigs.Values.First();
+            if (lower.Contains("pandora") || lower.Contains("woman") || lower.Contains("queen") || lower.Contains("rose") || lower.Contains("girl") || lower.Contains("luoli"))
+                return rigs.GetValueOrDefault("players/pandora_t") ?? rigs.GetValueOrDefault("players/feihuwoman") ?? rigs.Values.First();
             if (lower.Contains("ct_knight")) return rigs.GetValueOrDefault("players/ct_knight1") ?? rigs.Values.First();
         }
         return rigs.GetValueOrDefault("players/police") ?? rigs.Values.First();
@@ -211,15 +216,22 @@ public static class PlayerHitboxSystem
                 Math.Clamp(bone.RestCenterSsjj.Z + zOffset, target.MinZ + 4f, target.MaxZ - 4f));
             Vector3f half = new(bone.SizeSsjj.X * 0.5f + 0.5f, bone.SizeSsjj.Y * 0.5f + 0.5f, bone.SizeSsjj.Z * 0.5f + 0.5f);
 
-            if (IntersectRayObb(localOrig, localDir, center, bone.AxisXSsjj, bone.AxisYSsjj, bone.AxisZSsjj, half, bestT, out float t))
+            if (IntersectRayObb(localOrig, localDir, center, bone.AxisXSsjj, bone.AxisYSsjj, bone.AxisZSsjj, half, maxDistance, out float t))
             {
                 float hitWorldZ = rayOrigin.Z + rayDirNormalized.Z * t;
                 if (!target.EnclosesHeight(hitWorldZ)) continue;
-                hitAny = true;
-                bestT = t;
-                hitDistance = t;
-                hitBone = bone.BoneName;
-                hitPart = bone.HitPart;
+                // 若射线在头部/颈部重叠区同时穿过 Bip01_Head(1) 与其他骨骼（距离差 <= 16cm），优先记为头部，避免下巴/面颊被颈部截胡
+                bool takeHit = !hitAny
+                    || (bone.HitPart == 1 && hitPart != 1 && t <= bestT + 16f)
+                    || (t < bestT && !(hitPart == 1 && bone.HitPart != 1 && bestT <= t + 16f));
+                if (takeHit)
+                {
+                    hitAny = true;
+                    bestT = t;
+                    hitDistance = t;
+                    hitBone = bone.BoneName;
+                    hitPart = bone.HitPart;
+                }
             }
         }
 

@@ -387,11 +387,18 @@ namespace SSJJ.Server.QuakeServer
                     float armorPen = tblDef?.ArmorPenetration ?? 0.65f;
                     float? partMul = tblDef?.GetGunPartMultiplier(hitPart);
                     float armorCostRatio = tblDef?.CombatDefaults.ArmorCostRatio ?? 0.5f;
+                    int hpBefore = bestHitTarget.Hp;
+                    int acBefore = bestHitTarget.Zhuangjia;
                     G_Combat.ApplyDamage(bestHitTarget, shooter, scaledDmg, hitPart, wName,
                         ignoreArmor: false,
                         armorPenetration: armorPen,
                         partMultiplierOverride: partMul,
                         armorCostRatio: armorCostRatio);
+                    if (!shooter.IsBot)
+                    {
+                        Console.WriteLine(
+                            $"[SSJJ-Server][HIT] wpn={wName} vic={bestHitTarget.Id}({bestHitTarget.Career}) part={hitPart} dist={rangeMeters:F1}m wall={bestDamageScale:F2} base={baseDmg:F1} distMul={distScale:F2} raw={scaledDmg} hp={hpBefore}->{bestHitTarget.Hp} ac={acBefore}->{bestHitTarget.Zhuangjia} spread={spread:F4} punchP={shooter.PunchPitch:F2}");
+                    }
                     anyHit = true;
                 }
             }
