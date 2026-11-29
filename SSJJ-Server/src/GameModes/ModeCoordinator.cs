@@ -417,6 +417,8 @@ namespace SSJJ.Server.GameModes
 
         public void OnEntityKilled(PlayerBasicInfo? killer, PlayerBasicInfo? victim, TcpBattleGateway tcp, IReadOnlyList<PlayerBasicInfo> allPlayers, string weaponName = "")
         {
+            if (MatchOver) return;
+
             if (IsPve)
             {
                 HandlePveEntityKilled(killer, victim, tcp);

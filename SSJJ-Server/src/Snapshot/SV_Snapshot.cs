@@ -338,6 +338,8 @@ namespace SSJJ.Server.Snapshot
                 bool hasSpecialStand = p.SpecialMode && tables.GetViewAnimationDuration(p.CurrentWeaponName, "TORSO_SPECIAL_STAND") > 0;
                 torsoAnim = hasSpecialStand ? 39 : 13;
             }
+            int stateFlag = p.StateFlag != 0 ? p.StateFlag : p.PlayerStateFlag;
+            if (p.InvincibleTime > 0) stateFlag |= config.PlayerStateTypeConstant.PLAYER_INVINCIBLE_FLAG;
             var pe = new PlayerEntityData
             {
                 Id = p.Id,
@@ -398,7 +400,7 @@ namespace SSJJ.Server.Snapshot
                 ViewHeight = p.ViewHeight,
                 DuckState = p.DuckState,
                 DuckTime = p.DuckTime,
-                PlayerStateFlag = p.StateFlag != 0 ? p.StateFlag : p.PlayerStateFlag,
+                PlayerStateFlag = stateFlag,
                 BeingHit = p.BeingHit,
                 BeingHitTime = Math.Max(0, p.BeingHitTime),
                 BeingHitFriction = p.BeingHitFriction > 0f ? p.BeingHitFriction : 16f,

@@ -140,6 +140,29 @@ namespace SSJJ.Server.Bots
             Weapon = new G_Weapon();
         }
 
+        public void SwitchToMeleeForCelebration(string meleeWeapon = "dagger")
+        {
+            if (Snap.IsDead || Snap.CurrentWeapon == 3) return;
+            var def = _tables.GetWeapon(meleeWeapon);
+            Snap.CurrentWeapon = 3;
+            Snap.CurrentWeaponIndex = 3;
+            Snap.CurrentWeaponName = string.IsNullOrWhiteSpace(def.Name) ? "dagger" : def.Name;
+            Snap.CurrentWeaponSkinName = "";
+            Snap.MaxClip = 0;
+            Snap.CurrentClip = 0;
+            Snap.CurrentCarryClip = 0;
+            Snap.IsStartReload = false;
+            Snap.ReloadEndTime = 0;
+            Snap.Fov = Snap.LastFov = 90;
+            Snap.ResumeZoom = false;
+            Snap.InvincibleTime = 0;
+            Snap.ViewAnim = 16;
+            Snap.LeftViewAnim = 13;
+            Snap.ViewAnimRemainMs = 500;
+            Snap.TorsoAnim = 16;
+            Snap.TorsoAnimRemainMs = 500;
+        }
+
         public void Respawn(float? x = null, float? y = null, float? z = null, float? yaw = null, int invincibleMs = 0)
         {
             float sx = x ?? _spawnX;

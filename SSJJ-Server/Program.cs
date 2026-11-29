@@ -443,10 +443,15 @@ namespace SSJJ.Server
             };
             tcp.OnClientDisconnected += session => rosterChanges.Enqueue(() => RemoveHuman(session));
 
-            G_Combat.InterceptDamage = null;
-            if (modeCoord.Biohazard is { } bioMode)
+            var bioMode = modeCoord.Biohazard;
+            G_Combat.InterceptDamage = (victim, attacker, weapon) =>
             {
-                G_Combat.InterceptDamage = (victim, attacker, weapon) =>
+                if (modeCoord.MatchOver)
+                {
+                    // 胜负确定后的结算窗口（刀战小剧场）：免疫枪械/投掷/技能伤害，仅放行近战武器伤害
+                    return !tables.GetWeapon(weapon).IsMelee;
+                }
+                if (bioMode != null)
                 {
                     if (!bioMode.IsActive) return true;
                     if (attacker == null || attacker.Team == victim.Team) return true;
@@ -468,8 +473,9 @@ namespace SSJJ.Server
                         }
                     }
                     return true;
-                };
-            }
+                }
+                return false;
+            };
 
             G_Combat.OnHitConfirmed += evt =>
             {
@@ -506,18 +512,22 @@ namespace SSJJ.Server
             {
                 var killer = allEntities.Find(p => p.Id == evt.KillerId);
                 var victim = allEntities.Find(p => p.Id == evt.VictimId);
+                bool matchAlreadyOver = modeCoord.MatchOver;
                 if (victim != null)
                 {
-                    if (!modeCoord.MatchOver && humans.ContainsKey(victim.Id)) weaponDrops?.DropOnDeath(victim, officialPhysics);
+                    if (!matchAlreadyOver && humans.ContainsKey(victim.Id)) weaponDrops?.DropOnDeath(victim, officialPhysics);
                     positionHistory?.RemovePlayer(victim.Id);
-                    victim.Deaths++;
+                    if (!matchAlreadyOver) victim.Deaths++;
                     officialPhysics.SetPlayerDead(victim.Id, true);
                 }
                 if (killer != null)
                 {
-                    killer.Kills++;
-                    killer.Score += 100;
-                    skillSystem.OnKillScored(killer);
+                    if (!matchAlreadyOver)
+                    {
+                        killer.Kills++;
+                        killer.Score += 100;
+                        skillSystem.OnKillScored(killer);
+                    }
                     if (cfg.Headless || cfg.MaxHumanPlayers > 1)
                     {
                         float dist = victim != null ? (float)Math.Sqrt(
@@ -533,6 +543,8 @@ namespace SSJJ.Server
                         evt.IsHeadshot, killer.Kills,
                         killer.Team, victim?.Team ?? 2);
                 }
+
+                if (matchAlreadyOver) return;
 
                 streak.Remove(evt.VictimId);
                 assists.AwardForKill(killer?.Id ?? 0, evt.VictimId, allEntities, 0, credited =>
@@ -787,7 +799,7 @@ namespace SSJJ.Server
                             ResetBioHumanAtSpawn(human, spawn, infected: true);
                             tcp.BroadcastBioMessage(BioMessageType.RESURRECTION, p.PlayerName);
                         }
-                        else if ((modeCoord.AllowRespawn || modeCoord.IsPve) && p.DeadTimerMs >= G_Combat.RespawnDelayMs)
+                        else if (!modeCoord.MatchOver && (modeCoord.AllowRespawn || modeCoord.IsPve) && p.DeadTimerMs >= G_Combat.RespawnDelayMs)
                         {
                             var sp = bsp.PickSpawn(p.Team, (p.Id - 1) / 2, freeForAll);
                             float rx = sp.X, ry = sp.Y, rz = sp.Z;
@@ -868,7 +880,7 @@ namespace SSJJ.Server
                         }
                         float[]? obj = modeCoord.GetBotObjectiveFor(bot);
                         int respawnInvMs = modeCoord.HasSpawnProtection ? G_Combat.SpawnInvincibleMs : 0;
-                        bot.Tick(dt, allEntities, modeCoord.AllowRespawn, obj, curMs, isBioMode, missileSys.IsLineBlockedBySmoke, respawnInvMs);
+                        bot.Tick(dt, allEntities, modeCoord.AllowRespawn && !modeCoord.MatchOver, obj, curMs, isBioMode, missileSys.IsLineBlockedBySmoke, respawnInvMs);
                         officialPhysics.SetPlayerDead(bot.Id, bot.Snap.IsDead);
                     }
 
@@ -984,6 +996,10 @@ namespace SSJJ.Server
                 {
                     sentGameOver = true;
                     gameOverElapsed = 0.0;
+                    if (!modeCoord.IsPve)
+                    {
+                        foreach (var bot in botDirector.Agents) bot.SwitchToMeleeForCelebration();
+                    }
                     int winTeam = modeCoord.IsPve ? 1 : (modeCoord.Team1Score >= modeCoord.Team2Score ? 1 : 2);
                     string winnerName = winTeam == 1 ? "风暴联盟" : "雷霆战警";
                     Console.WriteLine($"[SSJJ-Server] Match win condition reached! Scores: T1={modeCoord.Team1Score} T2={modeCoord.Team2Score}");
