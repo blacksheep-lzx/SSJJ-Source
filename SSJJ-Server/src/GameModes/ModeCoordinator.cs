@@ -843,7 +843,7 @@ namespace SSJJ.Server.GameModes
             for (int i = 0; i < bots.Agents.Count; i++)
             {
                 var b = bots.Agents[i];
-                if (b.Snap.IsDead) continue;
+                if (b.Snap.IsDead || b.IsStatic) continue;
 
                 if (b.Team == 1 && b.Snap.HasC4 && !C4Planted)
                 {

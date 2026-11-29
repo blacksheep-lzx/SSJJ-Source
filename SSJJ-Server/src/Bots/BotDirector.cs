@@ -38,6 +38,7 @@ namespace SSJJ.Server.Bots
         public void SpawnAll()
         {
             _agents.Clear();
+            if (_cfg.BotMode == "off") return;
             int raceType = _cfg.EffectiveRaceType;
             bool ffa = ServerConfig.IsFreeForAll(raceType);
             bool meleeOnly = ServerConfig.IsMeleeOnly(raceType);
@@ -86,7 +87,8 @@ namespace SSJJ.Server.Bots
                     freeForAll: ffa,
                     isMeleeOnly: meleeOnly,
                     quality: _cfg.BotDifficulty == "hard" ? 3 : (_cfg.BotDifficulty == "easy" ? 0 : 1),
-                    difficulty: _cfg.BotDifficulty);
+                    difficulty: _cfg.BotDifficulty,
+                    botMode: _cfg.BotMode);
 
                 _officialPhysics.RegisterEntity(id, team, career, true, x, y, z);
                 _agents.Add(agent);
@@ -120,7 +122,9 @@ namespace SSJJ.Server.Bots
                         officialPhysics: _officialPhysics,
                         navGraph: _navGraph,
                         freeForAll: false,
-                        isMeleeOnly: true);
+                        isMeleeOnly: true,
+                        difficulty: _cfg.BotDifficulty,
+                        botMode: _cfg.BotMode);
                     agent.Snap.Hp = mHp;
                     agent.Snap.MaxHp = mHp;
                     _officialPhysics.RegisterEntity(id, 2, mCareer, true, x, y, z);

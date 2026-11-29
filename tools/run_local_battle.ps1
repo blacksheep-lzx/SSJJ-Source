@@ -8,6 +8,8 @@ param(
     [string]$Map = "map12",
     [string]$Mode = "team_ai",
     [int]$Bots = -1,
+    [string]$BotMode = "",
+    [string]$BotDifficulty = "",
     [int]$SmokeSeconds = 0,
     [switch]$Fullscreen,
     [switch]$Rebuild
@@ -37,6 +39,8 @@ if ($Rebuild -or -not (Test-Path $ServerExe)) {
 
 $argsList = @("-u", (Join-Path $RepoRoot "_work\launch_server_client.py"), "--kill-existing", "--map", $Map, "--mode", $Mode)
 if ($Bots -ge 0) { $argsList += @("--bots", "$Bots") }
+if ($BotMode) { $argsList += @("--bot-mode", $BotMode) }
+if ($BotDifficulty) { $argsList += @("--bot-difficulty", $BotDifficulty) }
 if ($SmokeSeconds -gt 0) { $argsList += @("--smoke-seconds", "$SmokeSeconds") }
 if ($Fullscreen) { $argsList += "--fullscreen" }
 

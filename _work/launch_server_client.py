@@ -106,6 +106,8 @@ def main():
     parser.add_argument("--bots", type=int, default=-1)
     parser.add_argument("--ally-bots", type=int, default=-1)
     parser.add_argument("--enemy-bots", type=int, default=-1)
+    parser.add_argument("--bot-mode", default="")
+    parser.add_argument("--bot-difficulty", default="")
     parser.add_argument("--max-human-players", type=int, default=0)
     parser.add_argument("--team", type=int, default=0)
     parser.add_argument("--config-json", default="")
@@ -196,6 +198,10 @@ def main():
             srv_args += ["--ally-bots", str(args.ally_bots)]
         if args.enemy_bots >= 0:
             srv_args += ["--enemy-bots", str(args.enemy_bots)]
+        if args.bot_mode:
+            srv_args += ["--bot-mode", args.bot_mode]
+        if args.bot_difficulty:
+            srv_args += ["--bot-difficulty", args.bot_difficulty]
         if args.max_human_players > 0:
             srv_args += ["--max-human-players", str(args.max_human_players)]
 

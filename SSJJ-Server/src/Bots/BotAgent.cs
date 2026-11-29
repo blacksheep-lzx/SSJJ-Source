@@ -32,10 +32,15 @@ namespace SSJJ.Server.Bots
         private readonly BspNavGraph? _navGraph;
         private readonly bool _freeForAll;
         private readonly string _difficulty;
+        private readonly string _botMode;
         private readonly float _spawnX;
         private readonly float _spawnY;
         private readonly float _spawnZ;
         private readonly float _spawnYaw;
+
+        public string BotMode => _botMode;
+        public bool IsStatic => _botMode == "static";
+        public bool IsPeaceful => _botMode == "peaceful";
 
         private float _targetLockTime;
         private int _visibleTargetId;
@@ -72,7 +77,8 @@ namespace SSJJ.Server.Bots
             bool freeForAll,
             bool isMeleeOnly,
             int quality = 1,
-            string difficulty = "normal")
+            string difficulty = "normal",
+            string botMode = "combat")
         {
             Id = id;
             Team = team;
@@ -81,7 +87,8 @@ namespace SSJJ.Server.Bots
             _officialPhysics = officialPhysics;
             _navGraph = navGraph;
             _freeForAll = freeForAll;
-            _difficulty = string.IsNullOrWhiteSpace(difficulty) ? "normal" : difficulty.Trim().ToLowerInvariant();
+            _difficulty = ServerConfig.NormalizeBotDifficulty(difficulty) ?? "normal";
+            _botMode = ServerConfig.NormalizeBotMode(botMode) ?? "combat";
             _spawnX = x;
             _spawnY = y;
             _spawnZ = z;
@@ -142,7 +149,7 @@ namespace SSJJ.Server.Bots
 
         public void SwitchToMeleeForCelebration(string meleeWeapon = "dagger")
         {
-            if (Snap.IsDead || Snap.CurrentWeapon == 3) return;
+            if (IsStatic || Snap.IsDead || Snap.CurrentWeapon == 3) return;
             var def = _tables.GetWeapon(meleeWeapon);
             Snap.CurrentWeapon = 3;
             Snap.CurrentWeaponIndex = 3;
@@ -234,6 +241,27 @@ namespace SSJJ.Server.Bots
             Weapon.Tick(dt);
             PlayerPredictionEngine.StepPunchAndDecay(Snap, frameMs);
 
+            var wDef = _tables.GetWeapon(Snap.CurrentWeaponName);
+            UserCmd cmd = new UserCmd();
+            bool botFired = false;
+            bool botHeavyMelee = false;
+            bool isMelee = false;
+
+            if (IsStatic)
+            {
+                // 无 AI 站定测试靶子模式：跳过索敌、转身、移动、开火、换弹与跳跃，仅保留物理贴地、受击、死亡与重生
+                _visibleTargetId = 0;
+                _targetLockTime = 0f;
+                _burstTimer = 0f;
+                _burstCooldown = 0f;
+                Snap.ViewPitch = 0f;
+                Snap.MovePitch = 0f;
+                Snap.MoveYaw = Snap.ViewYaw;
+                cmd.Yaw = Snap.ViewYaw;
+                cmd.Pitch = 0f;
+            }
+            else
+            {
             // 1. 寻找最近敌方目标（优先有视线 LOS 的目标，避免隔墙锁死）
             PlayerBasicInfo? bestVisibleTarget = null;
             float bestVisibleDistSq = float.MaxValue;
@@ -274,7 +302,6 @@ namespace SSJJ.Server.Bots
 
             PlayerBasicInfo? bestTarget = bestVisibleTarget ?? bestAnyTarget;
 
-            var wDef = _tables.GetWeapon(Snap.CurrentWeaponName);
             if (!wDef.IsMelee && Snap.CurrentCarryClip <= 0)
             {
                 Snap.CurrentCarryClip = Math.Max(30, Snap.MaxClip * 4);
@@ -283,13 +310,10 @@ namespace SSJJ.Server.Bots
 
             bool isBioInfected = isBiohazardMode && BiohazardRound.IsInfected(Snap);
             bool isBioHuman = isBiohazardMode && !isBioInfected;
-            bool isMelee = isBioInfected || Snap.CurrentWeapon == 3 || wDef.IsMelee;
+            isMelee = isBioInfected || Snap.CurrentWeapon == 3 || wDef.IsMelee;
             bool isSniper = !isMelee && wDef.WeaponType == 5;
             bool isShotgun = !isMelee && wDef.WeaponType == 6;
             PlayerPredictionEngine.StepSniperZoom(Snap, wDef, secondaryPressed: false, fired: false);
-            UserCmd cmd = new UserCmd();
-            bool botFired = false;
-            bool botHeavyMelee = false;
 
             bool holdObjective = objectivePoint != null && objectivePoint.Length >= 4 && objectivePoint[3] > 0.5f;
 
@@ -433,7 +457,7 @@ namespace SSJJ.Server.Bots
                 if (isMelee)
                 {
                     // 近战人机：严格禁止远程开火！必须冲到 <= 195cm 且视线无阻挡才挥砍
-                    if (dist2D <= 195f && losYawDiff < 38f && hasLos)
+                    if (!IsPeaceful && dist2D <= 195f && losYawDiff < 38f && hasLos)
                     {
                         bool heavy = _rng.NextDouble() < (_difficulty == "hard" ? 0.50 : 0.35);
                         if (heavy) cmd.Attack2 = true; else cmd.Attack = true;
@@ -462,7 +486,7 @@ namespace SSJJ.Server.Bots
                     float reqLock = _difficulty == "hard" ? 0.06f : (_difficulty == "easy" ? 0.40f : 0.28f);
                     float aimCone = _difficulty == "hard" ? 12f : (_difficulty == "easy" ? 28f : 18f);
                     bool inAim = losYawDiff < aimCone;
-                    bool canEngage = hasLos && inAim && _targetLockTime >= reqLock
+                    bool canEngage = !IsPeaceful && hasLos && inAim && _targetLockTime >= reqLock
                         && dist2D < engagementRange && !Snap.IsStartReload;
                     if (isSniper)
                     {
@@ -576,6 +600,7 @@ namespace SSJJ.Server.Bots
                 Snap.ViewPitch = 0f;
                 Snap.MovePitch = 0f;
                 cmd.ForwardMove = 1.0f;
+            }
             }
 
             cmd.Yaw = Snap.ViewYaw;

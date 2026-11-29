@@ -114,7 +114,9 @@ namespace SSJJ.Server.Config
         [JsonPropertyName("ally_bot_count")] public int AllyBots { get; set; } = 3;
         [JsonPropertyName("enemy_bot_count")] public int EnemyBots { get; set; } = 4;
         [JsonPropertyName("bot_count")] public int BotCount { get; set; } = -1;
+        [JsonPropertyName("bot_mode")] public string BotMode { get; set; } = "combat";
         [JsonPropertyName("bot_difficulty")] public string BotDifficulty { get; set; } = "normal";
+        [JsonIgnore] public string BotConfigSource { get; set; } = "default";
         // 命中特效配置（对应客户端 BootConfigData.EffectIsOpen / PvpEffectType / PvpEffectColor / PveEffectType / PveEffectColor）
         // 默认开启（现代 21_64 客户端已移除旧版 event_95/96 血雾，依赖 139..146 命中特效）
         [JsonPropertyName("effect_is_open")] public bool EffectIsOpen { get; set; } = true;
@@ -300,6 +302,37 @@ namespace SSJJ.Server.Config
         public static bool IsPve(int raceType) =>
             raceType == 10001;
 
+        public static string? NormalizeBotMode(string? raw)
+        {
+            if (string.IsNullOrWhiteSpace(raw)) return null;
+            return raw.Trim().ToLowerInvariant() switch
+            {
+                "combat" or "normal" or "default" or "ai" or "full" => "combat",
+                "static" or "dummy" or "idle" or "stand" or "still" or "no_ai" or "none_ai" or "target" => "static",
+                "peaceful" or "nofire" or "no_fire" or "pacifist" => "peaceful",
+                "off" or "none" or "zero" or "disabled" => "off",
+                _ => null
+            };
+        }
+
+        public static string? NormalizeBotDifficulty(string? raw)
+        {
+            if (string.IsNullOrWhiteSpace(raw)) return null;
+            return raw.Trim().ToLowerInvariant() switch
+            {
+                "easy" => "easy",
+                "normal" => "normal",
+                "hard" => "hard",
+                _ => null
+            };
+        }
+
+        private sealed class LocalBotModeOverride
+        {
+            [JsonPropertyName("bot_mode")] public string? BotMode { get; set; }
+            [JsonPropertyName("bot_difficulty")] public string? BotDifficulty { get; set; }
+        }
+
         public void EnsureDefaults()
         {
             if (Bags == null) Bags = new List<BagSlotConfig>();
@@ -317,6 +350,8 @@ namespace SSJJ.Server.Config
             }
             if (ActiveBag < 1 || ActiveBag > Bags.Count) ActiveBag = 1;
             if (PlayerTeam != 1 && PlayerTeam != 2) PlayerTeam = 1;
+            BotMode = NormalizeBotMode(BotMode) ?? "combat";
+            BotDifficulty = NormalizeBotDifficulty(BotDifficulty) ?? "normal";
             if (IsBiohazard(EffectiveRaceType) && Biohazard == null)
             {
                 Biohazard = new BiohazardSettings
@@ -328,6 +363,21 @@ namespace SSJJ.Server.Config
                     InfectedHp = 1500,
                     DamagePerPoint = 200
                 };
+            }
+            if (BotMode == "off")
+            {
+                AllyBots = 0;
+                EnemyBots = 0;
+                BotCount = 0;
+                if (IsPve(EffectiveRaceType))
+                {
+                    if (string.IsNullOrWhiteSpace(Map) || string.Equals(Map, "map12", StringComparison.OrdinalIgnoreCase))
+                    {
+                        Map = "map100001";
+                    }
+                    PlayerTeam = 1;
+                }
+                return;
             }
             if (IsPve(EffectiveRaceType))
             {
@@ -364,12 +414,18 @@ namespace SSJJ.Server.Config
             {
                 if (args[i] == "--config-json") configJsonPath = args[i + 1];
             }
+            bool loadedFromConfigJson = false;
             if (!string.IsNullOrEmpty(configJsonPath) && File.Exists(configJsonPath))
             {
                 try
                 {
                     var loaded = JsonSerializer.Deserialize<ServerConfig>(File.ReadAllText(configJsonPath, Encoding.UTF8));
-                    if (loaded != null) cfg = loaded;
+                    if (loaded != null)
+                    {
+                        cfg = loaded;
+                        loadedFromConfigJson = true;
+                        cfg.BotConfigSource = "config-json";
+                    }
                 }
                 catch (Exception ex)
                 {
@@ -379,6 +435,8 @@ namespace SSJJ.Server.Config
             }
 
             string? battleHost = null;
+            string? cliBotMode = null;
+            string? cliBotDifficulty = null;
             for (int i = 0; i < args.Length; i++)
             {
                 switch (args[i])
@@ -443,6 +501,16 @@ namespace SSJJ.Server.Config
                     case "--enemy-bots":
                         if (++i >= args.Length || !int.TryParse(args[i], out int eb) || eb < 0) { error = "--enemy-bots requires >= 0"; return cfg; }
                         cfg.EnemyBots = eb;
+                        break;
+                    case "--bot-mode":
+                        if (++i >= args.Length) { error = "--bot-mode requires value (combat|static|peaceful|off)"; return cfg; }
+                        cliBotMode = NormalizeBotMode(args[i]);
+                        if (cliBotMode == null) { error = $"Invalid --bot-mode '{args[i]}' (expected: combat|static|peaceful|off)"; return cfg; }
+                        break;
+                    case "--bot-difficulty":
+                        if (++i >= args.Length) { error = "--bot-difficulty requires value (easy|normal|hard)"; return cfg; }
+                        cliBotDifficulty = NormalizeBotDifficulty(args[i]);
+                        if (cliBotDifficulty == null) { error = $"Invalid --bot-difficulty '{args[i]}' (expected: easy|normal|hard)"; return cfg; }
                         break;
                     case "--team":
                         if (++i >= args.Length || !int.TryParse(args[i], out int tm)) { error = "--team requires 1 or 2"; return cfg; }
@@ -510,6 +578,78 @@ namespace SSJJ.Server.Config
             if (!Directory.Exists(cfg.ProjectRoot) && Directory.Exists(Directory.GetCurrentDirectory()))
             {
                 cfg.ProjectRoot = Directory.GetCurrentDirectory();
+            }
+
+            // Priority (low -> high): defaults/config-json -> tools/bot_mode.local.json -> env -> CLI
+            string? entryName = System.Reflection.Assembly.GetEntryAssembly()?.GetName().Name;
+            bool skipLocalBotFile = string.Equals(entryName, "SSJJ-Server.Tests", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(Environment.GetEnvironmentVariable("SSJJ_IGNORE_LOCAL_BOT_MODE"), "1", StringComparison.OrdinalIgnoreCase);
+
+            if (!skipLocalBotFile)
+            {
+                string localBotFile = Path.Combine(cfg.ProjectRoot, "tools", "bot_mode.local.json");
+                if (File.Exists(localBotFile))
+                {
+                    try
+                    {
+                        var ov = JsonSerializer.Deserialize<LocalBotModeOverride>(File.ReadAllText(localBotFile, Encoding.UTF8));
+                        if (ov != null)
+                        {
+                            bool applied = false;
+                            if (!string.IsNullOrWhiteSpace(ov.BotMode) && !string.Equals(ov.BotMode.Trim(), "auto", StringComparison.OrdinalIgnoreCase))
+                            {
+                                string? normMode = NormalizeBotMode(ov.BotMode);
+                                if (normMode != null)
+                                {
+                                    cfg.BotMode = normMode;
+                                    applied = true;
+                                }
+                            }
+                            if (!string.IsNullOrWhiteSpace(ov.BotDifficulty) && !string.Equals(ov.BotDifficulty.Trim(), "auto", StringComparison.OrdinalIgnoreCase))
+                            {
+                                string? normDiff = NormalizeBotDifficulty(ov.BotDifficulty);
+                                if (normDiff != null)
+                                {
+                                    cfg.BotDifficulty = normDiff;
+                                    applied = true;
+                                }
+                            }
+                            if (applied) cfg.BotConfigSource = "tools/bot_mode.local.json";
+                        }
+                    }
+                    catch
+                    {
+                        // Ignore malformed local override file and fall back cleanly.
+                    }
+                }
+            }
+
+            string? envBotMode = NormalizeBotMode(Environment.GetEnvironmentVariable("SSJJ_BOT_MODE"));
+            if (envBotMode != null)
+            {
+                cfg.BotMode = envBotMode;
+                cfg.BotConfigSource = "env";
+            }
+            string? envBotDiff = NormalizeBotDifficulty(Environment.GetEnvironmentVariable("SSJJ_BOT_DIFFICULTY"));
+            if (envBotDiff != null)
+            {
+                cfg.BotDifficulty = envBotDiff;
+                cfg.BotConfigSource = "env";
+            }
+
+            if (cliBotMode != null)
+            {
+                cfg.BotMode = cliBotMode;
+                cfg.BotConfigSource = "cli";
+            }
+            if (cliBotDifficulty != null)
+            {
+                cfg.BotDifficulty = cliBotDifficulty;
+                cfg.BotConfigSource = "cli";
+            }
+            if (!loadedFromConfigJson && cfg.BotConfigSource == "config-json")
+            {
+                cfg.BotConfigSource = "default";
             }
 
             cfg.EnsureDefaults();
