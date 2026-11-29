@@ -295,6 +295,26 @@ namespace SSJJ.Server
 
             modeCoord.OnRoundEnded += SendMvp;
             modeCoord.OnRoundEnded += missileSys.Clear;
+            modeCoord.OnExplodeRoundStarted += () =>
+            {
+                if (weaponDrops != null)
+                {
+                    var clearedIds = weaponDrops.Clear();
+                    if (clearedIds.Count > 0) removedPlayerIds.AddRange(clearedIds);
+                }
+            };
+            modeCoord.OnExplodeHumanSpawned += (hp, sp, groundZ) =>
+            {
+                if (humans.TryGetValue(hp.Id, out var h))
+                {
+                    h.Physics.Position = new Vector3f(hp.PosX, hp.PosY, hp.PosZ);
+                    h.Physics.Velocity = new Vector3f(0f, 0f, 0f);
+                    h.Physics.ViewYaw = hp.ViewYaw;
+                    if (hp.Loadout != null) h.Loadout = hp.Loadout;
+                    h.LoadoutBounds = bsp.GetLoadoutBounds(sp, groundZ, freeForAll);
+                    h.LifeDamageDealt.Clear();
+                }
+            };
 
             void RemoveHuman(ClientSession session)
             {
@@ -638,7 +658,7 @@ namespace SSJJ.Server
                             {
                                 ApplyWeaponSlotSwitch(cfg, tables, human, cmd, meleeOnly);
                             }
-                            else if (modeCoord.IsExplode && cmd.WeaponSlot == 5 && human.Player.HasC4)
+                            else if (modeCoord.IsExplode && cmd.WeaponSlot == 6 && human.Player.HasC4)
                             {
                                 ApplyWeaponSlotSwitch(cfg, tables, human, cmd, meleeOnly);
                             }

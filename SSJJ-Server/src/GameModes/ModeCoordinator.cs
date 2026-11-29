@@ -62,6 +62,8 @@ namespace SSJJ.Server.GameModes
 
         private float _matchElapsedSec = 0f;
         public event Action? OnRoundEnded;
+        public event Action? OnExplodeRoundStarted;
+        public event Action<PlayerBasicInfo, BspSpawnPoint, float>? OnExplodeHumanSpawned;
 
         // 爆破模式 C4 与回合状态
         public bool C4Planted { get; private set; }
@@ -831,8 +833,11 @@ namespace SSJJ.Server.GameModes
 
         private void TickExplodeBotObjectives(float dt, BotDirector bots, TcpBattleGateway tcp)
         {
-            bool anyBotPlanting = false;
-            bool anyBotDefusing = false;
+            BotAgent? bestPlanter = null;
+            float bestPlantDistSq = float.MaxValue;
+            BotAgent? bestDefuser = null;
+            float bestDefuseDistSq = float.MaxValue;
+
             for (int i = 0; i < bots.Agents.Count; i++)
             {
                 var b = bots.Agents[i];
@@ -840,28 +845,57 @@ namespace SSJJ.Server.GameModes
 
                 if (b.Team == 1 && b.Snap.HasC4 && !C4Planted)
                 {
-                    if (IsInsideAnyBombSite(b.Snap.PosX, b.Snap.PosY, b.Snap.PosZ, out _))
+                    if (IsInsideAnyBombSite(b.Snap.PosX, b.Snap.PosY, b.Snap.PosZ, out var site))
                     {
-                        anyBotPlanting = true;
-                        _botPlantProgressSec += dt;
-                        if (_botPlantProgressSec >= 3.0f)
+                        float dx = b.Snap.PosX - site.X;
+                        float dy = b.Snap.PosY - site.Y;
+                        float dSq = dx * dx + dy * dy;
+                        if (dSq < bestPlantDistSq)
                         {
-                            PlantC4At(b.Snap, tcp);
+                            bestPlantDistSq = dSq;
+                            bestPlanter = b;
                         }
                     }
                 }
-                else if (b.Team == 2 && C4Planted && Dist2D(b.Snap.PosX, b.Snap.PosY, C4X, C4Y) <= 140f)
+                else if (b.Team == 2 && C4Planted)
                 {
-                    anyBotDefusing = true;
-                    _botDefuseProgressSec += dt;
-                    if (_botDefuseProgressSec >= 5.0f)
+                    float dx = b.Snap.PosX - C4X;
+                    float dy = b.Snap.PosY - C4Y;
+                    float dSq = dx * dx + dy * dy;
+                    if (dSq <= 140f * 140f && dSq < bestDefuseDistSq)
                     {
-                        DefuseC4(b.Snap, tcp);
+                        bestDefuseDistSq = dSq;
+                        bestDefuser = b;
                     }
                 }
             }
-            if (!anyBotPlanting) _botPlantProgressSec = 0f;
-            if (!anyBotDefusing) _botDefuseProgressSec = 0f;
+
+            // 单帧最多仅取最近 1 名有效安/拆包 Bot 推进进度，避免多 Bot 叠加速度
+            if (bestPlanter != null)
+            {
+                _botPlantProgressSec += dt;
+                if (_botPlantProgressSec >= 3.0f)
+                {
+                    PlantC4At(bestPlanter.Snap, tcp);
+                }
+            }
+            else
+            {
+                _botPlantProgressSec = 0f;
+            }
+
+            if (bestDefuser != null)
+            {
+                _botDefuseProgressSec += dt;
+                if (_botDefuseProgressSec >= 5.0f)
+                {
+                    DefuseC4(bestDefuser.Snap, tcp);
+                }
+            }
+            else
+            {
+                _botDefuseProgressSec = 0f;
+            }
         }
 
         private void PlantC4At(PlayerBasicInfo planter, TcpBattleGateway tcp)
@@ -998,11 +1032,19 @@ namespace SSJJ.Server.GameModes
                 hp.LifeBarSeq++;
                 hp.CanChangeBag = true;
                 hp.PunchYaw = hp.PunchPitch = hp.DecayTime = 0;
+                hp.RecoilRunUpMax = false;
+                hp.Fov = hp.LastFov = 90;
+                hp.ResumeZoom = false;
+                hp.BurstShotsRemaining = 0;
+                hp.BurstNextShotTime = 0;
+                hp.PendingPostThrowSwitchTime = 0;
+                hp.BlindRemainSec = 0f;
+                hp.InvincibleTime = 0;
                 hp.PosX = sp.X; hp.PosY = sp.Y; hp.PosZ = lz;
                 hp.VelX = 0f; hp.VelY = 0f; hp.VelZ = 0f;
                 hp.Velocity2D = 0f; hp.Moving = false; hp.OnGround = true;
                 hp.DuckState = 3; hp.DuckTime = 0; hp.ViewHeight = 150f;
-                hp.Stamina = 0f; hp.PlayerStateFlag = 0; hp.GroundEntityNum = -1;
+                hp.Stamina = 0f; hp.PlayerStateFlag = 0; hp.StateFlag = 0; hp.GroundEntityNum = -1;
                 hp.ViewYaw = sp.Yaw; hp.MoveYaw = sp.Yaw;
 
                 if (!hp.IsBot)
@@ -1024,11 +1066,14 @@ namespace SSJJ.Server.GameModes
                     c4Assigned = true;
                 }
                 _officialPhysics.SetPlayerPosition(hp.Id, sp.X, sp.Y, lz);
+                _officialPhysics.SetPlayerDead(hp.Id, false);
+                OnExplodeHumanSpawned?.Invoke(hp, sp, lz);
             }
 
             bots.RespawnAll();
             foreach (var b in bots.Agents)
             {
+                _officialPhysics.SetPlayerDead(b.Id, false);
                 b.Snap.HasC4 = false;
                 if (!c4Assigned && b.Team == 1)
                 {
@@ -1036,6 +1081,8 @@ namespace SSJJ.Server.GameModes
                     c4Assigned = true;
                 }
             }
+
+            OnExplodeRoundStarted?.Invoke();
 
             if (broadcast && tcp != null)
             {

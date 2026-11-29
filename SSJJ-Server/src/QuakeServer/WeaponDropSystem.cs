@@ -19,6 +19,14 @@ public sealed class WeaponDropSystem(GameTables tables)
 
     public IEnumerable<SceneWeaponDrop> SceneDrops => _drops.Select(drop => drop.Scene);
 
+    public List<int> Clear()
+    {
+        var ids = new List<int>(_drops.Count);
+        for (int i = 0; i < _drops.Count; i++) ids.Add(_drops[i].Scene.Id);
+        _drops.Clear();
+        return ids;
+    }
+
     public void ReleaseOwner(PlayerBasicInfo player)
     {
         foreach (var drop in _drops)
