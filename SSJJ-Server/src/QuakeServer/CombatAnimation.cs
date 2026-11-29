@@ -69,7 +69,7 @@ internal static class CombatAnimation
             case TORSO_ATTACK:
             case TORSO_ATTACK2:
             case TORSO_RELOAD:
-                if (tables != null)
+                if (tables != null && !tables.GetWeapon(player.CurrentWeaponName).IsMelee)
                 {
                     int pullDuration = tables.GetViewAnimationDuration(player.CurrentWeaponName, nameof(TORSO_PULL_CHARGER));
                     if (pullDuration > 0)
@@ -147,6 +147,7 @@ internal static class CombatAnimation
                 TORSO_KNIFE_ATTACK => SumDurations(tables, weapon.Name, nameof(TORSO_KNIFE_ATTACK), nameof(TORSO_ATTACK_RAISE)),
                 TORSO_KNIFE_ATTACK1 => SumDurations(tables, weapon.Name, nameof(TORSO_KNIFE_ATTACK1), nameof(TORSO_ATTACK_RAISE1)),
                 TORSO_KNIFE_ATTACK2 => SumDurations(tables, weapon.Name, nameof(TORSO_KNIFE_ATTACK2), nameof(TORSO_ATTACK_RAISE2)),
+                TORSO_ATTACK => tables.GetViewAnimationDuration(weapon.Name, nameof(TORSO_ATTACK)),
                 TORSO_ATTACK2 => tables.GetViewAnimationDuration(weapon.Name, nameof(TORSO_ATTACK2)),
                 TORSO_SECONDARY_ATTACK => tables.GetViewAnimationDuration(weapon.Name, nameof(TORSO_SECONDARY_ATTACK)),
                 _ => 0
@@ -175,7 +176,13 @@ internal static class CombatAnimation
         }
         else if (weapon.IsMelee)
         {
-            if (isMeleeCombo)
+            if (tables.GetViewAnimationDuration(weapon.Name, nameof(TORSO_KNIFE_ATTACK)) <= 0
+                && tables.GetViewAnimationDuration(weapon.Name, nameof(TORSO_ATTACK)) > 0)
+            {
+                state = TORSO_ATTACK;
+                action = nameof(TORSO_ATTACK);
+            }
+            else if (isMeleeCombo)
             {
                 if (player.ViewAnim == TORSO_ATTACK_RAISE1 && tables.GetViewAnimationDuration(weapon.Name, nameof(TORSO_KNIFE_ATTACK2)) > 0)
                 {
