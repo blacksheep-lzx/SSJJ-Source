@@ -1,273 +1,5962 @@
 {
   "schema_version": 1,
-  "description": "SSJJ-Server 外置武器数值覆盖表（伤害/穿甲/穿墙/距离衰减/部位倍率）。优先级从低到高：代码默认 < by_weapon_type < by_pattern(按顺序) < by_weapon；同目录可放 weapon_balance.local.json（已 gitignore）或设环境变量 SSJJ_WEAPON_BALANCE 叠加覆盖，修改后重启服务端即可生效无需重编译。",
+  "generated_at_utc": "2026-11-29T17:46:20Z",
+  "description": "SSJJ-Server 外置武器数值覆盖表（由 tools/weapon_balance/generate_weapon_balance.py 基于社区实测 + 实机标尺 + 4399官方武器百科拟合生成）。优先级从低到高：代码默认 < by_weapon_type < by_pattern(按顺序) < by_weapon；同目录可放 weapon_balance.local.json（已 gitignore）或设环境变量 SSJJ_WEAPON_BALANCE 叠加覆盖，修改后重启服务端生效。",
   "combat_defaults": {
     "armor_cost_ratio": 0.5,
-    "range_falloff_start_m": 5.0,
+    "range_falloff_start_m": 4.0,
     "range_falloff_min_scale": 0.35,
     "gun_part_multipliers": {
       "head": 4.0,
       "chest": 1.0,
-      "stomach": 1.2,
-      "arm": 0.9,
+      "stomach": 1.25,
+      "arm": 1.0,
       "leg": 0.75
     },
     "melee_part_multipliers": {
-      "head": 1.8,
+      "head": 4.0,
       "chest": 1.0,
-      "stomach": 1.0,
-      "arm": 0.85,
-      "leg": 0.72,
-      "backstab": 1.35
+      "stomach": 1.25,
+      "arm": 1.0,
+      "leg": 0.75,
+      "backstab": 1.25
     }
   },
   "by_weapon_type": {
     "0": {
-      "base_damage": 34,
-      "armor_penetration": 0.62,
-      "wall_penetration": 0.40,
-      "max_wall_thickness_cm": 28,
-      "range_falloff_per_meter": 0.985,
-      "note": "WeaponType=0 手枪默认（USP/P228/92式等）"
+      "base_damage": 29.5,
+      "armor_penetration": 0.75,
+      "wall_penetration": 0.54,
+      "max_wall_thickness_cm": 150,
+      "range_falloff_per_meter": 0.99,
+      "note": "WeaponType=0 轻/标准手枪兜底（USP/92式等）"
     },
     "1": {
-      "base_damage": 32,
-      "melee_heavy_damage": 105,
-      "armor_penetration": 0.72,
-      "wall_penetration": 0.62,
-      "max_wall_thickness_cm": 65,
-      "range_falloff_per_meter": 0.995,
-      "note": "WeaponType=1 步枪默认（M4A1/95式/AUG/SCAR等）"
+      "base_damage": 32.5,
+      "melee_heavy_damage": 68.0,
+      "armor_penetration": 0.8,
+      "wall_penetration": 0.7,
+      "max_wall_thickness_cm": 210,
+      "range_falloff_per_meter": 0.998,
+      "note": "WeaponType=1 步枪兜底（M4A1/95式/AUG/SCAR等）"
     },
     "2": {
-      "base_damage": 46,
-      "melee_heavy_damage": 112,
-      "armor_penetration": 0.90,
+      "base_damage": 48.0,
+      "melee_heavy_damage": 85.0,
+      "armor_penetration": 1.0,
       "wall_penetration": 0.0,
       "max_wall_thickness_cm": 0,
-      "note": "WeaponType=2 近战武器默认（匕首/拳套/板砖等轻型近战）"
+      "note": "WeaponType=2 轻/中近战兜底（手斧/拳套/板砖等，护甲修正0%）"
     },
     "5": {
-      "base_damage": 115,
+      "base_damage": 114.25,
       "armor_penetration": 0.95,
-      "wall_penetration": 0.75,
-      "max_wall_thickness_cm": 110,
-      "range_falloff_per_meter": 0.9985,
-      "note": "WeaponType=5 狙击步枪默认（AWM/MSR等轻中狙）"
+      "wall_penetration": 0.71,
+      "max_wall_thickness_cm": 220,
+      "range_falloff_per_meter": 0.999,
+      "note": "WeaponType=5 狙击步枪兜底（AWM/MSR等）"
     },
     "6": {
-      "base_damage": 20,
-      "armor_penetration": 0.55,
-      "wall_penetration": 0.28,
-      "max_wall_thickness_cm": 18,
-      "range_falloff_per_meter": 0.960,
-      "note": "WeaponType=6 霰弹枪默认（单颗弹丸伤害，乘以 Weapon.json FireBullets）"
+      "base_damage": 25.0,
+      "armor_penetration": 0.8,
+      "wall_penetration": 0.42,
+      "max_wall_thickness_cm": 125,
+      "range_falloff_per_meter": 0.968,
+      "note": "WeaponType=6 主武器霰弹枪兜底（单弹丸伤害，乘以 FireBullets）"
     },
     "10": {
-      "base_damage": 35,
-      "armor_penetration": 0.76,
-      "wall_penetration": 0.68,
-      "max_wall_thickness_cm": 80,
-      "range_falloff_per_meter": 0.9955,
-      "note": "WeaponType=10 机枪默认（RPK/M249/加特林等）"
+      "base_damage": 31.5,
+      "armor_penetration": 0.7,
+      "wall_penetration": 0.6,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.9952,
+      "note": "WeaponType=10 机枪兜底（RPK/M249/MK路霸等）"
     },
     "12": {
-      "base_damage": 26,
-      "armor_penetration": 0.60,
-      "wall_penetration": 0.42,
-      "max_wall_thickness_cm": 32,
-      "range_falloff_per_meter": 0.988,
-      "note": "WeaponType=12 冲锋枪默认（MP5/P90/汤姆逊等）"
+      "base_damage": 22.5,
+      "armor_penetration": 0.616,
+      "wall_penetration": 0.7,
+      "max_wall_thickness_cm": 175,
+      "range_falloff_per_meter": 0.987,
+      "note": "WeaponType=12 冲锋枪兜底（MP5/P90等）"
     }
   },
   "by_pattern": [
     {
       "pattern": "",
       "attack_type_contains": "Submachine",
-      "weapon_types": [1],
-      "base_damage": 26,
-      "armor_penetration": 0.60,
-      "wall_penetration": 0.42,
-      "max_wall_thickness_cm": 32,
-      "range_falloff_per_meter": 0.988,
+      "weapon_types": [
+        1
+      ],
+      "base_damage": 22.5,
+      "armor_penetration": 0.616,
+      "wall_penetration": 0.7,
+      "max_wall_thickness_cm": 175,
+      "range_falloff_per_meter": 0.987,
       "note": "归类在 WeaponType=1 下的冲锋枪系"
     },
     {
-      "pattern": "(glock|93r)",
-      "match": "regex",
-      "weapon_types": [0],
-      "base_damage": 26,
-      "armor_penetration": 0.55,
-      "wall_penetration": 0.36,
-      "max_wall_thickness_cm": 24,
-      "range_falloff_per_meter": 0.984,
-      "note": "三连发/轻型手枪系"
+      "pattern": "",
+      "attack_type_contains": "ShotGunPistol",
+      "weapon_types": [
+        0
+      ],
+      "base_damage": 26.0,
+      "armor_penetration": 0.725,
+      "wall_penetration": 0.42,
+      "max_wall_thickness_cm": 125,
+      "range_falloff_per_meter": 0.968,
+      "note": "副武器霰弹手枪系（撕裂者/地狱犬等）"
     },
     {
-      "pattern": "(deagle|colt1873|anaconda|python|revolver|raging|magnum)",
+      "pattern": "(glock|93r|cz75)",
       "match": "regex",
-      "weapon_types": [0],
-      "base_damage": 54,
-      "armor_penetration": 0.82,
-      "wall_penetration": 0.58,
-      "max_wall_thickness_cm": 55,
-      "range_falloff_per_meter": 0.992,
-      "note": "重型手枪系（沙漠之鹰/左轮/柯尔特1873）"
-    },
-    {
-      "pattern": "(ak|an94)",
-      "match": "regex",
-      "weapon_types": [1],
-      "base_damage": 37,
-      "armor_penetration": 0.78,
-      "wall_penetration": 0.64,
-      "max_wall_thickness_cm": 65,
-      "range_falloff_per_meter": 0.996,
-      "note": "AK / AN94 高伤步枪系"
-    },
-    {
-      "pattern": "(barrett|m107)",
-      "match": "regex",
-      "weapon_types": [5],
-      "base_damage": 145,
-      "armor_penetration": 0.98,
-      "wall_penetration": 0.85,
+      "weapon_types": [
+        0
+      ],
+      "base_damage": 25.5,
+      "armor_penetration": 0.75,
+      "wall_penetration": 0.54,
       "max_wall_thickness_cm": 150,
-      "range_falloff_per_meter": 0.999,
-      "note": "巴雷特/M107 重狙系"
+      "range_falloff_per_meter": 0.988,
+      "note": "轻型/连发手枪系"
     },
     {
-      "pattern": "(axe|katana|sword|hammer|scythe|shovel|nbr_knife|kukri|jms)",
+      "pattern": "(deagle|colt1873|anaconda|python|boa|m500|revolver|raging|magnum)",
       "match": "regex",
-      "weapon_types": [2],
-      "base_damage": 56,
-      "melee_heavy_damage": 125,
-      "armor_penetration": 0.90,
-      "note": "重型近战系（尼泊尔/手斧/铁锹/武士刀/锤等）"
+      "weapon_types": [
+        0
+      ],
+      "base_damage": 51.5,
+      "armor_penetration": 0.725,
+      "wall_penetration": 0.65,
+      "max_wall_thickness_cm": 180,
+      "range_falloff_per_meter": 0.986,
+      "leg_multiplier": 0.7,
+      "note": "重型手枪系（沙鹰/左轮/巨蟒/M500皮肤变体兜底）"
+    },
+    {
+      "pattern": "m4a1",
+      "match": "contains",
+      "weapon_types": [
+        1
+      ],
+      "base_damage": 32.75,
+      "armor_penetration": 0.8,
+      "wall_penetration": 0.76,
+      "max_wall_thickness_cm": 220,
+      "range_falloff_per_meter": 0.9982,
+      "note": "M4A1 皮肤衍生兜底（高穿墙）"
+    },
+    {
+      "pattern": "ar15",
+      "match": "contains",
+      "weapon_types": [
+        1
+      ],
+      "base_damage": 27.75,
+      "armor_penetration": 0.75,
+      "wall_penetration": 0.66,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.9937,
+      "note": "AR15 皮肤衍生兜底"
+    },
+    {
+      "pattern": "(ak47|ak_|akm|an94)",
+      "match": "regex",
+      "weapon_types": [
+        1
+      ],
+      "base_damage": 35.5,
+      "melee_heavy_damage": 68.0,
+      "armor_penetration": 0.8,
+      "wall_penetration": 0.62,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.998,
+      "note": "AK / AN94 皮肤衍生兜底"
+    },
+    {
+      "pattern": "(glory|hero|legend)",
+      "match": "regex",
+      "weapon_types": [
+        1
+      ],
+      "melee_heavy_damage": 134.0,
+      "note": "荣耀/英雄级步枪刺刀强化"
+    },
+    {
+      "pattern": "(scout|vss)",
+      "match": "regex",
+      "weapon_types": [
+        5
+      ],
+      "base_damage": 84.75,
+      "armor_penetration": 0.94,
+      "wall_penetration": 0.76,
+      "max_wall_thickness_cm": 210,
+      "range_falloff_per_meter": 0.999,
+      "note": "鸟狙/轻狙变体兜底"
+    },
+    {
+      "pattern": "(barrett|m107|m99)",
+      "match": "regex",
+      "weapon_types": [
+        5
+      ],
+      "base_damage": 180.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.88,
+      "max_wall_thickness_cm": 300,
+      "range_falloff_per_meter": 0.9995,
+      "leg_multiplier": 0.7,
+      "note": "巴雷特/M107/M99 重狙变体兜底"
+    },
+    {
+      "pattern": "(nbr_knife|kukri|shovel|katana|sword|hammer|scythe|jms)",
+      "match": "regex",
+      "weapon_types": [
+        2
+      ],
+      "base_damage": 72.0,
+      "melee_heavy_damage": 135.0,
+      "armor_penetration": 1.0,
+      "note": "重型近战皮肤变体兜底（尼泊尔/军铲/刀剑锤等）"
+    },
+    {
+      "pattern": "dagger",
+      "match": "contains",
+      "weapon_types": [
+        2
+      ],
+      "base_damage": 33.0,
+      "melee_heavy_damage": 75.0,
+      "armor_penetration": 1.0,
+      "note": "匕首类近战兜底"
     }
   ],
   "by_weapon": {
-    "m4a1": {
-      "base_damage": 32,
-      "armor_penetration": 0.72,
-      "wall_penetration": 0.62,
-      "max_wall_thickness_cm": 65,
-      "range_falloff_per_meter": 0.995,
-      "note": "M4A1 | 4399参考: 威力=69.28 穿透=68.6 射速=85.29"
+    "92fs": {
+      "base_damage": 31.82,
+      "armor_penetration": 0.75,
+      "wall_penetration": 0.5832,
+      "max_wall_thickness_cm": 150,
+      "range_falloff_per_meter": 0.99,
+      "note": "Beretta92 | 4399手枪拟合 (威力=68.48, 穿透=67.6)"
     },
-    "m4a1_glory": {
-      "base_damage": 32,
-      "armor_penetration": 0.72,
-      "wall_penetration": 0.65,
-      "max_wall_thickness_cm": 65,
-      "range_falloff_per_meter": 0.995,
-      "note": "M4A1荣耀 | 4399参考: 威力=69.58 穿透=69.8 射速=85.29"
+    "92fs_gp": {
+      "base_damage": 29.4,
+      "armor_penetration": 0.76,
+      "wall_penetration": 0.54,
+      "max_wall_thickness_cm": 150,
+      "range_falloff_per_meter": 0.992,
+      "note": "92式 [实测锚点] 中距胸26/有甲20(护甲修正23.1%), 还原0m约29.4"
+    },
+    "aa12_hell_dragon": {
+      "base_damage": 21.31,
+      "armor_penetration": 0.8,
+      "wall_penetration": 0.42,
+      "max_wall_thickness_cm": 125,
+      "range_falloff_per_meter": 0.968,
+      "note": "AA12地狱龙 | 4399霰弹拟合 (威力=68.0, 弹丸=7)"
+    },
+    "aa12_hero": {
+      "base_damage": 30.01,
+      "armor_penetration": 0.8,
+      "wall_penetration": 0.42,
+      "max_wall_thickness_cm": 125,
+      "range_falloff_per_meter": 0.968,
+      "note": "巨齿狂鲨 | 4399霰弹拟合 (威力=72.0, 弹丸=7)"
+    },
+    "abyss_blade": {
+      "base_damage": 80.01,
+      "melee_heavy_damage": 135.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "深渊之刃 | 4399公式反解 (威力=87.78)"
+    },
+    "abyss_pistol": {
+      "base_damage": 86.0,
+      "armor_penetration": 0.725,
+      "wall_penetration": 0.6512,
+      "max_wall_thickness_cm": 180,
+      "range_falloff_per_meter": 0.986,
+      "note": "渊瞳 | 4399手枪拟合 (威力=85.0, 穿透=69.0)"
+    },
+    "actsword": {
+      "base_damage": 71.92,
+      "melee_heavy_damage": 114.6,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "极空刃 | 4399公式反解 (威力=82.96)"
+    },
+    "ad16": {
+      "base_damage": 33.08,
+      "melee_heavy_damage": 68.0,
+      "armor_penetration": 0.818,
+      "wall_penetration": 0.6248,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.998,
+      "note": "AD16狂鲨 | 4399步枪拟合 (威力=69.58, 穿透=69.8)"
+    },
+    "ad16_demon": {
+      "base_damage": 33.08,
+      "melee_heavy_damage": 68.0,
+      "armor_penetration": 0.818,
+      "wall_penetration": 0.6248,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.998,
+      "note": "AD16狂魔 | 4399步枪拟合 (威力=69.58, 穿透=69.8)"
+    },
+    "ad16crazydevil": {
+      "base_damage": 33.08,
+      "melee_heavy_damage": 68.0,
+      "armor_penetration": 0.818,
+      "wall_penetration": 0.6248,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.998,
+      "note": "AD16狂魔 | 4399步枪拟合 (威力=69.58, 穿透=69.8)"
+    },
+    "ak12": {
+      "base_damage": 35.77,
+      "melee_heavy_damage": 68.0,
+      "armor_penetration": 0.8285,
+      "wall_penetration": 0.6304,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.998,
+      "note": "AK12 | 4399步枪拟合 (威力=70.47, 穿透=70.5)"
+    },
+    "ak12_phoenix": {
+      "base_damage": 35.77,
+      "melee_heavy_damage": 68.0,
+      "armor_penetration": 0.8285,
+      "wall_penetration": 0.6304,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.998,
+      "note": "AK12凤凰 | 4399步枪拟合 (威力=70.47, 穿透=70.5)"
     },
     "ak47": {
-      "base_damage": 37,
-      "armor_penetration": 0.78,
+      "base_damage": 34.75,
+      "armor_penetration": 0.8,
+      "wall_penetration": 0.62,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.998,
+      "note": "AK47 [实测锚点] 139-34-43-26, 护甲修正20%, 同木箱穿墙51.4%(35->18), 距修15m/-1"
+    },
+    "ak47_a": {
+      "base_damage": 35.75,
+      "melee_heavy_damage": 68.0,
+      "armor_penetration": 0.8,
+      "wall_penetration": 0.62,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.998,
+      "note": "AK47-A [实测锚点] 143-35-44-26, 刺刀68, 护甲修正20%, 距修15m/-1"
+    },
+    "ak47_assault": {
+      "base_damage": 35.77,
+      "melee_heavy_damage": 68.0,
+      "armor_penetration": 0.8285,
+      "wall_penetration": 0.6304,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.998,
+      "note": "AK47突袭 | 4399步枪拟合 (威力=70.47, 穿透=70.5)"
+    },
+    "ak47_blue_dragon": {
+      "base_damage": 35.77,
+      "melee_heavy_damage": 68.0,
+      "armor_penetration": 0.815,
+      "wall_penetration": 0.6232,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.998,
+      "note": "Ak47蓝龙 | 4399步枪拟合 (威力=70.47, 穿透=69.6)"
+    },
+    "ak47_domination": {
+      "base_damage": 36.4,
+      "melee_heavy_damage": 68.0,
+      "armor_penetration": 0.85,
+      "wall_penetration": 0.6952,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.998,
+      "note": "AK47主宰 | 4399步枪拟合 (威力=70.67, 穿透=78.6)"
+    },
+    "ak47_dragon": {
+      "base_damage": 35.77,
+      "melee_heavy_damage": 68.0,
+      "armor_penetration": 0.8285,
+      "wall_penetration": 0.6304,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.998,
+      "note": "AK47-龙 | 4399步枪拟合 (威力=70.47, 穿透=70.5)"
+    },
+    "ak47_eternity": {
+      "base_damage": 35.77,
+      "melee_heavy_damage": 68.0,
+      "armor_penetration": 0.8285,
+      "wall_penetration": 0.6304,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.998,
+      "note": "AK47不朽 | 4399步枪拟合 (威力=70.47, 穿透=70.5)"
+    },
+    "ak47_g": {
+      "base_damage": 35.77,
+      "melee_heavy_damage": 68.0,
+      "armor_penetration": 0.8285,
+      "wall_penetration": 0.6304,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.998,
+      "note": "黄金AK47 | 4399步枪拟合 (威力=70.47, 穿透=70.5)"
+    },
+    "ak47_glory": {
+      "base_damage": 35.75,
+      "melee_heavy_damage": 134.0,
+      "armor_penetration": 0.8,
+      "wall_penetration": 0.66,
+      "max_wall_thickness_cm": 205,
+      "range_falloff_per_meter": 0.998,
+      "note": "AK47荣耀 [实测锚点] 143-35-44-26, 荣耀刺刀134, 护甲修正20%, 距修15m/-1"
+    },
+    "ak47_hero": {
+      "base_damage": 35.77,
+      "melee_heavy_damage": 134.0,
+      "armor_penetration": 0.8285,
+      "wall_penetration": 0.6304,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.998,
+      "note": "魔龙骑士-魔龙骑士 | 4399步枪拟合 (威力=70.47, 穿透=70.5)"
+    },
+    "ak47_legend_ct": {
+      "base_damage": 36.4,
+      "melee_heavy_damage": 134.0,
+      "armor_penetration": 0.85,
+      "wall_penetration": 0.6904,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.998,
+      "note": "AK47天神 | 4399步枪拟合 (威力=70.67, 穿透=78.0)"
+    },
+    "ak47_legend_t": {
+      "base_damage": 36.4,
+      "melee_heavy_damage": 134.0,
+      "armor_penetration": 0.85,
+      "wall_penetration": 0.6904,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.998,
+      "note": "AK47魔神 | 4399步枪拟合 (威力=70.67, 穿透=78.0)"
+    },
+    "ak47_lego": {
+      "base_damage": 35.77,
+      "melee_heavy_damage": 68.0,
+      "armor_penetration": 0.8285,
+      "wall_penetration": 0.6304,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.998,
+      "note": "AK47-Craft | 4399步枪拟合 (威力=70.47, 穿透=70.5)"
+    },
+    "ak47_mars": {
+      "base_damage": 35.77,
+      "melee_heavy_damage": 68.0,
+      "armor_penetration": 0.815,
+      "wall_penetration": 0.6232,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.998,
+      "note": "针锋战神 | 4399步枪拟合 (威力=70.47, 穿透=69.6)"
+    },
+    "ak47_paratrooper": {
+      "base_damage": 35.77,
+      "melee_heavy_damage": 68.0,
+      "armor_penetration": 0.8285,
+      "wall_penetration": 0.6304,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.998,
+      "note": "AKM伞兵 | 4399步枪拟合 (威力=70.47, 穿透=70.5)"
+    },
+    "ak47_redflash": {
+      "base_damage": 35.77,
+      "melee_heavy_damage": 68.0,
+      "armor_penetration": 0.85,
+      "wall_penetration": 0.6544,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.998,
+      "note": "赤电-矩阵 | 4399步枪拟合 (威力=70.47, 穿透=73.5)"
+    },
+    "ak47_rose": {
+      "base_damage": 35.77,
+      "melee_heavy_damage": 68.0,
+      "armor_penetration": 0.815,
+      "wall_penetration": 0.6232,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.998,
+      "note": "AK47玫瑰 | 4399步枪拟合 (威力=70.47, 穿透=69.6)"
+    },
+    "ak47_spring": {
+      "base_damage": 35.77,
+      "melee_heavy_damage": 68.0,
+      "armor_penetration": 0.821,
+      "wall_penetration": 0.6264,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.998,
+      "note": "AK47春晓 | 4399步枪拟合 (威力=70.47, 穿透=70.0)"
+    },
+    "ak47_strike": {
+      "base_damage": 35.77,
+      "melee_heavy_damage": 68.0,
+      "armor_penetration": 0.8285,
+      "wall_penetration": 0.6304,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.998,
+      "note": "AK47强袭 | 4399步枪拟合 (威力=70.47, 穿透=70.5)"
+    },
+    "ak47_symphony": {
+      "base_damage": 35.77,
+      "melee_heavy_damage": 68.0,
+      "armor_penetration": 0.8285,
+      "wall_penetration": 0.6304,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.998,
+      "note": "领域 | 4399步枪拟合 (威力=70.47, 穿透=70.5)"
+    },
+    "ak47_ult": {
+      "base_damage": 34.75,
+      "armor_penetration": 0.8,
+      "wall_penetration": 0.62,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.998,
+      "note": "AK47 [实测锚点] 139-34-43-26, 护甲修正20%, 同木箱穿墙51.4%(35->18), 距修15m/-1 (同源衍生 ak47_ult)"
+    },
+    "ak47_unique": {
+      "base_damage": 35.77,
+      "melee_heavy_damage": 68.0,
+      "armor_penetration": 0.8285,
+      "wall_penetration": 0.6304,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.998,
+      "note": "国士无双-乾 | 4399步枪拟合 (威力=70.47, 穿透=70.5)"
+    },
+    "ak47_y": {
+      "base_damage": 35.77,
+      "melee_heavy_damage": 68.0,
+      "armor_penetration": 0.8285,
+      "wall_penetration": 0.6304,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.998,
+      "note": "白银AK47 | 4399步枪拟合 (威力=70.47, 穿透=70.5)"
+    },
+    "ak47_yh": {
+      "base_damage": 35.75,
+      "melee_heavy_damage": 68.0,
+      "armor_penetration": 0.8,
       "wall_penetration": 0.64,
-      "max_wall_thickness_cm": 65,
-      "range_falloff_per_meter": 0.996,
-      "note": "AK47 | 4399参考: 威力=70.17 穿透=69.0 射速=84.57"
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.998,
+      "note": "AK47炎煌 [实测锚点] 143-35-44-26, 刺刀68, 护甲修正20%, 距修15m/-1"
+    },
+    "ak47_zh": {
+      "base_damage": 35.77,
+      "melee_heavy_damage": 68.0,
+      "armor_penetration": 0.815,
+      "wall_penetration": 0.6232,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.998,
+      "note": "AK47-战魂 | 4399步枪拟合 (威力=70.47, 穿透=69.6)"
+    },
+    "ak47_zs": {
+      "base_damage": 35.77,
+      "melee_heavy_damage": 68.0,
+      "armor_penetration": 0.815,
+      "wall_penetration": 0.6232,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.998,
+      "note": "AK47战损 | 4399步枪拟合 (威力=70.47, 穿透=69.6)"
+    },
+    "ak47_zy": {
+      "base_damage": 35.77,
+      "melee_heavy_damage": 68.0,
+      "armor_penetration": 0.815,
+      "wall_penetration": 0.6232,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.998,
+      "note": "AK47战意 | 4399步枪拟合 (威力=70.47, 穿透=69.6)"
+    },
+    "ak74u": {
+      "base_damage": 29.26,
+      "melee_heavy_damage": 68.0,
+      "armor_penetration": 0.75,
+      "wall_penetration": 0.62,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.998,
+      "note": "AK74U | 4399步枪拟合 (威力=68.18, 穿透=59.4)"
+    },
+    "ak_hero_alpha": {
+      "base_damage": 35.77,
+      "melee_heavy_damage": 134.0,
+      "armor_penetration": 0.8105,
+      "wall_penetration": 0.6208,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.998,
+      "note": "魔龙Lite | 4399步枪拟合 (威力=70.47, 穿透=69.3)"
+    },
+    "ak_unburied": {
+      "base_damage": 33.08,
+      "melee_heavy_damage": 68.0,
+      "armor_penetration": 0.818,
+      "wall_penetration": 0.6248,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.998,
+      "note": "腐化劣魔 | 4399步枪拟合 (威力=69.58, 穿透=69.8)"
     },
     "an94": {
-      "base_damage": 37,
+      "base_damage": 35.75,
       "armor_penetration": 0.78,
       "wall_penetration": 0.62,
-      "max_wall_thickness_cm": 65,
-      "range_falloff_per_meter": 0.996,
-      "note": "AN94 | 4399参考: 威力=70.47 穿透=68.6 射速=86.86"
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.998,
+      "note": "AN94 [实测锚点] 无甲143-35-44-26/有甲110-27-26, 护甲修正~22%"
     },
-    "qbz95": {
-      "base_damage": 32,
-      "armor_penetration": 0.72,
-      "wall_penetration": 0.62,
-      "max_wall_thickness_cm": 65,
+    "an94_bone": {
+      "base_damage": 35.77,
+      "melee_heavy_damage": 68.0,
+      "armor_penetration": 0.8195,
+      "wall_penetration": 0.6256,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.998,
+      "note": "AN94-荒骨 | 4399步枪拟合 (威力=70.47, 穿透=69.9)"
+    },
+    "an94_g": {
+      "base_damage": 35.77,
+      "melee_heavy_damage": 68.0,
+      "armor_penetration": 0.8195,
+      "wall_penetration": 0.6256,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.998,
+      "note": "黄金鹰眼 | 4399步枪拟合 (威力=70.47, 穿透=69.9)"
+    },
+    "an94_ma": {
+      "base_damage": 35.77,
+      "melee_heavy_damage": 68.0,
+      "armor_penetration": 0.8195,
+      "wall_penetration": 0.6256,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.998,
+      "note": "AN94鹰眼 | 4399步枪拟合 (威力=70.47, 穿透=69.9)"
+    },
+    "angerfirescar": {
+      "base_damage": 33.94,
+      "melee_heavy_damage": 68.0,
+      "armor_penetration": 0.815,
+      "wall_penetration": 0.7032,
+      "max_wall_thickness_cm": 210,
+      "range_falloff_per_meter": 0.998,
+      "note": "怒火金刚-主武器形态 | 4399步枪拟合 (威力=69.87, 穿透=69.6)"
+    },
+    "ar15": {
+      "base_damage": 27.75,
+      "armor_penetration": 0.75,
+      "wall_penetration": 0.66,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.9937,
+      "note": "AR15 [实测锚点] 111-27-34-20, 护甲修正25%(由DPS与10m发数反推), 距修6m/-1(无甲头20m)"
+    },
+    "ar15_bone": {
+      "base_damage": 28.05,
+      "melee_heavy_damage": 68.0,
+      "armor_penetration": 0.7792,
+      "wall_penetration": 0.7,
+      "max_wall_thickness_cm": 210,
+      "range_falloff_per_meter": 0.9937,
+      "note": "AR15-荒骨 | 4399步枪拟合 (威力=67.7, 穿透=67.21)"
+    },
+    "ar15_gilding": {
+      "base_damage": 28.05,
+      "melee_heavy_damage": 68.0,
+      "armor_penetration": 0.8135,
+      "wall_penetration": 0.7024,
+      "max_wall_thickness_cm": 210,
+      "range_falloff_per_meter": 0.9937,
+      "note": "AR15-鎏金 | 4399步枪拟合 (威力=67.7, 穿透=69.5)"
+    },
+    "ar15_rage": {
+      "base_damage": 28.05,
+      "melee_heavy_damage": 68.0,
+      "armor_penetration": 0.773,
+      "wall_penetration": 0.7,
+      "max_wall_thickness_cm": 210,
+      "range_falloff_per_meter": 0.9937,
+      "note": "AR15-狂怒 | 4399步枪拟合 (威力=67.7, 穿透=66.8)"
+    },
+    "ar15_s": {
+      "base_damage": 28.05,
+      "melee_heavy_damage": 68.0,
+      "armor_penetration": 0.782,
+      "wall_penetration": 0.7,
+      "max_wall_thickness_cm": 210,
+      "range_falloff_per_meter": 0.9937,
+      "note": "AR15-S | 4399步枪拟合 (威力=67.7, 穿透=67.4)"
+    },
+    "ar15_ult": {
+      "base_damage": 28.05,
+      "melee_heavy_damage": 68.0,
+      "armor_penetration": 0.773,
+      "wall_penetration": 0.7,
+      "max_wall_thickness_cm": 210,
+      "range_falloff_per_meter": 0.9937,
+      "note": "AR15 | 4399步枪拟合 (威力=67.7, 穿透=66.8)"
+    },
+    "arc_electric_shotgun": {
+      "base_damage": 31.0,
+      "armor_penetration": 0.8,
+      "wall_penetration": 0.42,
+      "max_wall_thickness_cm": 125,
+      "range_falloff_per_meter": 0.968,
+      "note": "弧电放射器 | 4399霰弹拟合 (威力=73.0, 弹丸=6)"
+    },
+    "arm_cannon_machinegun": {
+      "base_damage": 42.0,
+      "armor_penetration": 0.694,
+      "wall_penetration": 0.5928,
+      "max_wall_thickness_cm": 200,
       "range_falloff_per_meter": 0.995,
-      "note": "95式 | 4399参考: 威力=68.39 穿透=68.1 射速=85.29"
+      "note": "裂星 | 4399机枪拟合 (威力=74.0, 穿透=65.8)"
+    },
+    "asura_blade": {
+      "base_damage": 75.02,
+      "melee_heavy_damage": 135.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "鬼刃修罗 | 4399公式反解 (威力=86.67)"
+    },
+    "aug": {
+      "base_damage": 32.51,
+      "melee_heavy_damage": 68.0,
+      "armor_penetration": 0.8045,
+      "wall_penetration": 0.7,
+      "max_wall_thickness_cm": 210,
+      "range_falloff_per_meter": 0.998,
+      "note": "AUG | 4399步枪拟合 (威力=69.38, 穿透=68.9)"
+    },
+    "aug_ult": {
+      "base_damage": 32.51,
+      "melee_heavy_damage": 68.0,
+      "armor_penetration": 0.8045,
+      "wall_penetration": 0.7,
+      "max_wall_thickness_cm": 210,
+      "range_falloff_per_meter": 0.998,
+      "note": "AUG | 4399步枪拟合 (威力=69.38, 穿透=68.9)"
+    },
+    "auga3": {
+      "base_damage": 32.51,
+      "melee_heavy_damage": 68.0,
+      "armor_penetration": 0.8045,
+      "wall_penetration": 0.7,
+      "max_wall_thickness_cm": 210,
+      "range_falloff_per_meter": 0.998,
+      "note": "AUGA3 | 4399步枪拟合 (威力=69.38, 穿透=68.9)"
+    },
+    "awake_claw": {
+      "base_damage": 70.02,
+      "melee_heavy_damage": 135.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "觉醒狼魂 | 4399公式反解 (威力=85.56)"
+    },
+    "awakening": {
+      "base_damage": 74.7,
+      "melee_heavy_damage": 135.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "涤罪圣辉 | 4399公式反解 (威力=86.6)"
+    },
+    "awm_bone": {
+      "base_damage": 114.14,
+      "armor_penetration": 0.95,
+      "wall_penetration": 0.71,
+      "max_wall_thickness_cm": 220,
+      "range_falloff_per_meter": 0.999,
+      "note": "AWM-荒骨 | 4399狙击拟合 (威力=93.97, 穿透=80.2)"
+    },
+    "awm_g": {
+      "base_damage": 131.05,
+      "armor_penetration": 0.95,
+      "wall_penetration": 0.734,
+      "max_wall_thickness_cm": 232,
+      "range_falloff_per_meter": 0.999,
+      "note": "黄金AWM | 4399狙击拟合 (威力=95.0, 穿透=83.2)"
+    },
+    "awm_hero": {
+      "base_damage": 180.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.88,
+      "max_wall_thickness_cm": 300,
+      "range_falloff_per_meter": 0.9995,
+      "note": "炎魔咆哮 | 4399狙击拟合 (威力=98.0, 穿透=96.0)"
+    },
+    "awm_hero_lite": {
+      "base_damage": 180.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.88,
+      "max_wall_thickness_cm": 300,
+      "range_falloff_per_meter": 0.9995,
+      "note": "炎魔Lite | 4399狙击拟合 (威力=98.0, 穿透=96.0)"
+    },
+    "awm_s": {
+      "base_damage": 114.14,
+      "armor_penetration": 0.95,
+      "wall_penetration": 0.71,
+      "max_wall_thickness_cm": 220,
+      "range_falloff_per_meter": 0.999,
+      "note": "AWM-S | 4399狙击拟合 (威力=93.97, 穿透=80.2)"
+    },
+    "awm_snow_wolf": {
+      "base_damage": 162.71,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.88,
+      "max_wall_thickness_cm": 300,
+      "range_falloff_per_meter": 0.9995,
+      "note": "AWM-雪狼 | 4399狙击拟合 (威力=96.94, 穿透=80.2)"
+    },
+    "awm_strike": {
+      "base_damage": 122.9,
+      "armor_penetration": 0.95,
+      "wall_penetration": 0.8524,
+      "max_wall_thickness_cm": 290,
+      "range_falloff_per_meter": 0.999,
+      "note": "AWM湮灭 | 4399狙击拟合 (威力=94.5, 穿透=98.0)"
+    },
+    "awm_tlx": {
+      "base_damage": 114.14,
+      "armor_penetration": 0.95,
+      "wall_penetration": 0.71,
+      "max_wall_thickness_cm": 220,
+      "range_falloff_per_meter": 0.999,
+      "note": "AWM天狼星 | 4399狙击拟合 (威力=93.97, 穿透=80.2)"
+    },
+    "awm_wolf": {
+      "base_damage": 116.37,
+      "armor_penetration": 0.95,
+      "wall_penetration": 0.71,
+      "max_wall_thickness_cm": 220,
+      "range_falloff_per_meter": 0.999,
+      "note": "AWM战狼 | 4399狙击拟合 (威力=94.1, 穿透=80.2)"
+    },
+    "awm_y": {
+      "base_damage": 114.14,
+      "armor_penetration": 0.95,
+      "wall_penetration": 0.734,
+      "max_wall_thickness_cm": 232,
+      "range_falloff_per_meter": 0.999,
+      "note": "白银AWM | 4399狙击拟合 (威力=93.97, 穿透=83.2)"
     },
     "awp": {
-      "base_damage": 115,
+      "base_damage": 114.25,
       "armor_penetration": 0.95,
-      "wall_penetration": 0.75,
-      "max_wall_thickness_cm": 110,
-      "range_falloff_per_meter": 0.9985,
-      "note": "AWM | 4399参考: 威力=93.97 穿透=80.2 射速=33.33"
-    },
-    "m99_barrett": {
-      "base_damage": 145,
-      "armor_penetration": 0.98,
-      "wall_penetration": 0.85,
-      "max_wall_thickness_cm": 150,
+      "wall_penetration": 0.71,
+      "max_wall_thickness_cm": 220,
       "range_falloff_per_meter": 0.999,
-      "note": "巴雷特M99 | 4399参考: 威力=98.0 穿透=95.0 射速=23.81"
+      "note": "AWM [实测锚点] 457-114-143-85/有甲440-109-137-85, 护甲修正5%, 同木箱穿墙59.5%(114->68/86->51), 距修10m/-1(90m秒胸)"
     },
-    "mp5": {
-      "base_damage": 26,
-      "armor_penetration": 0.60,
-      "wall_penetration": 0.42,
-      "max_wall_thickness_cm": 32,
-      "range_falloff_per_meter": 0.988,
-      "note": "MP5 | 4399参考: 威力=65.21 穿透=59.4 射速=87.43"
+    "awp_hell_snake": {
+      "base_damage": 147.37,
+      "armor_penetration": 0.95,
+      "wall_penetration": 0.7964,
+      "max_wall_thickness_cm": 263,
+      "range_falloff_per_meter": 0.999,
+      "note": "冥蛇突袭-冥蛇突袭0阶 | 4399狙击拟合 (威力=96.0, 穿透=91.0)"
     },
-    "xm1014": {
-      "base_damage": 20,
-      "armor_penetration": 0.55,
-      "wall_penetration": 0.28,
-      "max_wall_thickness_cm": 18,
-      "range_falloff_per_meter": 0.960,
-      "note": "XM1014 | 4399参考: 威力=69.28 穿透=61.2 射速=52.86（单弹丸伤害）"
+    "awp_ult": {
+      "base_damage": 114.14,
+      "armor_penetration": 0.95,
+      "wall_penetration": 0.71,
+      "max_wall_thickness_cm": 220,
+      "range_falloff_per_meter": 0.999,
+      "note": "AWM | 4399狙击拟合 (威力=93.97, 穿透=80.2)"
     },
-    "rpk": {
-      "base_damage": 35,
-      "armor_penetration": 0.76,
-      "wall_penetration": 0.68,
-      "max_wall_thickness_cm": 80,
-      "range_falloff_per_meter": 0.9955,
-      "note": "RPK | 4399参考: 威力=69.08 穿透=67.0 射速=84.57"
+    "axe": {
+      "base_damage": 48.0,
+      "melee_heavy_damage": 85.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "军用手斧 [实测锚点] 轻192-48-60-36/重340-85-106-63, 护甲修正0%"
     },
-    "deagle": {
-      "base_damage": 54,
-      "armor_penetration": 0.82,
-      "wall_penetration": 0.58,
-      "max_wall_thickness_cm": 55,
-      "range_falloff_per_meter": 0.992,
-      "note": "沙漠之鹰 | 4399参考: 威力=73.8 穿透=68.8 射速=67.86"
+    "axe_abyss": {
+      "base_damage": 75.02,
+      "melee_heavy_damage": 135.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "深渊巨斧 | 4399公式反解 (威力=86.67)"
     },
-    "usp45": {
-      "base_damage": 34,
+    "axe_bone": {
+      "base_damage": 76.67,
+      "melee_heavy_damage": 85.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "手斧-荒骨 | 4399公式反解 (威力=79.63)"
+    },
+    "axe_dawn": {
+      "base_damage": 64.38,
+      "melee_heavy_damage": 85.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "手斧-曙光 | 4399公式反解 (威力=76.9)"
+    },
+    "axe_g": {
+      "base_damage": 75.0,
+      "melee_heavy_damage": 135.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "黄金手斧 [实测锚点] 轻300-75-94-56/重540-135-168-101, 护甲修正0%"
+    },
+    "b92_wolf": {
+      "base_damage": 32.61,
+      "armor_penetration": 0.75,
+      "wall_penetration": 0.5832,
+      "max_wall_thickness_cm": 150,
+      "range_falloff_per_meter": 0.99,
+      "note": "Beretta92战狼 | 4399手枪拟合 (威力=68.78, 穿透=67.6)"
+    },
+    "baby_boxer": {
+      "base_damage": 67.91,
+      "melee_heavy_damage": 133.1,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "小拳拳 | 4399公式反解 (威力=84.81)"
+    },
+    "baby_ram": {
+      "base_damage": 80.01,
+      "melee_heavy_damage": 135.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "震震 | 4399公式反解 (威力=87.78)"
+    },
+    "barrett_m107": {
+      "base_damage": 180.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.88,
+      "max_wall_thickness_cm": 300,
+      "range_falloff_per_meter": 0.9995,
+      "leg_multiplier": 0.7,
+      "note": "巴雷特M107 [实测锚点] 无甲=有甲720-180-225-125, 护甲修正0%, 穿墙75%/厚墙23%, 200m+秒胸"
+    },
+    "barrett_m107_dragon": {
+      "base_damage": 180.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.88,
+      "max_wall_thickness_cm": 300,
+      "range_falloff_per_meter": 0.9995,
+      "note": "巴雷特-龙 | 4399狙击拟合 (威力=98.0, 穿透=95.5)"
+    },
+    "barrett_m107_g": {
+      "base_damage": 180.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.88,
+      "max_wall_thickness_cm": 300,
+      "range_falloff_per_meter": 0.9995,
+      "note": "黄金巴雷特 | 4399狙击拟合 (威力=98.0, 穿透=96.0)"
+    },
+    "barrett_m107_glory": {
+      "base_damage": 180.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.88,
+      "max_wall_thickness_cm": 300,
+      "range_falloff_per_meter": 0.9995,
+      "note": "巴雷特荣耀 | 4399狙击拟合 (威力=98.0, 穿透=95.5)"
+    },
+    "barrett_m107_y": {
+      "base_damage": 180.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.88,
+      "max_wall_thickness_cm": 300,
+      "range_falloff_per_meter": 0.9995,
+      "note": "白银巴雷特 | 4399狙击拟合 (威力=98.0, 穿透=95.5)"
+    },
+    "bat_md": {
+      "base_damage": 72.0,
+      "melee_heavy_damage": 135.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "脉动球棒 | 4399公式反解 (威力=86.0)"
+    },
+    "bayonet_3": {
+      "base_damage": 72.0,
+      "melee_heavy_damage": 135.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "三棱军刺 | 4399公式反解 (威力=86.0)"
+    },
+    "beats_rifle": {
+      "base_damage": 33.08,
+      "melee_heavy_damage": 68.0,
+      "armor_penetration": 0.809,
+      "wall_penetration": 0.62,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.998,
+      "note": "奏鸣 | 4399步枪拟合 (威力=69.58, 穿透=69.2)"
+    },
+    "beer_bottle": {
+      "base_damage": 69.33,
+      "melee_heavy_damage": 85.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "酒吧凶器 | 4399公式反解 (威力=78.0)"
+    },
+    "berserker_axe": {
+      "base_damage": 78.34,
+      "melee_heavy_damage": 135.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "撼天 | 4399公式反解 (威力=87.41)"
+    },
+    "big_fish_sword": {
+      "base_damage": 73.52,
+      "melee_heavy_damage": 107.2,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "剑鱼行动 | 4399公式反解 (威力=82.22)"
+    },
+    "bizon": {
+      "base_damage": 25.69,
       "armor_penetration": 0.62,
-      "wall_penetration": 0.40,
-      "max_wall_thickness_cm": 28,
-      "range_falloff_per_meter": 0.985,
-      "note": "USP | 4399参考: 威力=66.79 穿透=60.4 射速=78.57"
+      "wall_penetration": 0.7,
+      "max_wall_thickness_cm": 175,
+      "range_falloff_per_meter": 0.987,
+      "note": "PP19地狱犬 | 4399冲锋枪拟合 (威力=66.7, 穿透=59.4)"
     },
-    "glock": {
-      "base_damage": 26,
-      "armor_penetration": 0.55,
-      "wall_penetration": 0.36,
-      "max_wall_thickness_cm": 24,
-      "range_falloff_per_meter": 0.984,
-      "note": "GLOCK | 4399参考: 威力=64.61 穿透=59.5 射速=79.29"
+    "bizon_g": {
+      "base_damage": 25.69,
+      "armor_penetration": 0.62,
+      "wall_penetration": 0.7,
+      "max_wall_thickness_cm": 175,
+      "range_falloff_per_meter": 0.987,
+      "note": "黄金地狱犬 | 4399冲锋枪拟合 (威力=66.7, 穿透=59.4)"
     },
-    "gloves": {
-      "base_damage": 46,
-      "melee_heavy_damage": 112,
-      "armor_penetration": 0.90,
-      "note": "拳套（轻型近战）"
+    "black_dagger": {
+      "base_damage": 65.33,
+      "melee_heavy_damage": 85.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "黑刃 | 4399公式反解 (威力=77.11)"
+    },
+    "black_pistol": {
+      "base_damage": 49.0,
+      "armor_penetration": 0.725,
+      "wall_penetration": 0.65,
+      "max_wall_thickness_cm": 180,
+      "range_falloff_per_meter": 0.986,
+      "note": "黑铳 | 4399手枪拟合 (威力=73.8, 穿透=68.8)"
+    },
+    "black_saber": {
+      "base_damage": 75.02,
+      "melee_heavy_damage": 135.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "黑龙偃月刀 | 4399公式反解 (威力=86.67)"
+    },
+    "blacklightcrossbow": {
+      "base_damage": 124.53,
+      "armor_penetration": 0.95,
+      "wall_penetration": 0.65,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.999,
+      "note": "黑光弩 | 4399狙击拟合 (威力=94.6, 穿透=1.0)"
+    },
+    "blade_strike": {
+      "base_damage": 75.02,
+      "melee_heavy_damage": 135.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "强袭弯刀 | 4399公式反解 (威力=86.67)"
+    },
+    "bladeshield_g": {
+      "base_damage": 80.01,
+      "melee_heavy_damage": 135.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "黄金战盾 | 4399公式反解 (威力=87.78)"
+    },
+    "bladeshield_hero": {
+      "base_damage": 75.02,
+      "melee_heavy_damage": 135.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "战神盾 | 4399公式反解 (威力=86.67)"
+    },
+    "blink_shadow": {
+      "base_damage": 34.0,
+      "armor_penetration": 0.6198,
+      "wall_penetration": 0.6997,
+      "max_wall_thickness_cm": 175,
+      "range_falloff_per_meter": 0.987,
+      "note": "瞬影 | 4399冲锋枪拟合 (威力=72.04, 穿透=59.35)"
+    },
+    "block_battleship": {
+      "base_damage": 75.0,
+      "armor_penetration": 0.8,
+      "wall_penetration": 0.42,
+      "max_wall_thickness_cm": 125,
+      "range_falloff_per_meter": 0.968,
+      "note": "积木战舰 | 4399霰弹拟合 (威力=65.0, 弹丸=1)"
+    },
+    "block_candy_pistol": {
+      "base_damage": 81.04,
+      "armor_penetration": 0.725,
+      "wall_penetration": 0.6392,
+      "max_wall_thickness_cm": 180,
+      "range_falloff_per_meter": 0.986,
+      "note": "糖果工厂 | 4399手枪拟合 (威力=80.0, 穿透=67.0)"
+    },
+    "block_combined_cannon": {
+      "base_damage": 18.0,
+      "armor_penetration": 0.75,
+      "wall_penetration": 0.54,
+      "max_wall_thickness_cm": 150,
+      "range_falloff_per_meter": 0.99,
+      "note": "积木上尉 | 4399手枪拟合 (威力=51.78, 穿透=None)"
+    },
+    "block_combined_flamethrower": {
+      "base_damage": 18.0,
+      "armor_penetration": 0.75,
+      "wall_penetration": 0.54,
+      "max_wall_thickness_cm": 150,
+      "range_falloff_per_meter": 0.99,
+      "note": "积木上尉 | 4399手枪拟合 (威力=51.78, 穿透=None)"
+    },
+    "block_combined_jet": {
+      "base_damage": 33.08,
+      "melee_heavy_damage": 68.0,
+      "armor_penetration": 0.818,
+      "wall_penetration": 0.6248,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.998,
+      "note": "积木奇兵 | 4399步枪拟合 (威力=69.58, 穿透=69.8)"
+    },
+    "block_combined_jet_lite": {
+      "base_damage": 33.08,
+      "melee_heavy_damage": 68.0,
+      "armor_penetration": 0.818,
+      "wall_penetration": 0.6248,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.998,
+      "note": "积木奇兵Lite | 4399步枪拟合 (威力=69.58, 穿透=69.8)"
+    },
+    "block_combined_rpg": {
+      "base_damage": 33.08,
+      "melee_heavy_damage": 68.0,
+      "armor_penetration": 0.818,
+      "wall_penetration": 0.6248,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.998,
+      "note": "积木奇兵 | 4399步枪拟合 (威力=69.58, 穿透=69.8)"
+    },
+    "block_dragon_pistol": {
+      "base_damage": 86.0,
+      "armor_penetration": 0.725,
+      "wall_penetration": 0.6518,
+      "max_wall_thickness_cm": 180,
+      "range_falloff_per_meter": 0.986,
+      "note": "焰龙 | 4399手枪拟合 (威力=83.0, 穿透=69.1)"
+    },
+    "block_little_cannon": {
+      "base_damage": 86.0,
+      "armor_penetration": 0.725,
+      "wall_penetration": 0.65,
+      "max_wall_thickness_cm": 180,
+      "range_falloff_per_meter": 0.986,
+      "note": "积木小炮 | 4399手枪拟合 (威力=83.0, 穿透=1.0)"
+    },
+    "block_short_bow": {
+      "base_damage": 123.71,
+      "armor_penetration": 0.95,
+      "wall_penetration": 0.65,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.999,
+      "note": "积木短弓 | 4399狙击拟合 (威力=94.55, 穿透=61.0)"
+    },
+    "block_umbrella": {
+      "base_damage": 78.34,
+      "melee_heavy_damage": 135.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "玄天 | 4399公式反解 (威力=87.41)"
+    },
+    "blood_ar": {
+      "base_damage": 36.69,
+      "melee_heavy_damage": 68.0,
+      "armor_penetration": 0.85,
+      "wall_penetration": 0.6424,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.998,
+      "note": "归墟血契 | 4399步枪拟合 (威力=70.76, 穿透=72.0)"
+    },
+    "blood_knife": {
+      "base_damage": 72.0,
+      "melee_heavy_damage": 135.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "铁血大刀 | 4399公式反解 (威力=86.0)"
+    },
+    "blood_m1887": {
+      "base_damage": 25.23,
+      "armor_penetration": 0.8,
+      "wall_penetration": 0.42,
+      "max_wall_thickness_cm": 125,
+      "range_falloff_per_meter": 0.968,
+      "note": "铁血M1887 | 4399霰弹拟合 (威力=69.8, 弹丸=6)"
+    },
+    "blood_machinegun": {
+      "base_damage": 31.66,
+      "armor_penetration": 0.705,
+      "wall_penetration": 0.606,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.995,
+      "note": "赤血之源 | 4399机枪拟合 (威力=69.08, 穿透=68.0)"
+    },
+    "blood_mosin": {
+      "base_damage": 122.9,
+      "armor_penetration": 0.95,
+      "wall_penetration": 0.71,
+      "max_wall_thickness_cm": 220,
+      "range_falloff_per_meter": 0.999,
+      "note": "铁血莫辛纳甘 | 4399狙击拟合 (威力=94.5, 穿透=80.2)"
+    },
+    "blunderbuss": {
+      "base_damage": 113.85,
+      "armor_penetration": 0.725,
+      "wall_penetration": 0.42,
+      "max_wall_thickness_cm": 125,
+      "range_falloff_per_meter": 0.968,
+      "note": "如意火铳 | 4399副霰弹拟合 (威力=88.0, 弹丸=1)"
+    },
+    "bone_wild_rifle": {
+      "base_damage": 33.08,
+      "melee_heavy_damage": 68.0,
+      "armor_penetration": 0.818,
+      "wall_penetration": 0.6248,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.998,
+      "note": "蛮牙 | 4399步枪拟合 (威力=69.58, 穿透=69.8)"
+    },
+    "bow": {
+      "base_damage": 123.71,
+      "armor_penetration": 0.95,
+      "wall_penetration": 0.7964,
+      "max_wall_thickness_cm": 263,
+      "range_falloff_per_meter": 0.999,
+      "note": "寒霜 | 4399狙击拟合 (威力=94.55, 穿透=91.0)"
+    },
+    "bow_burn": {
+      "base_damage": 118.0,
+      "armor_penetration": 0.95,
+      "wall_penetration": 0.7964,
+      "max_wall_thickness_cm": 263,
+      "range_falloff_per_meter": 0.999,
+      "note": "炎击 | 4399狙击拟合 (威力=94.2, 穿透=91.0)"
+    },
+    "bow_god": {
+      "base_damage": 123.71,
+      "armor_penetration": 0.95,
+      "wall_penetration": 0.7964,
+      "max_wall_thickness_cm": 263,
+      "range_falloff_per_meter": 0.999,
+      "note": "皓月神弓 | 4399狙击拟合 (威力=94.55, 穿透=91.0)"
+    },
+    "brave_dagger": {
+      "base_damage": 71.33,
+      "melee_heavy_damage": 117.3,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "耀光 | 4399公式反解 (威力=83.23)"
+    },
+    "bravebieber": {
+      "base_damage": 27.08,
+      "armor_penetration": 0.6198,
+      "wall_penetration": 0.6997,
+      "max_wall_thickness_cm": 175,
+      "range_falloff_per_meter": 0.987,
+      "note": "英勇比伯 | 4399冲锋枪拟合 (威力=67.3, 穿透=59.35)"
+    },
+    "break_shotgun_pistol": {
+      "base_damage": 24.25,
+      "armor_penetration": 0.725,
+      "wall_penetration": 0.42,
+      "max_wall_thickness_cm": 125,
+      "range_falloff_per_meter": 0.968,
+      "note": "碎裂者 | 4399副霰弹拟合 (威力=85.0, 弹丸=5)"
+    },
+    "break_star_machinegun_legend2": {
+      "base_damage": 32.51,
+      "armor_penetration": 0.755,
+      "wall_penetration": 0.666,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.995,
+      "note": "碎星·终焉 | 4399机枪拟合 (威力=69.38, 穿透=78.0)"
+    },
+    "brick_knife": {
+      "base_damage": 51.33,
+      "melee_heavy_damage": 85.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "板砖 | 4399公式反解 (威力=74.0)"
+    },
+    "brick_knife_gold": {
+      "base_damage": 72.0,
+      "melee_heavy_damage": 135.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "黄金砖块 | 4399公式反解 (威力=86.0)"
+    },
+    "brokenlight_knife": {
+      "base_damage": 80.01,
+      "melee_heavy_damage": 135.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "破空光刃 | 4399公式反解 (威力=87.78)"
+    },
+    "brush_dagger": {
+      "base_damage": 80.01,
+      "melee_heavy_damage": 135.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "妙笔 | 4399公式反解 (威力=87.78)"
+    },
+    "burning_smg": {
+      "base_damage": 27.78,
+      "armor_penetration": 0.6198,
+      "wall_penetration": 0.6997,
+      "max_wall_thickness_cm": 175,
+      "range_falloff_per_meter": 0.987,
+      "note": "焚风 | 4399冲锋枪拟合 (威力=67.59, 穿透=59.35)"
+    },
+    "burst_assault": {
+      "base_damage": 27.83,
+      "armor_penetration": 0.8,
+      "wall_penetration": 0.42,
+      "max_wall_thickness_cm": 125,
+      "range_falloff_per_meter": 0.968,
+      "note": "爆裂突袭 | 4399霰弹拟合 (威力=71.0, 弹丸=7)"
+    },
+    "burster_nails": {
+      "base_damage": 72.0,
+      "melee_heavy_damage": 135.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "狂暴之握 | 4399公式反解 (威力=86.0)"
+    },
+    "butterfly_knife": {
+      "base_damage": 80.01,
+      "melee_heavy_damage": 135.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "蝶舞 | 4399公式反解 (威力=87.78)"
+    },
+    "butterflywings_sniper": {
+      "base_damage": 55.0,
+      "armor_penetration": 0.94,
+      "wall_penetration": 0.76,
+      "max_wall_thickness_cm": 210,
+      "range_falloff_per_meter": 0.999,
+      "note": "蝶梦 | 4399狙击拟合 (威力=69.27, 穿透=91.0)"
+    },
+    "cat_claw": {
+      "base_damage": 75.93,
+      "melee_heavy_damage": 96.1,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "喵刃 | 4399公式反解 (威力=81.11)"
+    },
+    "cavalry_shotgun": {
+      "base_damage": 125.45,
+      "armor_penetration": 0.8,
+      "wall_penetration": 0.42,
+      "max_wall_thickness_cm": 125,
+      "range_falloff_per_meter": 0.968,
+      "note": "骑兵 | 4399霰弹拟合 (威力=71.02, 弹丸=1)"
+    },
+    "cheyTacM200": {
+      "base_damage": 114.14,
+      "armor_penetration": 0.95,
+      "wall_penetration": 0.71,
+      "max_wall_thickness_cm": 220,
+      "range_falloff_per_meter": 0.999,
+      "note": "M200影袭 | 4399狙击拟合 (威力=93.97, 穿透=80.2)"
+    },
+    "christmas_antler": {
+      "base_damage": 72.0,
+      "melee_heavy_damage": 135.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "圣诞鹿角 | 4399公式反解 (威力=86.0)"
+    },
+    "christmas_tree": {
+      "base_damage": 68.67,
+      "melee_heavy_damage": 135.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "圣诞之星 | 4399公式反解 (威力=85.26)"
+    },
+    "colossus_hammer": {
+      "base_damage": 72.0,
+      "melee_heavy_damage": 135.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "巨像 | 4399公式反解 (威力=86.0)"
+    },
+    "colt1873": {
+      "base_damage": 30.56,
+      "armor_penetration": 0.725,
+      "wall_penetration": 0.6452,
+      "max_wall_thickness_cm": 180,
+      "range_falloff_per_meter": 0.986,
+      "note": "柯尔特1873 | 4399手枪拟合 (威力=67.98, 穿透=68.0)"
+    },
+    "colt_boa": {
+      "base_damage": 72.9,
+      "armor_penetration": 0.7,
+      "wall_penetration": 0.65,
+      "max_wall_thickness_cm": 180,
+      "range_falloff_per_meter": 0.986,
+      "note": "柯尔特巨蟒 [实测锚点] 中距手56/有甲胸39(护甲修正30%), 远距32, 还原0m约72.9"
+    },
+    "colt_boa_g": {
+      "base_damage": 70.37,
+      "armor_penetration": 0.725,
+      "wall_penetration": 0.6512,
+      "max_wall_thickness_cm": 180,
+      "range_falloff_per_meter": 0.986,
+      "note": "黄金巨蟒 | 4399手枪拟合 (威力=78.26, 穿透=69.0)"
+    },
+    "colt_bone": {
+      "base_damage": 70.37,
+      "armor_penetration": 0.725,
+      "wall_penetration": 0.6452,
+      "max_wall_thickness_cm": 180,
+      "range_falloff_per_meter": 0.986,
+      "note": "柯尔特-荒骨 | 4399手枪拟合 (威力=78.26, 穿透=68.0)"
+    },
+    "corbett": {
+      "base_damage": 34.84,
+      "melee_heavy_damage": 68.0,
+      "armor_penetration": 0.806,
+      "wall_penetration": 0.62,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.998,
+      "note": "科伯特 | 4399步枪拟合 (威力=70.17, 穿透=69.0)"
+    },
+    "core_sniper": {
+      "base_damage": 127.79,
+      "armor_penetration": 0.95,
+      "wall_penetration": 0.742,
+      "max_wall_thickness_cm": 236,
+      "range_falloff_per_meter": 0.999,
+      "note": "不灭星核 | 4399狙击拟合 (威力=94.8, 穿透=84.2)"
+    },
+    "cow_gun_2021": {
+      "base_damage": 117.92,
+      "armor_penetration": 0.8,
+      "wall_penetration": 0.42,
+      "max_wall_thickness_cm": 125,
+      "range_falloff_per_meter": 0.968,
+      "note": "牛气冲天 | 4399霰弹拟合 (威力=70.25, 弹丸=1)"
+    },
+    "cqtc_shadow": {
+      "base_damage": 33.08,
+      "melee_heavy_damage": 68.0,
+      "armor_penetration": 0.812,
+      "wall_penetration": 0.6216,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.998,
+      "note": "暗影战斧 | 4399步枪拟合 (威力=69.58, 穿透=69.4)"
+    },
+    "crocodile_pistol": {
+      "base_damage": 49.0,
+      "armor_penetration": 0.725,
+      "wall_penetration": 0.6518,
+      "max_wall_thickness_cm": 180,
+      "range_falloff_per_meter": 0.986,
+      "note": "鳄鱼咬咬 | 4399手枪拟合 (威力=73.8, 穿透=69.1)"
+    },
+    "crossbow": {
+      "base_damage": 122.9,
+      "armor_penetration": 0.95,
+      "wall_penetration": 0.65,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.999,
+      "note": "幻影弩箭 | 4399狙击拟合 (威力=94.5, 穿透=1.0)"
+    },
+    "crossbow_black": {
+      "base_damage": 122.9,
+      "armor_penetration": 0.95,
+      "wall_penetration": 0.65,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.999,
+      "note": "黑弩 | 4399狙击拟合 (威力=94.5, 穿透=1.0)"
+    },
+    "crossbow_g": {
+      "base_damage": 131.05,
+      "armor_penetration": 0.95,
+      "wall_penetration": 0.65,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.999,
+      "note": "黄金弩箭 | 4399狙击拟合 (威力=95.0, 穿透=1.0)"
+    },
+    "crowbar": {
+      "base_damage": 63.35,
+      "melee_heavy_damage": 85.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "撬棍 | 4399公式反解 (威力=76.67)"
+    },
+    "crystal_bow": {
+      "base_damage": 124.53,
+      "armor_penetration": 0.95,
+      "wall_penetration": 0.65,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.999,
+      "note": "虚空连弩 | 4399狙击拟合 (威力=94.6, 穿透=1.0)"
+    },
+    "crystal_pistol": {
+      "base_damage": 45.22,
+      "armor_penetration": 0.725,
+      "wall_penetration": 0.65,
+      "max_wall_thickness_cm": 180,
+      "range_falloff_per_meter": 0.986,
+      "note": "晶刹 | 4399手枪拟合 (威力=72.81, 穿透=None)"
+    },
+    "crystal_spear": {
+      "base_damage": 114.24,
+      "armor_penetration": 0.95,
+      "wall_penetration": 0.7964,
+      "max_wall_thickness_cm": 263,
+      "range_falloff_per_meter": 0.999,
+      "note": "天引 | 4399狙击拟合 (威力=94.0, 穿透=91.0)"
+    },
+    "cslr4": {
+      "base_damage": 114.14,
+      "armor_penetration": 0.95,
+      "wall_penetration": 0.686,
+      "max_wall_thickness_cm": 208,
+      "range_falloff_per_meter": 0.999,
+      "note": "特种LR4 | 4399狙击拟合 (威力=93.97, 穿透=77.2)"
+    },
+    "cyber_punk_sword": {
+      "base_damage": 71.92,
+      "melee_heavy_damage": 114.6,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "烈火刀 | 4399公式反解 (威力=82.96)"
+    },
+    "cybertron_beast": {
+      "base_damage": 34.0,
+      "armor_penetration": 0.6198,
+      "wall_penetration": 0.6997,
+      "max_wall_thickness_cm": 175,
+      "range_falloff_per_meter": 0.987,
+      "note": "赛博野兽 | 4399冲锋枪拟合 (威力=72.04, 穿透=59.35)"
+    },
+    "cz75": {
+      "base_damage": 25.5,
+      "armor_penetration": 0.75,
+      "wall_penetration": 0.54,
+      "max_wall_thickness_cm": 150,
+      "range_falloff_per_meter": 0.988,
+      "note": "CZ75迅猛龙 [实测锚点] 中距头81胸20/有甲15(护甲修正25%), 还原0m约25.5"
+    },
+    "cz75_abyss": {
+      "base_damage": 26.67,
+      "armor_penetration": 0.75,
+      "wall_penetration": 0.54,
+      "max_wall_thickness_cm": 150,
+      "range_falloff_per_meter": 0.99,
+      "note": "深渊CZ75 | 4399手枪拟合 (威力=66.3, 穿透=60.4)"
+    },
+    "cz75_firework": {
+      "base_damage": 26.67,
+      "armor_penetration": 0.75,
+      "wall_penetration": 0.5472,
+      "max_wall_thickness_cm": 150,
+      "range_falloff_per_meter": 0.99,
+      "note": "CZ75焰火 | 4399手枪拟合 (威力=66.3, 穿透=61.6)"
+    },
+    "cz75_g": {
+      "base_damage": 26.67,
+      "armor_penetration": 0.75,
+      "wall_penetration": 0.5472,
+      "max_wall_thickness_cm": 150,
+      "range_falloff_per_meter": 0.99,
+      "note": "黄金CZ75 | 4399手枪拟合 (威力=66.3, 穿透=61.6)"
     },
     "dagger": {
-      "base_damage": 46,
-      "melee_heavy_damage": 112,
-      "armor_penetration": 0.90,
-      "note": "军用匕首（轻型近战）"
+      "base_damage": 33.0,
+      "melee_heavy_damage": 75.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "匕首 [实测锚点] 轻132-33-41-24/重300-75-93-56, 实测有甲=无甲(护甲修正0%)"
+    },
+    "dagger_bullet_burster": {
+      "base_damage": 75.02,
+      "melee_heavy_damage": 135.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "爆裂枪刃 | 4399公式反解 (威力=86.67)"
+    },
+    "dagger_ult": {
+      "base_damage": 33.0,
+      "melee_heavy_damage": 75.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "匕首 [实测锚点] 轻132-33-41-24/重300-75-93-56, 实测有甲=无甲(护甲修正0%) (同源衍生 dagger_ult)"
+    },
+    "darkdiamond": {
+      "base_damage": 70.02,
+      "melee_heavy_damage": 135.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "黯水晶·绝 | 4399公式反解 (威力=85.56)"
+    },
+    "darkfire_rifle": {
+      "base_damage": 32.51,
+      "melee_heavy_damage": 68.0,
+      "armor_penetration": 0.809,
+      "wall_penetration": 0.62,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.998,
+      "note": "黑炎 | 4399步枪拟合 (威力=69.38, 穿透=69.2)"
+    },
+    "darts_redflash": {
+      "base_damage": 75.93,
+      "melee_heavy_damage": 96.1,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "赤电-舞者 | 4399公式反解 (威力=81.11)"
+    },
+    "dash_shield": {
+      "base_damage": 80.01,
+      "melee_heavy_damage": 135.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "陷阵 | 4399公式反解 (威力=87.78)"
+    },
+    "dawn_light_shotgun": {
+      "base_damage": 26.2,
+      "armor_penetration": 0.8,
+      "wall_penetration": 0.42,
+      "max_wall_thickness_cm": 125,
+      "range_falloff_per_meter": 0.968,
+      "note": "黎明之光 | 4399霰弹拟合 (威力=70.25, 弹丸=7)"
+    },
+    "deagle": {
+      "base_damage": 51.5,
+      "armor_penetration": 0.725,
+      "wall_penetration": 0.65,
+      "max_wall_thickness_cm": 180,
+      "range_falloff_per_meter": 0.986,
+      "leg_multiplier": 0.7,
+      "note": "沙漠之鹰 [实测锚点] 206-51-65-36/有甲148-37-47-36, 护甲修正27.5%, 距修2m/-1(实测0.986/m, 24m有甲秒头)"
+    },
+    "deagle_a": {
+      "base_damage": 49.0,
+      "armor_penetration": 0.725,
+      "wall_penetration": 0.6518,
+      "max_wall_thickness_cm": 180,
+      "range_falloff_per_meter": 0.986,
+      "note": "DEAGLE-A | 4399手枪拟合 (威力=73.8, 穿透=69.1)"
+    },
+    "deagle_assault": {
+      "base_damage": 49.0,
+      "armor_penetration": 0.725,
+      "wall_penetration": 0.6518,
+      "max_wall_thickness_cm": 180,
+      "range_falloff_per_meter": 0.986,
+      "note": "突袭沙鹰 | 4399手枪拟合 (威力=73.8, 穿透=69.1)"
+    },
+    "deagle_dawn": {
+      "base_damage": 49.0,
+      "armor_penetration": 0.725,
+      "wall_penetration": 0.6434,
+      "max_wall_thickness_cm": 180,
+      "range_falloff_per_meter": 0.986,
+      "note": "沙鹰曙光 | 4399手枪拟合 (威力=73.8, 穿透=67.7)"
+    },
+    "deagle_dragon": {
+      "base_damage": 49.0,
+      "armor_penetration": 0.725,
+      "wall_penetration": 0.6518,
+      "max_wall_thickness_cm": 180,
+      "range_falloff_per_meter": 0.986,
+      "note": "沙鹰-龙 | 4399手枪拟合 (威力=73.8, 穿透=69.1)"
+    },
+    "deagle_glory": {
+      "base_damage": 51.5,
+      "armor_penetration": 0.725,
+      "wall_penetration": 0.67,
+      "max_wall_thickness_cm": 185,
+      "range_falloff_per_meter": 0.986,
+      "leg_multiplier": 0.7,
+      "note": "荣耀沙鹰 [实测锚点] 中距39/有甲28(护甲修正28.2%), 远距22"
+    },
+    "deagle_glory_beta": {
+      "base_damage": 49.0,
+      "armor_penetration": 0.725,
+      "wall_penetration": 0.6518,
+      "max_wall_thickness_cm": 180,
+      "range_falloff_per_meter": 0.986,
+      "note": "鹰Lite | 4399手枪拟合 (威力=73.8, 穿透=69.1)"
+    },
+    "deagle_hunter": {
+      "base_damage": 49.0,
+      "armor_penetration": 0.725,
+      "wall_penetration": 0.6518,
+      "max_wall_thickness_cm": 180,
+      "range_falloff_per_meter": 0.986,
+      "note": "猎魔沙鹰 | 4399手枪拟合 (威力=73.8, 穿透=69.1)"
+    },
+    "deagle_i": {
+      "base_damage": 49.0,
+      "armor_penetration": 0.725,
+      "wall_penetration": 0.6518,
+      "max_wall_thickness_cm": 180,
+      "range_falloff_per_meter": 0.986,
+      "note": "镭射沙鹰 | 4399手枪拟合 (威力=73.8, 穿透=69.1)"
+    },
+    "deagle_pulse": {
+      "base_damage": 49.0,
+      "armor_penetration": 0.725,
+      "wall_penetration": 0.6518,
+      "max_wall_thickness_cm": 180,
+      "range_falloff_per_meter": 0.986,
+      "note": "沙鹰Pulse | 4399手枪拟合 (威力=73.8, 穿透=69.1)"
+    },
+    "deagle_special": {
+      "base_damage": 49.0,
+      "armor_penetration": 0.725,
+      "wall_penetration": 0.6518,
+      "max_wall_thickness_cm": 180,
+      "range_falloff_per_meter": 0.986,
+      "note": "特种沙鹰 | 4399手枪拟合 (威力=73.8, 穿透=69.1)"
+    },
+    "deagle_strike": {
+      "base_damage": 59.4,
+      "armor_penetration": 0.725,
+      "wall_penetration": 0.6518,
+      "max_wall_thickness_cm": 180,
+      "range_falloff_per_meter": 0.986,
+      "note": "强袭沙鹰 | 4399手枪拟合 (威力=76.17, 穿透=69.1)"
+    },
+    "deagle_ult": {
+      "base_damage": 49.0,
+      "armor_penetration": 0.725,
+      "wall_penetration": 0.65,
+      "max_wall_thickness_cm": 180,
+      "range_falloff_per_meter": 0.986,
+      "note": "沙漠之鹰 | 4399手枪拟合 (威力=73.8, 穿透=68.8)"
+    },
+    "deagle_warrior": {
+      "base_damage": 49.0,
+      "armor_penetration": 0.725,
+      "wall_penetration": 0.65,
+      "max_wall_thickness_cm": 180,
+      "range_falloff_per_meter": 0.986,
+      "note": "沙鹰-勇士 | 4399手枪拟合 (威力=73.8, 穿透=68.8)"
+    },
+    "demon_hunter_revolver": {
+      "base_damage": 70.37,
+      "armor_penetration": 0.725,
+      "wall_penetration": 0.65,
+      "max_wall_thickness_cm": 180,
+      "range_falloff_per_meter": 0.986,
+      "note": "灭魔 | 4399手枪拟合 (威力=78.26, 穿透=68.8)"
+    },
+    "demon_hunter_shotgun": {
+      "base_damage": 117.92,
+      "armor_penetration": 0.8,
+      "wall_penetration": 0.42,
+      "max_wall_thickness_cm": 125,
+      "range_falloff_per_meter": 0.968,
+      "note": "诛魔 | 4399霰弹拟合 (威力=70.25, 弹丸=1)"
+    },
+    "demon_hunter_sword": {
+      "base_damage": 71.92,
+      "melee_heavy_damage": 114.6,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "斩魔 | 4399公式反解 (威力=82.96)"
+    },
+    "destroy_lmg": {
+      "base_damage": 32.51,
+      "armor_penetration": 0.7,
+      "wall_penetration": 0.6,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.995,
+      "note": "寂灭 | 4399机枪拟合 (威力=69.38, 穿透=67.0)"
+    },
+    "devil_eye": {
+      "base_damage": 123.71,
+      "armor_penetration": 0.95,
+      "wall_penetration": 0.71,
+      "max_wall_thickness_cm": 220,
+      "range_falloff_per_meter": 0.999,
+      "note": "LR4魔瞳 | 4399狙击拟合 (威力=94.55, 穿透=80.2)"
+    },
+    "dipper_sg": {
+      "base_damage": 125.25,
+      "armor_penetration": 0.8,
+      "wall_penetration": 0.42,
+      "max_wall_thickness_cm": 125,
+      "range_falloff_per_meter": 0.968,
+      "note": "星斗 | 4399霰弹拟合 (威力=71.0, 弹丸=1)"
+    },
+    "doki_pistol": {
+      "base_damage": 86.0,
+      "armor_penetration": 0.725,
+      "wall_penetration": 0.65,
+      "max_wall_thickness_cm": 180,
+      "range_falloff_per_meter": 0.986,
+      "note": "怦然心动 | 4399手枪拟合 (威力=90.0, 穿透=1.0)"
+    },
+    "double_baton": {
+      "base_damage": 70.02,
+      "melee_heavy_damage": 135.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "双持警棍 | 4399公式反解 (威力=85.56)"
+    },
+    "double_bayonet": {
+      "base_damage": 65.33,
+      "melee_heavy_damage": 85.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "精钢手刺 | 4399公式反解 (威力=77.11)"
+    },
+    "double_blade": {
+      "base_damage": 75.02,
+      "melee_heavy_damage": 135.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "藏锋 | 4399公式反解 (威力=86.67)"
+    },
+    "double_deagle": {
+      "base_damage": 49.0,
+      "armor_penetration": 0.725,
+      "wall_penetration": 0.65,
+      "max_wall_thickness_cm": 180,
+      "range_falloff_per_meter": 0.986,
+      "note": "双持沙鹰 | 4399手枪拟合 (威力=73.8, 穿透=68.8)"
+    },
+    "double_deagle_dark": {
+      "base_damage": 49.0,
+      "armor_penetration": 0.725,
+      "wall_penetration": 0.6482,
+      "max_wall_thickness_cm": 180,
+      "range_falloff_per_meter": 0.986,
+      "note": "暗月双鹰 | 4399手枪拟合 (威力=73.8, 穿透=68.5)"
+    },
+    "double_deagle_g": {
+      "base_damage": 49.0,
+      "armor_penetration": 0.725,
+      "wall_penetration": 0.6518,
+      "max_wall_thickness_cm": 180,
+      "range_falloff_per_meter": 0.986,
+      "note": "双持黄金沙鹰 | 4399手枪拟合 (威力=73.8, 穿透=69.1)"
+    },
+    "double_fangs": {
+      "base_damage": 73.34,
+      "melee_heavy_damage": 85.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "双持毒牙 | 4399公式反解 (威力=78.89)"
+    },
+    "double_fangs_dark": {
+      "base_damage": 73.34,
+      "melee_heavy_damage": 85.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "暗月双刺 | 4399公式反解 (威力=78.89)"
+    },
+    "double_fangs_g": {
+      "base_damage": 70.14,
+      "melee_heavy_damage": 122.8,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "黄金毒牙 | 4399公式反解 (威力=83.78)"
+    },
+    "double_fmg": {
+      "base_damage": 21.97,
+      "armor_penetration": 0.62,
+      "wall_penetration": 0.7,
+      "max_wall_thickness_cm": 175,
+      "range_falloff_per_meter": 0.987,
+      "note": "猎魔双鱼 | 4399冲锋枪拟合 (威力=64.92, 穿透=59.4)"
+    },
+    "double_fmg_dark": {
+      "base_damage": 21.97,
+      "armor_penetration": 0.6196,
+      "wall_penetration": 0.6995,
+      "max_wall_thickness_cm": 175,
+      "range_falloff_per_meter": 0.987,
+      "note": "暗月双鱼 | 4399冲锋枪拟合 (威力=64.92, 穿透=59.3)"
+    },
+    "double_fmg_g": {
+      "base_damage": 21.97,
+      "armor_penetration": 0.62,
+      "wall_penetration": 0.7,
+      "max_wall_thickness_cm": 175,
+      "range_falloff_per_meter": 0.987,
+      "note": "黄金双鱼 | 4399冲锋枪拟合 (威力=64.92, 穿透=59.4)"
+    },
+    "double_infinity": {
+      "base_damage": 27.75,
+      "armor_penetration": 0.75,
+      "wall_penetration": 0.564,
+      "max_wall_thickness_cm": 150,
+      "range_falloff_per_meter": 0.99,
+      "note": "黑白双煞 | 4399手枪拟合 (威力=66.79, 穿透=64.4)"
+    },
+    "double_infinity_g": {
+      "base_damage": 27.75,
+      "armor_penetration": 0.75,
+      "wall_penetration": 0.5904,
+      "max_wall_thickness_cm": 150,
+      "range_falloff_per_meter": 0.99,
+      "note": "黄金双煞 | 4399手枪拟合 (威力=66.79, 穿透=68.8)"
+    },
+    "double_maul": {
+      "base_damage": 18.6,
+      "armor_penetration": 0.8,
+      "wall_penetration": 0.42,
+      "max_wall_thickness_cm": 125,
+      "range_falloff_per_meter": 0.968,
+      "note": "双持MAUL | 4399霰弹拟合 (威力=72.5, 弹丸=10)"
+    },
+    "double_maul_g": {
+      "base_damage": 18.6,
+      "armor_penetration": 0.8,
+      "wall_penetration": 0.42,
+      "max_wall_thickness_cm": 125,
+      "range_falloff_per_meter": 0.968,
+      "note": "黄金MAUL | 4399霰弹拟合 (威力=72.5, 弹丸=10)"
+    },
+    "double_mg3_gun": {
+      "base_damage": 30.06,
+      "armor_penetration": 0.8,
+      "wall_penetration": 0.7268,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.995,
+      "note": "镇-压-者 | 4399机枪拟合 (威力=68.49, 穿透=88.14)"
+    },
+    "double_scythe": {
+      "base_damage": 72.0,
+      "melee_heavy_damage": 135.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "夺命双镰-拆分形态 | 4399公式反解 (威力=86.0)"
+    },
+    "double_scythe_hell": {
+      "base_damage": 75.02,
+      "melee_heavy_damage": 135.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "地狱魔镰-拆分形态 | 4399公式反解 (威力=86.67)"
+    },
+    "double_uzi": {
+      "base_damage": 22.54,
+      "armor_penetration": 0.62,
+      "wall_penetration": 0.7,
+      "max_wall_thickness_cm": 175,
+      "range_falloff_per_meter": 0.987,
+      "note": "双持蓝魔 | 4399冲锋枪拟合 (威力=65.21, 穿透=59.4)"
+    },
+    "double_uzi_g": {
+      "base_damage": 22.54,
+      "armor_penetration": 0.626,
+      "wall_penetration": 0.7075,
+      "max_wall_thickness_cm": 175,
+      "range_falloff_per_meter": 0.987,
+      "note": "黄金双持UZI | 4399冲锋枪拟合 (威力=65.21, 穿透=60.9)"
+    },
+    "double_uzi_rage": {
+      "base_damage": 22.54,
+      "armor_penetration": 0.62,
+      "wall_penetration": 0.7,
+      "max_wall_thickness_cm": 175,
+      "range_falloff_per_meter": 0.987,
+      "note": "双持UZI-狂怒 | 4399冲锋枪拟合 (威力=65.21, 穿透=59.4)"
+    },
+    "dp_machinegun": {
+      "base_damage": 30.06,
+      "armor_penetration": 0.7075,
+      "wall_penetration": 0.609,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.995,
+      "note": "DP轻机枪 | 4399机枪拟合 (威力=68.49, 穿透=68.5)"
+    },
+    "dragon_stick": {
+      "base_damage": 71.92,
+      "melee_heavy_damage": 114.6,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "龙纹棍 | 4399公式反解 (威力=82.96)"
+    },
+    "drill_blade": {
+      "base_damage": 76.68,
+      "melee_heavy_damage": 135.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "破魂 | 4399公式反解 (威力=87.04)"
+    },
+    "drum_paila": {
+      "base_damage": 85.0,
+      "melee_heavy_damage": 135.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "击鼓 | 4399公式反解 (威力=88.89)"
+    },
+    "dsr_1": {
+      "base_damage": 114.14,
+      "armor_penetration": 0.95,
+      "wall_penetration": 0.71,
+      "max_wall_thickness_cm": 220,
+      "range_falloff_per_meter": 0.999,
+      "note": "DSR-1 | 4399狙击拟合 (威力=93.97, 穿透=80.2)"
+    },
+    "dsr_rage": {
+      "base_damage": 114.14,
+      "armor_penetration": 0.95,
+      "wall_penetration": 0.71,
+      "max_wall_thickness_cm": 220,
+      "range_falloff_per_meter": 0.999,
+      "note": "DSR1-狂怒 | 4399狙击拟合 (威力=93.97, 穿透=80.2)"
+    },
+    "dsr_redflash": {
+      "base_damage": 84.75,
+      "armor_penetration": 0.94,
+      "wall_penetration": 0.76,
+      "max_wall_thickness_cm": 210,
+      "range_falloff_per_meter": 0.999,
+      "note": "赤电-临空 | 4399狙击拟合 (威力=85.09, 穿透=97.0)"
+    },
+    "dusk_pistol": {
+      "base_damage": 86.0,
+      "armor_penetration": 0.725,
+      "wall_penetration": 0.6512,
+      "max_wall_thickness_cm": 180,
+      "range_falloff_per_meter": 0.986,
+      "note": "残辉 | 4399手枪拟合 (威力=82.7, 穿透=69.0)"
+    },
+    "dust_rifle": {
+      "base_damage": 33.08,
+      "melee_heavy_damage": 68.0,
+      "armor_penetration": 0.809,
+      "wall_penetration": 0.62,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.998,
+      "note": "尘埃 | 4399步枪拟合 (威力=69.58, 穿透=69.2)"
+    },
+    "dust_shotgun": {
+      "base_damage": 135.04,
+      "armor_penetration": 0.8,
+      "wall_penetration": 0.42,
+      "max_wall_thickness_cm": 125,
+      "range_falloff_per_meter": 0.968,
+      "note": "尘羽 | 4399霰弹拟合 (威力=72.0, 弹丸=1)"
+    },
+    "earl_shield": {
+      "base_damage": 71.92,
+      "melee_heavy_damage": 114.6,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "暗金伯爵 | 4399公式反解 (威力=82.96)"
+    },
+    "electric_element": {
+      "base_damage": 27.08,
+      "armor_penetration": 0.6198,
+      "wall_penetration": 0.6997,
+      "max_wall_thickness_cm": 175,
+      "range_falloff_per_meter": 0.987,
+      "note": "弧电离子 | 4399冲锋枪拟合 (威力=67.3, 穿透=59.35)"
+    },
+    "electric_laser_sword": {
+      "base_damage": 70.14,
+      "melee_heavy_damage": 122.8,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "磁束光剑 | 4399公式反解 (威力=83.78)"
+    },
+    "electric_pistol": {
+      "base_damage": 86.0,
+      "armor_penetration": 0.725,
+      "wall_penetration": 0.65,
+      "max_wall_thickness_cm": 180,
+      "range_falloff_per_meter": 0.986,
+      "note": "电击小子 | 4399手枪拟合 (威力=90.0, 穿透=1.0)"
+    },
+    "electric_rifle": {
+      "base_damage": 25.0,
+      "melee_heavy_damage": 68.0,
+      "armor_penetration": 0.818,
+      "wall_penetration": 0.6248,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.998,
+      "note": "电磁突袭 | 4399步枪拟合 (威力=65.53, 穿透=69.8)"
+    },
+    "electricity_smg": {
+      "base_damage": 27.78,
+      "armor_penetration": 0.6198,
+      "wall_penetration": 0.6997,
+      "max_wall_thickness_cm": 175,
+      "range_falloff_per_meter": 0.987,
+      "note": "电翎 | 4399冲锋枪拟合 (威力=67.59, 穿透=59.35)"
+    },
+    "eleven_pistol": {
+      "base_damage": 86.0,
+      "armor_penetration": 0.725,
+      "wall_penetration": 0.65,
+      "max_wall_thickness_cm": 180,
+      "range_falloff_per_meter": 0.986,
+      "note": "乘风势 | 4399手枪拟合 (威力=83.7, 穿透=None)"
+    },
+    "end_bow": {
+      "base_damage": 124.53,
+      "armor_penetration": 0.95,
+      "wall_penetration": 0.65,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.999,
+      "note": "终末之弩 | 4399狙击拟合 (威力=94.6, 穿透=1.0)"
+    },
+    "endless_machinegun": {
+      "base_damage": 30.06,
+      "armor_penetration": 0.705,
+      "wall_penetration": 0.606,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.995,
+      "note": "无限火力 | 4399机枪拟合 (威力=68.49, 穿透=68.0)"
+    },
+    "ether_double_edge": {
+      "base_damage": 73.34,
+      "melee_heavy_damage": 85.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "钛黑双锋 | 4399公式反解 (威力=78.89)"
+    },
+    "evil_sword": {
+      "base_damage": 70.02,
+      "melee_heavy_damage": 135.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "恶灵 | 4399公式反解 (威力=85.56)"
+    },
+    "fal": {
+      "base_damage": 31.66,
+      "melee_heavy_damage": 68.0,
+      "armor_penetration": 0.779,
+      "wall_penetration": 0.62,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.998,
+      "note": "FAL | 4399步枪拟合 (威力=69.08, 穿透=67.2)"
+    },
+    "famas": {
+      "base_damage": 29.28,
+      "melee_heavy_damage": 68.0,
+      "armor_penetration": 0.7745,
+      "wall_penetration": 0.7,
+      "max_wall_thickness_cm": 210,
+      "range_falloff_per_meter": 0.998,
+      "note": "FAMAS | 4399步枪拟合 (威力=68.19, 穿透=66.9)"
+    },
+    "famas_r": {
+      "base_damage": 29.28,
+      "melee_heavy_damage": 68.0,
+      "armor_penetration": 0.779,
+      "wall_penetration": 0.7,
+      "max_wall_thickness_cm": 210,
+      "range_falloff_per_meter": 0.998,
+      "note": "FAMAS-R | 4399步枪拟合 (威力=68.19, 穿透=67.2)"
+    },
+    "feather_bow": {
+      "base_damage": 123.71,
+      "armor_penetration": 0.95,
+      "wall_penetration": 0.7964,
+      "max_wall_thickness_cm": 263,
+      "range_falloff_per_meter": 0.999,
+      "note": "翎羽 | 4399狙击拟合 (威力=94.55, 穿透=91.0)"
+    },
+    "feather_fan": {
+      "base_damage": 68.71,
+      "melee_heavy_damage": 129.4,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "浪淘沙 | 4399公式反解 (威力=84.44)"
+    },
+    "fireofjustice": {
+      "base_damage": 87.76,
+      "armor_penetration": 0.94,
+      "wall_penetration": 0.76,
+      "max_wall_thickness_cm": 210,
+      "range_falloff_per_meter": 0.999,
+      "note": "裁决之炎 | 4399狙击拟合 (威力=86.0, 穿透=97.0)"
+    },
+    "fish_sword": {
+      "base_damage": 75.93,
+      "melee_heavy_damage": 96.1,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "尚方宝剑 | 4399公式反解 (威力=81.11)"
+    },
+    "fissure_traveller_submachinegun": {
+      "base_damage": 34.0,
+      "armor_penetration": 0.6198,
+      "wall_penetration": 0.6997,
+      "max_wall_thickness_cm": 175,
+      "range_falloff_per_meter": 0.987,
+      "note": "裂隙行者 | 4399冲锋枪拟合 (威力=72.04, 穿透=59.35)"
+    },
+    "flash_arm": {
+      "base_damage": 80.01,
+      "melee_heavy_damage": 135.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "流影 | 4399公式反解 (威力=87.78)"
+    },
+    "floating_sniper": {
+      "base_damage": 79.82,
+      "armor_penetration": 0.94,
+      "wall_penetration": 0.76,
+      "max_wall_thickness_cm": 210,
+      "range_falloff_per_meter": 0.999,
+      "note": "浮光 | 4399狙击拟合 (威力=83.6, 穿透=97.0)"
+    },
+    "flying_shuttle": {
+      "base_damage": 54.86,
+      "armor_penetration": 0.725,
+      "wall_penetration": 0.656,
+      "max_wall_thickness_cm": 180,
+      "range_falloff_per_meter": 0.986,
+      "note": "飞梭 | 4399手枪拟合 (威力=75.19, 穿透=69.8)"
+    },
+    "fn2000": {
+      "base_damage": 8.0,
+      "melee_heavy_damage": 68.0,
+      "armor_penetration": 0.8045,
+      "wall_penetration": 0.62,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.998,
+      "note": "FN2K暴君 | 4399步枪拟合 (威力=69.38, 穿透=68.9)"
+    },
+    "fn2000tactic": {
+      "base_damage": 32.51,
+      "melee_heavy_damage": 68.0,
+      "armor_penetration": 0.8045,
+      "wall_penetration": 0.62,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.998,
+      "note": "FN2000 | 4399步枪拟合 (威力=69.38, 穿透=68.9)"
+    },
+    "frozen_rifle_95": {
+      "base_damage": 32.71,
+      "melee_heavy_damage": 68.0,
+      "armor_penetration": 0.8165,
+      "wall_penetration": 0.624,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.998,
+      "note": "霜雪 | 4399步枪拟合 (威力=69.45, 穿透=69.7)"
+    },
+    "g11_dg": {
+      "base_damage": 31.66,
+      "armor_penetration": 0.7,
+      "wall_penetration": 0.6,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.995,
+      "note": "G11门神 | 4399机枪拟合 (威力=69.08, 穿透=67.0)"
+    },
+    "g18_metal_storm": {
+      "base_damage": 20.95,
+      "armor_penetration": 0.75,
+      "wall_penetration": 0.5496,
+      "max_wall_thickness_cm": 150,
+      "range_falloff_per_meter": 0.99,
+      "note": "金属风暴-金属风暴（PVP） | 4399手枪拟合 (威力=63.33, 穿透=62.0)"
+    },
+    "g18_unique": {
+      "base_damage": 24.21,
+      "armor_penetration": 0.75,
+      "wall_penetration": 0.5436,
+      "max_wall_thickness_cm": 150,
+      "range_falloff_per_meter": 0.99,
+      "note": "国士无双-坤 | 4399手枪拟合 (威力=65.11, 穿透=61.0)"
+    },
+    "g36c_tactic": {
+      "base_damage": 32.51,
+      "melee_heavy_damage": 68.0,
+      "armor_penetration": 0.788,
+      "wall_penetration": 0.62,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.998,
+      "note": "G36C战术型 | 4399步枪拟合 (威力=69.38, 穿透=67.8)"
+    },
+    "g3sg1": {
+      "base_damage": 109.24,
+      "armor_penetration": 0.95,
+      "wall_penetration": 0.71,
+      "max_wall_thickness_cm": 220,
+      "range_falloff_per_meter": 0.999,
+      "note": "G3SG1 | 4399狙击拟合 (威力=92.49, 穿透=80.2)"
+    },
+    "gaia_sniper": {
+      "base_damage": 124.53,
+      "armor_penetration": 0.95,
+      "wall_penetration": 0.65,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.999,
+      "note": "盖亚 | 4399狙击拟合 (威力=94.6, 穿透=1.0)"
+    },
+    "galil": {
+      "base_damage": 31.66,
+      "melee_heavy_damage": 68.0,
+      "armor_penetration": 0.785,
+      "wall_penetration": 0.62,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.998,
+      "note": "Galil | 4399步枪拟合 (威力=69.08, 穿透=67.6)"
+    },
+    "ganjiang": {
+      "base_damage": 72.0,
+      "melee_heavy_damage": 135.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "干将 | 4399公式反解 (威力=86.0)"
+    },
+    "ganjiang_g": {
+      "base_damage": 80.01,
+      "melee_heavy_damage": 135.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "黄金干将 | 4399公式反解 (威力=87.78)"
+    },
+    "ganjiang_moye_g": {
+      "base_damage": 80.01,
+      "melee_heavy_damage": 135.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "干将莫邪 | 4399公式反解 (威力=87.78)"
+    },
+    "gatling": {
+      "base_damage": 24.0,
+      "armor_penetration": 0.694,
+      "wall_penetration": 0.5928,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.995,
+      "note": "加特林 | 4399机枪拟合 (威力=64.89, 穿透=65.8)"
+    },
+    "gatling_abyss": {
+      "base_damage": 30.06,
+      "armor_penetration": 0.694,
+      "wall_penetration": 0.5928,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.995,
+      "note": "深渊加特林 | 4399机枪拟合 (威力=68.49, 穿透=65.8)"
+    },
+    "gatling_abyss_horror": {
+      "base_damage": 30.06,
+      "armor_penetration": 0.694,
+      "wall_penetration": 0.5928,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.995,
+      "note": "深渊恐惧 | 4399机枪拟合 (威力=68.49, 穿透=65.8)"
+    },
+    "gatling_g": {
+      "base_damage": 30.06,
+      "armor_penetration": 0.694,
+      "wall_penetration": 0.5928,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.995,
+      "note": "黄金加特林 | 4399机枪拟合 (威力=68.49, 穿透=65.8)"
+    },
+    "gatling_xmas": {
+      "base_damage": 30.06,
+      "armor_penetration": 0.694,
+      "wall_penetration": 0.5928,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.995,
+      "note": "圣诞加特林 | 4399机枪拟合 (威力=68.49, 穿透=65.8)"
+    },
+    "gatling_y": {
+      "base_damage": 30.06,
+      "armor_penetration": 0.694,
+      "wall_penetration": 0.5928,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.995,
+      "note": "白银加特林 | 4399机枪拟合 (威力=68.49, 穿透=65.8)"
+    },
+    "gemini_blade": {
+      "base_damage": 78.34,
+      "melee_heavy_damage": 135.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "幽冥 | 4399公式反解 (威力=87.41)"
+    },
+    "ghost_rider": {
+      "base_damage": 70.37,
+      "armor_penetration": 0.725,
+      "wall_penetration": 0.65,
+      "max_wall_thickness_cm": 180,
+      "range_falloff_per_meter": 0.986,
+      "note": "恶灵骑士 | 4399手枪拟合 (威力=78.26, 穿透=68.8)"
+    },
+    "ghost_twins": {
+      "base_damage": 126.16,
+      "armor_penetration": 0.95,
+      "wall_penetration": 0.766,
+      "max_wall_thickness_cm": 248,
+      "range_falloff_per_meter": 0.999,
+      "note": "幽灵双子-狙击枪形态 | 4399狙击拟合 (威力=94.7, 穿透=87.2)"
+    },
+    "glaive": {
+      "base_damage": 71.92,
+      "melee_heavy_damage": 114.6,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "飞去来 | 4399公式反解 (威力=82.96)"
+    },
+    "glock": {
+      "base_damage": 23.25,
+      "armor_penetration": 0.75,
+      "wall_penetration": 0.5346,
+      "max_wall_thickness_cm": 150,
+      "range_falloff_per_meter": 0.99,
+      "note": "GLOCK | 4399手枪拟合 (威力=64.61, 穿透=59.5)"
+    },
+    "glock_auto": {
+      "base_damage": 18.0,
+      "armor_penetration": 0.75,
+      "wall_penetration": 0.5346,
+      "max_wall_thickness_cm": 150,
+      "range_falloff_per_meter": 0.99,
+      "note": "G18全自动 | 4399手枪拟合 (威力=60.76, 穿透=59.5)"
+    },
+    "glock_hell_snake": {
+      "base_damage": 24.21,
+      "armor_penetration": 0.75,
+      "wall_penetration": 0.5436,
+      "max_wall_thickness_cm": 150,
+      "range_falloff_per_meter": 0.99,
+      "note": "疾速冥蛇 | 4399手枪拟合 (威力=65.11, 穿透=61.0)"
+    },
+    "glock_redflash": {
+      "base_damage": 27.77,
+      "armor_penetration": 0.75,
+      "wall_penetration": 0.5346,
+      "max_wall_thickness_cm": 150,
+      "range_falloff_per_meter": 0.99,
+      "note": "赤电-列狂 | 4399手枪拟合 (威力=66.8, 穿透=59.5)"
+    },
+    "glock_ult": {
+      "base_damage": 23.25,
+      "armor_penetration": 0.75,
+      "wall_penetration": 0.5346,
+      "max_wall_thickness_cm": 150,
+      "range_falloff_per_meter": 0.99,
+      "note": "GLOCK | 4399手枪拟合 (威力=64.61, 穿透=59.5)"
+    },
+    "gloves": {
+      "base_damage": 52.0,
+      "melee_heavy_damage": 85.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "拳套 [实测锚点] 轻208-52-65-39/重340-85-106-63, 护甲修正0%"
+    },
+    "gloves_metal": {
+      "base_damage": 63.35,
+      "melee_heavy_damage": 85.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "铁甲钢拳 | 4399公式反解 (威力=76.67)"
+    },
+    "gold_saber": {
+      "base_damage": 80.01,
+      "melee_heavy_damage": 135.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "金龙偃月刀 | 4399公式反解 (威力=87.78)"
+    },
+    "gold_snake": {
+      "base_damage": 75.02,
+      "melee_heavy_damage": 135.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "嗜血金蛇 | 4399公式反解 (威力=86.67)"
+    },
+    "gold_terminator": {
+      "base_damage": 32.22,
+      "melee_heavy_damage": 68.0,
+      "armor_penetration": 0.809,
+      "wall_penetration": 0.62,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.998,
+      "note": "黄金终结者 | 4399步枪拟合 (威力=69.28, 穿透=69.2)"
+    },
+    "goldhoop_bar": {
+      "base_damage": 80.01,
+      "melee_heavy_damage": 135.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "金箍棒 | 4399公式反解 (威力=87.78)"
+    },
+    "great_blade": {
+      "base_damage": 71.92,
+      "melee_heavy_damage": 114.6,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "机械革命 | 4399公式反解 (威力=82.96)"
+    },
+    "guanyu_rifle": {
+      "base_damage": 32.51,
+      "melee_heavy_damage": 68.0,
+      "armor_penetration": 0.809,
+      "wall_penetration": 0.62,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.998,
+      "note": "武圣 | 4399步枪拟合 (威力=69.38, 穿透=69.2)"
+    },
+    "guqin_trans_sword": {
+      "base_damage": 88.33,
+      "melee_heavy_damage": 135.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "广陵 | 4399公式反解 (威力=89.63)"
+    },
+    "hammer": {
+      "base_damage": 72.0,
+      "melee_heavy_damage": 135.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "流星锤 | 4399公式反解 (威力=86.0)"
+    },
+    "hammer_disco": {
+      "base_damage": 70.01,
+      "melee_heavy_damage": 85.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "狂欢迪斯科 | 4399公式反解 (威力=78.15)"
+    },
+    "hammer_g": {
+      "base_damage": 80.01,
+      "melee_heavy_damage": 135.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "黄金巨锤 | 4399公式反解 (威力=87.78)"
+    },
+    "hammer_machinegun": {
+      "base_damage": 32.51,
+      "armor_penetration": 0.755,
+      "wall_penetration": 0.666,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.995,
+      "note": "破鸿 | 4399机枪拟合 (威力=69.38, 穿透=78.0)"
+    },
+    "han_sword": {
+      "base_damage": 75.93,
+      "melee_heavy_damage": 96.1,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "双槽汉剑 | 4399公式反解 (威力=81.11)"
+    },
+    "hand_of_zeuss": {
+      "base_damage": 26.2,
+      "armor_penetration": 0.8,
+      "wall_penetration": 0.42,
+      "max_wall_thickness_cm": 125,
+      "range_falloff_per_meter": 0.968,
+      "note": "宙斯之手 | 4399霰弹拟合 (威力=70.25, 弹丸=7)"
+    },
+    "hero_blade": {
+      "base_damage": 76.88,
+      "melee_heavy_damage": 91.7,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "英雄之刃-英雄之刃 | 4399公式反解 (威力=80.67)"
+    },
+    "hero_cold_death": {
+      "base_damage": 31.66,
+      "armor_penetration": 0.705,
+      "wall_penetration": 0.606,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.995,
+      "note": "寒冰领域 | 4399机枪拟合 (威力=69.08, 穿透=68.0)"
+    },
+    "hide_dou_blade": {
+      "base_damage": 78.34,
+      "melee_heavy_damage": 135.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "无踪 | 4399公式反解 (威力=87.41)"
+    },
+    "hk416": {
+      "base_damage": 32.22,
+      "melee_heavy_damage": 68.0,
+      "armor_penetration": 0.803,
+      "wall_penetration": 0.62,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.998,
+      "note": "HK416爱丽丝 | 4399步枪拟合 (威力=69.28, 穿透=68.8)"
+    },
+    "hk416_zero": {
+      "base_damage": 32.22,
+      "melee_heavy_damage": 68.0,
+      "armor_penetration": 0.803,
+      "wall_penetration": 0.62,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.998,
+      "note": "HK416-ZERO | 4399步枪拟合 (威力=69.28, 穿透=68.8)"
+    },
+    "hkg11": {
+      "base_damage": 32.22,
+      "melee_heavy_damage": 68.0,
+      "armor_penetration": 0.809,
+      "wall_penetration": 0.62,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.998,
+      "note": "终结者 | 4399步枪拟合 (威力=69.28, 穿透=69.2)"
+    },
+    "holy_rosary": {
+      "base_damage": 41.83,
+      "armor_penetration": 0.75,
+      "wall_penetration": 0.54,
+      "max_wall_thickness_cm": 150,
+      "range_falloff_per_meter": 0.99,
+      "note": "伏虎 | 4399手枪拟合 (威力=71.85, 穿透=1.0)"
+    },
+    "honor_shield": {
+      "base_damage": 75.93,
+      "melee_heavy_damage": 96.1,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "荣耀壁垒 | 4399公式反解 (威力=81.11)"
+    },
+    "horror_claw": {
+      "base_damage": 72.0,
+      "melee_heavy_damage": 135.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "恐怖利爪 | 4399公式反解 (威力=86.0)"
+    },
+    "hrc140_hell": {
+      "base_damage": 73.34,
+      "melee_heavy_damage": 85.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "HRC140地狱岩 | 4399公式反解 (威力=78.89)"
+    },
+    "hunter_ak47": {
+      "base_damage": 35.77,
+      "melee_heavy_damage": 68.0,
+      "armor_penetration": 0.8285,
+      "wall_penetration": 0.6304,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.998,
+      "note": "猎手AK47 | 4399步枪拟合 (威力=70.47, 穿透=70.5)"
+    },
+    "hunter_nbr": {
+      "base_damage": 72.0,
+      "melee_heavy_damage": 135.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "猎手尼泊尔 | 4399公式反解 (威力=86.0)"
+    },
+    "hunter_submachinegun": {
+      "base_damage": 27.08,
+      "armor_penetration": 0.6198,
+      "wall_penetration": 0.6997,
+      "max_wall_thickness_cm": 175,
+      "range_falloff_per_meter": 0.987,
+      "note": "猎杀 | 4399冲锋枪拟合 (威力=67.3, 穿透=59.35)"
+    },
+    "hunter_xm1014": {
+      "base_damage": 25.44,
+      "armor_penetration": 0.8,
+      "wall_penetration": 0.42,
+      "max_wall_thickness_cm": 125,
+      "range_falloff_per_meter": 0.968,
+      "note": "猎手xm1014 | 4399霰弹拟合 (威力=69.9, 弹丸=6)"
+    },
+    "hunting_knife": {
+      "base_damage": 71.67,
+      "melee_heavy_damage": 85.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "狩猎刀 | 4399公式反解 (威力=78.52)"
+    },
+    "hyena_shears": {
+      "base_damage": 80.01,
+      "melee_heavy_damage": 135.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "猎犬 | 4399公式反解 (威力=87.78)"
+    },
+    "hyper_revolver": {
+      "base_damage": 86.0,
+      "armor_penetration": 0.725,
+      "wall_penetration": 0.656,
+      "max_wall_thickness_cm": 180,
+      "range_falloff_per_meter": 0.986,
+      "note": "聚能装甲 | 4399手枪拟合 (威力=85.0, 穿透=69.8)"
+    },
+    "hypertech": {
+      "base_damage": 58.58,
+      "armor_penetration": 0.725,
+      "wall_penetration": 0.6554,
+      "max_wall_thickness_cm": 180,
+      "range_falloff_per_meter": 0.986,
+      "note": "超高智能分析器 | 4399手枪拟合 (威力=76.0, 穿透=69.7)"
+    },
+    "ice_ax": {
+      "base_damage": 72.0,
+      "melee_heavy_damage": 135.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "登山镐 | 4399公式反解 (威力=86.0)"
+    },
+    "ice_dou_blade": {
+      "base_damage": 78.34,
+      "melee_heavy_damage": 135.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "冰河 | 4399公式反解 (威力=87.41)"
+    },
+    "immortal_sword": {
+      "base_damage": 78.34,
+      "melee_heavy_damage": 135.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "不朽 | 4399公式反解 (威力=87.41)"
+    },
+    "impasse_machinegun": {
+      "base_damage": 30.87,
+      "armor_penetration": 0.703,
+      "wall_penetration": 0.6036,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.995,
+      "note": "绝境 | 4399机枪拟合 (威力=68.79, 穿透=67.6)"
+    },
+    "infinite_domination": {
+      "base_damage": 117.92,
+      "armor_penetration": 0.8,
+      "wall_penetration": 0.42,
+      "max_wall_thickness_cm": 125,
+      "range_falloff_per_meter": 0.968,
+      "note": "万化无限主宰 | 4399霰弹拟合 (威力=70.25, 弹丸=1)"
+    },
+    "infinite_hand1": {
+      "base_damage": 117.92,
+      "armor_penetration": 0.8,
+      "wall_penetration": 0.42,
+      "max_wall_thickness_cm": 125,
+      "range_falloff_per_meter": 0.968,
+      "note": "万化无限-破裂 | 4399霰弹拟合 (威力=70.25, 弹丸=1)"
+    },
+    "infinite_hand1_change_1": {
+      "base_damage": 117.92,
+      "armor_penetration": 0.8,
+      "wall_penetration": 0.42,
+      "max_wall_thickness_cm": 125,
+      "range_falloff_per_meter": 0.968,
+      "note": "万化无限-破裂 | 4399霰弹拟合 (威力=70.25, 弹丸=1)"
+    },
+    "infinite_hand1_change_2": {
+      "base_damage": 117.92,
+      "armor_penetration": 0.8,
+      "wall_penetration": 0.42,
+      "max_wall_thickness_cm": 125,
+      "range_falloff_per_meter": 0.968,
+      "note": "万化无限-破裂 | 4399霰弹拟合 (威力=70.25, 弹丸=1)"
+    },
+    "infinite_hand2": {
+      "base_damage": 117.92,
+      "armor_penetration": 0.8,
+      "wall_penetration": 0.42,
+      "max_wall_thickness_cm": 125,
+      "range_falloff_per_meter": 0.968,
+      "note": "万化无限-迸裂 | 4399霰弹拟合 (威力=70.25, 弹丸=1)"
+    },
+    "infinite_hand2_change_1": {
+      "base_damage": 117.92,
+      "armor_penetration": 0.8,
+      "wall_penetration": 0.42,
+      "max_wall_thickness_cm": 125,
+      "range_falloff_per_meter": 0.968,
+      "note": "万化无限-迸裂 | 4399霰弹拟合 (威力=70.25, 弹丸=1)"
+    },
+    "infinite_hand2_change_2": {
+      "base_damage": 117.92,
+      "armor_penetration": 0.8,
+      "wall_penetration": 0.42,
+      "max_wall_thickness_cm": 125,
+      "range_falloff_per_meter": 0.968,
+      "note": "万化无限-迸裂 | 4399霰弹拟合 (威力=70.25, 弹丸=1)"
+    },
+    "infinite_hand3": {
+      "base_damage": 135.04,
+      "armor_penetration": 0.8,
+      "wall_penetration": 0.42,
+      "max_wall_thickness_cm": 125,
+      "range_falloff_per_meter": 0.968,
+      "note": "万化无限-爆裂 | 4399霰弹拟合 (威力=72.0, 弹丸=1)"
+    },
+    "infinite_hand3_change_1": {
+      "base_damage": 135.04,
+      "armor_penetration": 0.8,
+      "wall_penetration": 0.42,
+      "max_wall_thickness_cm": 125,
+      "range_falloff_per_meter": 0.968,
+      "note": "万化无限-爆裂 | 4399霰弹拟合 (威力=72.0, 弹丸=1)"
+    },
+    "infinite_hand3_change_2": {
+      "base_damage": 135.04,
+      "armor_penetration": 0.8,
+      "wall_penetration": 0.42,
+      "max_wall_thickness_cm": 125,
+      "range_falloff_per_meter": 0.968,
+      "note": "万化无限-爆裂 | 4399霰弹拟合 (威力=72.0, 弹丸=1)"
+    },
+    "inflatable_hammer": {
+      "base_damage": 69.52,
+      "melee_heavy_damage": 125.7,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "充气锤 | 4399公式反解 (威力=84.07)"
+    },
+    "iron_fan": {
+      "base_damage": 71.92,
+      "melee_heavy_damage": 114.6,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "钩扇 | 4399公式反解 (威力=82.96)"
+    },
+    "iron_toothed_rake": {
+      "base_damage": 72.0,
+      "melee_heavy_damage": 135.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "炽燎钉耙 | 4399公式反解 (威力=86.0)"
+    },
+    "jackhammer": {
+      "base_damage": 26.67,
+      "armor_penetration": 0.8,
+      "wall_penetration": 0.42,
+      "max_wall_thickness_cm": 125,
+      "range_falloff_per_meter": 0.968,
+      "note": "普通气锤 [实测锚点] 6弹丸x26.67(单弹丸脚20), 同木箱穿墙31.2%(160->50/120->31), 实测单弹丸距修0.968/m"
+    },
+    "jackhammer_g": {
+      "base_damage": 26.67,
+      "armor_penetration": 0.8,
+      "wall_penetration": 0.42,
+      "max_wall_thickness_cm": 125,
+      "range_falloff_per_meter": 0.968,
+      "note": "黄金气锤 [实测衍生] 7弹丸x26.67(威力70.47同普通气锤)"
+    },
+    "jms": {
+      "base_damage": 72.0,
+      "melee_heavy_damage": 135.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "丛林砍刀 | 4399公式反解 (威力=86.0)"
+    },
+    "jms_fight": {
+      "base_damage": 72.0,
+      "melee_heavy_damage": 135.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "战损砍刀 | 4399公式反解 (威力=86.0)"
+    },
+    "jms_warrior": {
+      "base_damage": 72.0,
+      "melee_heavy_damage": 135.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "丛林砍刀-勇士 | 4399公式反解 (威力=86.0)"
+    },
+    "jms_wolf": {
+      "base_damage": 72.0,
+      "melee_heavy_damage": 135.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "战狼砍刀 | 4399公式反解 (威力=86.0)"
+    },
+    "judge_eye_rifle": {
+      "base_damage": 33.94,
+      "melee_heavy_damage": 68.0,
+      "armor_penetration": 0.815,
+      "wall_penetration": 0.6232,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.998,
+      "note": "弧电磁束 | 4399步枪拟合 (威力=69.87, 穿透=69.6)"
+    },
+    "jump_hammer": {
+      "base_damage": 78.34,
+      "melee_heavy_damage": 135.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "跳跳锤 | 4399公式反解 (威力=87.41)"
+    },
+    "k28sword": {
+      "base_damage": 65.33,
+      "melee_heavy_damage": 85.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "EG-K28磁轨刃 | 4399公式反解 (威力=77.11)"
+    },
+    "kac_reaper": {
+      "base_damage": 31.66,
+      "armor_penetration": 0.694,
+      "wall_penetration": 0.5928,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.995,
+      "note": "KAC收割者 | 4399机枪拟合 (威力=69.08, 穿透=65.8)"
+    },
+    "kac_reaper_g": {
+      "base_damage": 31.66,
+      "armor_penetration": 0.694,
+      "wall_penetration": 0.5928,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.995,
+      "note": "黄金收割者 | 4399机枪拟合 (威力=69.08, 穿透=65.8)"
+    },
+    "keris": {
+      "base_damage": 72.0,
+      "melee_heavy_damage": 135.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "马来剑 | 4399公式反解 (威力=86.0)"
+    },
+    "ketuo_knife": {
+      "base_damage": 72.0,
+      "melee_heavy_damage": 135.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "刻托光刃 | 4399公式反解 (威力=86.0)"
+    },
+    "ketuo_pistol": {
+      "base_damage": 29.34,
+      "armor_penetration": 0.75,
+      "wall_penetration": 0.5856,
+      "max_wall_thickness_cm": 150,
+      "range_falloff_per_meter": 0.99,
+      "note": "刻托之印 | 4399手枪拟合 (威力=67.48, 穿透=68.0)"
+    },
+    "king_hammer": {
+      "base_damage": 78.34,
+      "melee_heavy_damage": 135.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "帝王战锤 | 4399公式反解 (威力=87.41)"
+    },
+    "knife_cmdr": {
+      "base_damage": 72.0,
+      "melee_heavy_damage": 135.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "指挥军刀 | 4399公式反解 (威力=86.0)"
+    },
+    "knife_wheel": {
+      "base_damage": 70.02,
+      "melee_heavy_damage": 135.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "刀轮 | 4399公式反解 (威力=85.56)"
+    },
+    "knuckle": {
+      "base_damage": 73.34,
+      "melee_heavy_damage": 85.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "指虎 | 4399公式反解 (威力=78.89)"
+    },
+    "kriss": {
+      "base_damage": 27.08,
+      "armor_penetration": 0.6198,
+      "wall_penetration": 0.6997,
+      "max_wall_thickness_cm": 175,
+      "range_falloff_per_meter": 0.987,
+      "note": "KRISS圣手 | 4399冲锋枪拟合 (威力=67.3, 穿透=59.35)"
+    },
+    "lamb_2nd": {
+      "base_damage": 65.33,
+      "melee_heavy_damage": 85.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "兰博2号 | 4399公式反解 (威力=77.11)"
+    },
+    "lantern": {
+      "base_damage": 75.93,
+      "melee_heavy_damage": 96.1,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "灯笼 | 4399公式反解 (威力=81.11)"
+    },
+    "laser_hero_pistol": {
+      "base_damage": 67.68,
+      "armor_penetration": 0.725,
+      "wall_penetration": 0.6518,
+      "max_wall_thickness_cm": 180,
+      "range_falloff_per_meter": 0.986,
+      "note": "灵狩 | 4399手枪拟合 (威力=77.78, 穿透=69.1)"
+    },
+    "laser_sword": {
+      "base_damage": 72.0,
+      "melee_heavy_damage": 135.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "激光剑 | 4399公式反解 (威力=86.0)"
+    },
+    "laser_sword_ch": {
+      "base_damage": 72.0,
+      "melee_heavy_damage": 135.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "彩虹激光剑 | 4399公式反解 (威力=86.0)"
+    },
+    "lego_shotgun_pistol": {
+      "base_damage": 23.2,
+      "armor_penetration": 0.725,
+      "wall_penetration": 0.42,
+      "max_wall_thickness_cm": 125,
+      "range_falloff_per_meter": 0.968,
+      "note": "积木猎枪 | 4399副霰弹拟合 (威力=82.0, 弹丸=5)"
+    },
+    "leviathan_rifle": {
+      "base_damage": 32.51,
+      "melee_heavy_damage": 68.0,
+      "armor_penetration": 0.809,
+      "wall_penetration": 0.62,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.998,
+      "note": "契约 | 4399步枪拟合 (威力=69.38, 穿透=69.2)"
+    },
+    "light_darkness_submachinegun": {
+      "base_damage": 27.78,
+      "armor_penetration": 0.6198,
+      "wall_penetration": 0.6997,
+      "max_wall_thickness_cm": 175,
+      "range_falloff_per_meter": 0.987,
+      "note": "末世 | 4399冲锋枪拟合 (威力=67.59, 穿透=59.35)"
+    },
+    "light_sniper": {
+      "base_damage": 89.65,
+      "armor_penetration": 0.94,
+      "wall_penetration": 0.76,
+      "max_wall_thickness_cm": 210,
+      "range_falloff_per_meter": 0.999,
+      "note": "弧光 | 4399狙击拟合 (威力=86.57, 穿透=84.2)"
+    },
+    "light_with_shadow": {
+      "base_damage": 78.34,
+      "melee_heavy_damage": 135.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "含光承影 | 4399公式反解 (威力=87.41)"
+    },
+    "lightening_sword": {
+      "base_damage": 73.34,
+      "melee_heavy_damage": 85.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "九霄 | 4399公式反解 (威力=78.89)"
+    },
+    "lighting_star": {
+      "base_damage": 71.12,
+      "melee_heavy_damage": 118.3,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "飞星 | 4399公式反解 (威力=83.33)"
+    },
+    "little_piggy": {
+      "base_damage": 25.66,
+      "armor_penetration": 0.8,
+      "wall_penetration": 0.42,
+      "max_wall_thickness_cm": 125,
+      "range_falloff_per_meter": 0.968,
+      "note": "小猪噗噗 | 4399霰弹拟合 (威力=70.0, 弹丸=6)"
+    },
+    "lotus_pistol": {
+      "base_damage": 86.0,
+      "armor_penetration": 0.725,
+      "wall_penetration": 0.6512,
+      "max_wall_thickness_cm": 180,
+      "range_falloff_per_meter": 0.986,
+      "note": "连城 | 4399手枪拟合 (威力=83.0, 穿透=69.0)"
+    },
+    "love_crossbow": {
+      "base_damage": 124.53,
+      "armor_penetration": 0.95,
+      "wall_penetration": 0.65,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.999,
+      "note": "心弦 | 4399狙击拟合 (威力=94.6, 穿透=71.5)"
+    },
+    "lr4_dawn": {
+      "base_damage": 123.71,
+      "armor_penetration": 0.95,
+      "wall_penetration": 0.71,
+      "max_wall_thickness_cm": 220,
+      "range_falloff_per_meter": 0.999,
+      "note": "LR4曙光 | 4399狙击拟合 (威力=94.55, 穿透=80.2)"
+    },
+    "lr4_dragon": {
+      "base_damage": 123.71,
+      "armor_penetration": 0.95,
+      "wall_penetration": 0.71,
+      "max_wall_thickness_cm": 220,
+      "range_falloff_per_meter": 0.999,
+      "note": "LR4蓝龙 | 4399狙击拟合 (威力=94.55, 穿透=80.2)"
+    },
+    "m14": {
+      "base_damage": 33.64,
+      "melee_heavy_damage": 68.0,
+      "armor_penetration": 0.794,
+      "wall_penetration": 0.62,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.998,
+      "note": "M14EBR | 4399步枪拟合 (威力=69.77, 穿透=68.2)"
+    },
+    "m14_g": {
+      "base_damage": 33.64,
+      "melee_heavy_damage": 68.0,
+      "armor_penetration": 0.8165,
+      "wall_penetration": 0.624,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.998,
+      "note": "黄金M14EBR | 4399步枪拟合 (威力=69.77, 穿透=69.7)"
+    },
+    "m1887": {
+      "base_damage": 25.25,
+      "armor_penetration": 0.8,
+      "wall_penetration": 0.42,
+      "max_wall_thickness_cm": 125,
+      "range_falloff_per_meter": 0.968,
+      "note": "M1887 [实测锚点] 6弹丸x25(606-150-186-114/有甲486-120-150-114), 护甲修正20%"
+    },
+    "m1887_dawn": {
+      "base_damage": 25.66,
+      "armor_penetration": 0.8,
+      "wall_penetration": 0.42,
+      "max_wall_thickness_cm": 125,
+      "range_falloff_per_meter": 0.968,
+      "note": "M1887曙光 | 4399霰弹拟合 (威力=70.0, 弹丸=6)"
+    },
+    "m1887_y": {
+      "base_damage": 25.23,
+      "armor_penetration": 0.8,
+      "wall_penetration": 0.42,
+      "max_wall_thickness_cm": 125,
+      "range_falloff_per_meter": 0.968,
+      "note": "M1887秘银 | 4399霰弹拟合 (威力=69.8, 弹丸=6)"
+    },
+    "m1911": {
+      "base_damage": 34.21,
+      "armor_penetration": 0.75,
+      "wall_penetration": 0.5832,
+      "max_wall_thickness_cm": 150,
+      "range_falloff_per_meter": 0.99,
+      "note": "M1911 | 4399手枪拟合 (威力=69.37, 穿透=67.6)"
+    },
+    "m1911_jupiter": {
+      "base_damage": 34.21,
+      "armor_penetration": 0.75,
+      "wall_penetration": 0.5868,
+      "max_wall_thickness_cm": 150,
+      "range_falloff_per_meter": 0.99,
+      "note": "M1911木星 | 4399手枪拟合 (威力=69.37, 穿透=68.2)"
+    },
+    "m1911_rage": {
+      "base_damage": 34.21,
+      "armor_penetration": 0.75,
+      "wall_penetration": 0.5832,
+      "max_wall_thickness_cm": 150,
+      "range_falloff_per_meter": 0.99,
+      "note": "M1911-狂怒 | 4399手枪拟合 (威力=69.37, 穿透=67.6)"
+    },
+    "m1932_th": {
+      "base_damage": 27.97,
+      "armor_penetration": 0.75,
+      "wall_penetration": 0.5766,
+      "max_wall_thickness_cm": 150,
+      "range_falloff_per_meter": 0.99,
+      "note": "毛瑟铁魂 | 4399手枪拟合 (威力=66.89, 穿透=66.5)"
+    },
+    "m249": {
+      "base_damage": 30.75,
+      "armor_penetration": 0.7,
+      "wall_penetration": 0.59,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.995,
+      "note": "M249 [实测锚点] 123-30-37-23/有甲86-21-26-23, 护甲修正30%, 距修7m/-1"
+    },
+    "m249_howitzer": {
+      "base_damage": 30.87,
+      "armor_penetration": 0.685,
+      "wall_penetration": 0.582,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.995,
+      "note": "M249狂蟒 | 4399机枪拟合 (威力=68.79, 穿透=64.0)"
+    },
+    "m249_moon": {
+      "base_damage": 31.66,
+      "armor_penetration": 0.694,
+      "wall_penetration": 0.5928,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.995,
+      "note": "弦月飞刃 | 4399机枪拟合 (威力=69.08, 穿透=65.8)"
+    },
+    "m249_rocket": {
+      "base_damage": 31.66,
+      "armor_penetration": 0.7035,
+      "wall_penetration": 0.6042,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.995,
+      "note": "火箭浣熊 | 4399机枪拟合 (威力=69.08, 穿透=67.7)"
+    },
+    "m249_ult": {
+      "base_damage": 30.87,
+      "armor_penetration": 0.6925,
+      "wall_penetration": 0.591,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.995,
+      "note": "M249 | 4399机枪拟合 (威力=68.79, 穿透=65.5)"
+    },
+    "m249_warrior": {
+      "base_damage": 30.87,
+      "armor_penetration": 0.6925,
+      "wall_penetration": 0.591,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.995,
+      "note": "M249-勇士 | 4399机枪拟合 (威力=68.79, 穿透=65.5)"
+    },
+    "m249_y": {
+      "base_damage": 30.87,
+      "armor_penetration": 0.6925,
+      "wall_penetration": 0.591,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.995,
+      "note": "白银M249 | 4399机枪拟合 (威力=68.79, 穿透=65.5)"
+    },
+    "m2_machine_gun": {
+      "base_damage": 30.87,
+      "armor_penetration": 0.6925,
+      "wall_penetration": 0.591,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.995,
+      "note": "M2重机枪 | 4399机枪拟合 (威力=68.79, 穿透=65.5)"
+    },
+    "m3": {
+      "base_damage": 24.08,
+      "armor_penetration": 0.8,
+      "wall_penetration": 0.42,
+      "max_wall_thickness_cm": 125,
+      "range_falloff_per_meter": 0.968,
+      "note": "M3 [实测锚点] 6弹丸x24(578-144-180-108/有甲462-114-144-108), 护甲修正20%"
+    },
+    "m32": {
+      "base_damage": 34.33,
+      "melee_heavy_damage": 68.0,
+      "armor_penetration": 0.8,
+      "wall_penetration": 0.62,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.998,
+      "note": "M32榴弹 | 4399步枪拟合 (威力=70.0, 穿透=0.01)"
+    },
+    "m32_a": {
+      "base_damage": 40.91,
+      "melee_heavy_damage": 68.0,
+      "armor_penetration": 0.8,
+      "wall_penetration": 0.62,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.998,
+      "note": "爆裂之星 | 4399步枪拟合 (威力=72.0, 穿透=0.01)"
+    },
+    "m32_g": {
+      "base_damage": 40.91,
+      "melee_heavy_damage": 68.0,
+      "armor_penetration": 0.8,
+      "wall_penetration": 0.62,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.998,
+      "note": "黄金爆裂之星 | 4399步枪拟合 (威力=72.0, 穿透=0.01)"
+    },
+    "m3_rage": {
+      "base_damage": 24.1,
+      "armor_penetration": 0.8,
+      "wall_penetration": 0.42,
+      "max_wall_thickness_cm": 125,
+      "range_falloff_per_meter": 0.968,
+      "note": "華集M3-狂怒 | 4399霰弹拟合 (威力=69.28, 弹丸=6)"
+    },
+    "m4": {
+      "base_damage": 25.66,
+      "armor_penetration": 0.8,
+      "wall_penetration": 0.42,
+      "max_wall_thickness_cm": 125,
+      "range_falloff_per_meter": 0.968,
+      "note": "毁灭者 | 4399霰弹拟合 (威力=70.0, 弹丸=6)"
+    },
+    "m4_g": {
+      "base_damage": 31.0,
+      "armor_penetration": 0.8,
+      "wall_penetration": 0.42,
+      "max_wall_thickness_cm": 125,
+      "range_falloff_per_meter": 0.968,
+      "note": "黄金毁灭者 | 4399霰弹拟合 (威力=73.0, 弹丸=7)"
+    },
+    "m4_graffiti": {
+      "base_damage": 33.08,
+      "melee_heavy_damage": 68.0,
+      "armor_penetration": 0.818,
+      "wall_penetration": 0.7648,
+      "max_wall_thickness_cm": 220,
+      "range_falloff_per_meter": 0.998,
+      "note": "M4A1涂鸦 | 4399步枪拟合 (威力=69.58, 穿透=69.8)"
+    },
+    "m4a1": {
+      "base_damage": 32.75,
+      "armor_penetration": 0.8,
+      "wall_penetration": 0.76,
+      "max_wall_thickness_cm": 220,
+      "range_falloff_per_meter": 0.9982,
+      "note": "M4A1 [实测锚点] 131-32-41-24/有甲106-26-33-24, 护甲修正20%, 同木箱穿墙64.1%(32->20.5), 距修17m/-1(有甲头38m)"
+    },
+    "m4a1_a": {
+      "base_damage": 32.75,
+      "armor_penetration": 0.8,
+      "wall_penetration": 0.76,
+      "max_wall_thickness_cm": 220,
+      "range_falloff_per_meter": 0.9982,
+      "note": "M4A1-A [实测锚点] 与M4A1竞技伤害/护甲/距修完全一致"
+    },
+    "m4a1_anger_monster": {
+      "base_damage": 33.08,
+      "melee_heavy_damage": 68.0,
+      "armor_penetration": 0.809,
+      "wall_penetration": 0.76,
+      "max_wall_thickness_cm": 220,
+      "range_falloff_per_meter": 0.998,
+      "note": "M4A1怒兽 | 4399步枪拟合 (威力=69.58, 穿透=69.2)"
+    },
+    "m4a1_dawn": {
+      "base_damage": 33.08,
+      "melee_heavy_damage": 68.0,
+      "armor_penetration": 0.818,
+      "wall_penetration": 0.7648,
+      "max_wall_thickness_cm": 220,
+      "range_falloff_per_meter": 0.998,
+      "note": "M4A1曙光 | 4399步枪拟合 (威力=69.58, 穿透=69.8)"
+    },
+    "m4a1_dragon": {
+      "base_damage": 33.08,
+      "melee_heavy_damage": 68.0,
+      "armor_penetration": 0.818,
+      "wall_penetration": 0.7648,
+      "max_wall_thickness_cm": 220,
+      "range_falloff_per_meter": 0.998,
+      "note": "M4A1-龙 | 4399步枪拟合 (威力=69.58, 穿透=69.8)"
+    },
+    "m4a1_g": {
+      "base_damage": 33.08,
+      "melee_heavy_damage": 68.0,
+      "armor_penetration": 0.818,
+      "wall_penetration": 0.7648,
+      "max_wall_thickness_cm": 220,
+      "range_falloff_per_meter": 0.998,
+      "note": "黄金M4A1 | 4399步枪拟合 (威力=69.58, 穿透=69.8)"
+    },
+    "m4a1_glory": {
+      "base_damage": 33.0,
+      "armor_penetration": 0.8,
+      "wall_penetration": 0.78,
+      "max_wall_thickness_cm": 225,
+      "range_falloff_per_meter": 0.9982,
+      "note": "M4A1荣耀 [实测锚点] 穿墙高于原版(削弱45%->保留55%厚箱)"
+    },
+    "m4a1_hero": {
+      "base_damage": 33.08,
+      "melee_heavy_damage": 134.0,
+      "armor_penetration": 0.818,
+      "wall_penetration": 0.7648,
+      "max_wall_thickness_cm": 220,
+      "range_falloff_per_meter": 0.998,
+      "note": "圣光骑士-圣光骑士 | 4399步枪拟合 (威力=69.58, 穿透=69.8)"
+    },
+    "m4a1_hero_alpha": {
+      "base_damage": 33.08,
+      "melee_heavy_damage": 134.0,
+      "armor_penetration": 0.809,
+      "wall_penetration": 0.76,
+      "max_wall_thickness_cm": 220,
+      "range_falloff_per_meter": 0.998,
+      "note": "圣光Lite | 4399步枪拟合 (威力=69.58, 穿透=69.2)"
+    },
+    "m4a1_ice": {
+      "base_damage": 33.08,
+      "melee_heavy_damage": 68.0,
+      "armor_penetration": 0.809,
+      "wall_penetration": 0.76,
+      "max_wall_thickness_cm": 220,
+      "range_falloff_per_meter": 0.998,
+      "note": "M4A1冰锋 | 4399步枪拟合 (威力=69.58, 穿透=69.2)"
+    },
+    "m4a1_immortal": {
+      "base_damage": 33.08,
+      "melee_heavy_damage": 68.0,
+      "armor_penetration": 0.818,
+      "wall_penetration": 0.7648,
+      "max_wall_thickness_cm": 220,
+      "range_falloff_per_meter": 0.998,
+      "note": "M4A1不朽 | 4399步枪拟合 (威力=69.58, 穿透=69.8)"
+    },
+    "m4a1_knight": {
+      "base_damage": 33.08,
+      "melee_heavy_damage": 68.0,
+      "armor_penetration": 0.818,
+      "wall_penetration": 0.7648,
+      "max_wall_thickness_cm": 220,
+      "range_falloff_per_meter": 0.998,
+      "note": "无畏骑士 | 4399步枪拟合 (威力=69.58, 穿透=69.8)"
+    },
+    "m4a1_knight_lite": {
+      "base_damage": 33.08,
+      "melee_heavy_damage": 68.0,
+      "armor_penetration": 0.809,
+      "wall_penetration": 0.76,
+      "max_wall_thickness_cm": 220,
+      "range_falloff_per_meter": 0.998,
+      "note": "无畏Lite | 4399步枪拟合 (威力=69.58, 穿透=69.2)"
+    },
+    "m4a1_legend": {
+      "base_damage": 33.08,
+      "melee_heavy_damage": 134.0,
+      "armor_penetration": 0.818,
+      "wall_penetration": 0.7648,
+      "max_wall_thickness_cm": 220,
+      "range_falloff_per_meter": 0.998,
+      "note": "M4A1无限 | 4399步枪拟合 (威力=69.58, 穿透=69.8)"
+    },
+    "m4a1_legend1": {
+      "base_damage": 33.08,
+      "melee_heavy_damage": 134.0,
+      "armor_penetration": 0.818,
+      "wall_penetration": 0.7648,
+      "max_wall_thickness_cm": 220,
+      "range_falloff_per_meter": 0.998,
+      "note": "M4A1无限GT | 4399步枪拟合 (威力=69.58, 穿透=69.8)"
+    },
+    "m4a1_legend2": {
+      "base_damage": 33.08,
+      "melee_heavy_damage": 134.0,
+      "armor_penetration": 0.85,
+      "wall_penetration": 0.82,
+      "max_wall_thickness_cm": 220,
+      "range_falloff_per_meter": 0.998,
+      "note": "M4A1无限EX | 4399步枪拟合 (威力=69.58, 穿透=78.2)"
+    },
+    "m4a1_pluto": {
+      "base_damage": 33.08,
+      "melee_heavy_damage": 68.0,
+      "armor_penetration": 0.809,
+      "wall_penetration": 0.76,
+      "max_wall_thickness_cm": 220,
+      "range_falloff_per_meter": 0.998,
+      "note": "M4A1冥王星 | 4399步枪拟合 (威力=69.58, 穿透=69.2)"
+    },
+    "m4a1_s": {
+      "base_damage": 33.08,
+      "melee_heavy_damage": 68.0,
+      "armor_penetration": 0.809,
+      "wall_penetration": 0.76,
+      "max_wall_thickness_cm": 220,
+      "range_falloff_per_meter": 0.998,
+      "note": "M4A1-S | 4399步枪拟合 (威力=69.58, 穿透=69.2)"
+    },
+    "m4a1_silence": {
+      "base_damage": 33.08,
+      "melee_heavy_damage": 68.0,
+      "armor_penetration": 0.818,
+      "wall_penetration": 0.7648,
+      "max_wall_thickness_cm": 220,
+      "range_falloff_per_meter": 0.998,
+      "note": "寂静白龙 | 4399步枪拟合 (威力=69.58, 穿透=69.8)"
+    },
+    "m4a1_snow": {
+      "base_damage": 33.08,
+      "melee_heavy_damage": 68.0,
+      "armor_penetration": 0.809,
+      "wall_penetration": 0.76,
+      "max_wall_thickness_cm": 220,
+      "range_falloff_per_meter": 0.998,
+      "note": "m4a1雪地迷彩 | 4399步枪拟合 (威力=69.58, 穿透=69.2)"
+    },
+    "m4a1_ult": {
+      "base_damage": 32.22,
+      "melee_heavy_damage": 68.0,
+      "armor_penetration": 0.8,
+      "wall_penetration": 0.76,
+      "max_wall_thickness_cm": 220,
+      "range_falloff_per_meter": 0.998,
+      "note": "M4A1 | 4399步枪拟合 (威力=69.28, 穿透=68.6)"
+    },
+    "m4a1_y": {
+      "base_damage": 33.08,
+      "melee_heavy_damage": 68.0,
+      "armor_penetration": 0.818,
+      "wall_penetration": 0.7648,
+      "max_wall_thickness_cm": 220,
+      "range_falloff_per_meter": 0.998,
+      "note": "白银M4A1 | 4399步枪拟合 (威力=69.58, 穿透=69.8)"
+    },
+    "m4a1_zy": {
+      "base_damage": 33.08,
+      "melee_heavy_damage": 68.0,
+      "armor_penetration": 0.809,
+      "wall_penetration": 0.76,
+      "max_wall_thickness_cm": 220,
+      "range_falloff_per_meter": 0.998,
+      "note": "M4A1战意 | 4399步枪拟合 (威力=69.58, 穿透=69.2)"
+    },
+    "m4a4": {
+      "base_damage": 33.08,
+      "melee_heavy_damage": 68.0,
+      "armor_penetration": 0.818,
+      "wall_penetration": 0.6248,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.998,
+      "note": "M4A4镭射 | 4399步枪拟合 (威力=69.58, 穿透=69.8)"
+    },
+    "m4a4_rage": {
+      "base_damage": 33.08,
+      "melee_heavy_damage": 68.0,
+      "armor_penetration": 0.818,
+      "wall_penetration": 0.6248,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.998,
+      "note": "M4A4-狂怒 | 4399步枪拟合 (威力=69.58, 穿透=69.8)"
+    },
+    "m4a4_spring": {
+      "base_damage": 33.08,
+      "melee_heavy_damage": 68.0,
+      "armor_penetration": 0.8135,
+      "wall_penetration": 0.6224,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.998,
+      "note": "M4A4春晓 | 4399步枪拟合 (威力=69.58, 穿透=69.5)"
+    },
+    "m4a4_zh": {
+      "base_damage": 33.08,
+      "melee_heavy_damage": 68.0,
+      "armor_penetration": 0.818,
+      "wall_penetration": 0.6248,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.998,
+      "note": "M4A4军魂 | 4399步枪拟合 (威力=69.58, 穿透=69.8)"
+    },
+    "m500": {
+      "base_damage": 75.8,
+      "armor_penetration": 0.78,
+      "wall_penetration": 0.67,
+      "max_wall_thickness_cm": 185,
+      "range_falloff_per_meter": 0.988,
+      "note": "M500 [实测锚点] 中距手61/有甲胸48(护甲修正21.3%), 远距40, 还原0m约75.8"
+    },
+    "m500_fire": {
+      "base_damage": 81.31,
+      "armor_penetration": 0.725,
+      "wall_penetration": 0.6536,
+      "max_wall_thickness_cm": 180,
+      "range_falloff_per_meter": 0.986,
+      "note": "M500野火 | 4399手枪拟合 (威力=80.04, 穿透=69.4)"
+    },
+    "m60": {
+      "base_damage": 30.87,
+      "armor_penetration": 0.6925,
+      "wall_penetration": 0.591,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.995,
+      "note": "M60-M60手持 | 4399机枪拟合 (威力=68.79, 穿透=65.5)"
+    },
+    "m60_roadmaster": {
+      "base_damage": 30.87,
+      "armor_penetration": 0.7,
+      "wall_penetration": 0.6,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.995,
+      "note": "M60拦路虎-手持 | 4399机枪拟合 (威力=68.79, 穿透=67.0)"
+    },
+    "m60e6bloodanger": {
+      "base_damage": 30.87,
+      "armor_penetration": 0.6925,
+      "wall_penetration": 0.591,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.995,
+      "note": "M60E6血怒 | 4399机枪拟合 (威力=68.79, 穿透=65.5)"
+    },
+    "m60e6bloodanger2": {
+      "base_damage": 30.87,
+      "armor_penetration": 0.7,
+      "wall_penetration": 0.6,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.995,
+      "note": "M60E6血怒·贰 | 4399机枪拟合 (威力=68.79, 穿透=67.0)"
+    },
+    "m79_howitzer": {
+      "base_damage": 18.0,
+      "armor_penetration": 0.75,
+      "wall_penetration": 0.54,
+      "max_wall_thickness_cm": 150,
+      "range_falloff_per_meter": 0.99,
+      "note": "M79便携榴弹 | 4399手枪拟合 (威力=48.15, 穿透=1.0)"
+    },
+    "m96_shadow": {
+      "base_damage": 114.24,
+      "armor_penetration": 0.95,
+      "wall_penetration": 0.742,
+      "max_wall_thickness_cm": 236,
+      "range_falloff_per_meter": 0.999,
+      "note": "M96影刺-不蓄 | 4399狙击拟合 (威力=94.0, 穿透=84.2)"
+    },
+    "m99_barrett": {
+      "base_damage": 180.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.88,
+      "max_wall_thickness_cm": 300,
+      "range_falloff_per_meter": 0.9995,
+      "leg_multiplier": 0.7,
+      "note": "巴雷特M99 [实测锚点] 同巴雷特系基准(威力98.0 穿透95.0)"
+    },
+    "m9_devil": {
+      "base_damage": 68.34,
+      "melee_heavy_damage": 85.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "M9夜魔 | 4399公式反解 (威力=77.78)"
+    },
+    "mace": {
+      "base_damage": 72.98,
+      "melee_heavy_damage": 85.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "狼牙棒 | 4399公式反解 (威力=78.81)"
+    },
+    "mantis_arm": {
+      "base_damage": 78.34,
+      "melee_heavy_damage": 135.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "螳螂臂 | 4399公式反解 (威力=87.41)"
+    },
+    "maroon": {
+      "base_damage": 70.02,
+      "melee_heavy_damage": 135.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "鞭炮 | 4399公式反解 (威力=85.56)"
+    },
+    "mc_backsword": {
+      "base_damage": 68.34,
+      "melee_heavy_damage": 85.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "木剑 | 4399公式反解 (威力=77.78)"
+    },
+    "mc_masonrysword": {
+      "base_damage": 72.0,
+      "melee_heavy_damage": 135.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "钻石剑 | 4399公式反解 (威力=86.0)"
+    },
+    "mcx": {
+      "base_damage": 32.22,
+      "melee_heavy_damage": 68.0,
+      "armor_penetration": 0.797,
+      "wall_penetration": 0.62,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.998,
+      "note": "MCX | 4399步枪拟合 (威力=69.28, 穿透=68.4)"
+    },
+    "md_93r": {
+      "base_damage": 29.34,
+      "armor_penetration": 0.75,
+      "wall_penetration": 0.5856,
+      "max_wall_thickness_cm": 150,
+      "range_falloff_per_meter": 0.99,
+      "note": "脉动93R | 4399手枪拟合 (威力=67.48, 穿透=68.0)"
+    },
+    "mech_akm": {
+      "base_damage": 35.77,
+      "melee_heavy_damage": 68.0,
+      "armor_penetration": 0.8285,
+      "wall_penetration": 0.6304,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.998,
+      "note": "AKM-海王 | 4399步枪拟合 (威力=70.47, 穿透=70.5)"
+    },
+    "mech_deagle": {
+      "base_damage": 49.0,
+      "armor_penetration": 0.725,
+      "wall_penetration": 0.6542,
+      "max_wall_thickness_cm": 180,
+      "range_falloff_per_meter": 0.986,
+      "note": "沙鹰-海王 | 4399手枪拟合 (威力=73.8, 穿透=69.5)"
+    },
+    "mech_dou_akm": {
+      "base_damage": 33.34,
+      "armor_penetration": 0.7175,
+      "wall_penetration": 0.621,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.995,
+      "note": "海王-双雄 | 4399机枪拟合 (威力=69.67, 穿透=70.5)"
+    },
+    "mech_nbr": {
+      "base_damage": 72.0,
+      "melee_heavy_damage": 135.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "尼泊尔-海王 | 4399公式反解 (威力=86.0)"
+    },
+    "medusa_sniper": {
+      "base_damage": 79.82,
+      "armor_penetration": 0.94,
+      "wall_penetration": 0.76,
+      "max_wall_thickness_cm": 210,
+      "range_falloff_per_meter": 0.999,
+      "note": "美杜莎之吻 | 4399狙击拟合 (威力=83.6, 穿透=97.0)"
+    },
+    "mental_burster": {
+      "base_damage": 32.22,
+      "armor_penetration": 0.71,
+      "wall_penetration": 0.612,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.995,
+      "note": "金属狂潮 | 4399机枪拟合 (威力=69.28, 穿透=69.0)"
+    },
+    "mg3": {
+      "base_damage": 31.66,
+      "armor_penetration": 0.694,
+      "wall_penetration": 0.5928,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.995,
+      "note": "MG3炼狱 | 4399机枪拟合 (威力=69.08, 穿透=65.8)"
+    },
+    "mg3_g": {
+      "base_damage": 31.66,
+      "armor_penetration": 0.694,
+      "wall_penetration": 0.5928,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.995,
+      "note": "黄金MG3 | 4399机枪拟合 (威力=69.08, 穿透=65.8)"
+    },
+    "mikaduki_sword_dkl": {
+      "base_damage": 81.31,
+      "melee_heavy_damage": 135.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "幻锋 | 4399公式反解 (威力=88.07)"
+    },
+    "mikaduki_sword_dkl_lite": {
+      "base_damage": 72.07,
+      "melee_heavy_damage": 113.9,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "幻锋Lite | 4399公式反解 (威力=82.89)"
+    },
+    "mini_samurai_sword": {
+      "base_damage": 68.66,
+      "melee_heavy_damage": 85.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "小武士 | 4399公式反解 (威力=77.85)"
+    },
+    "minideath": {
+      "base_damage": 31.66,
+      "armor_penetration": 0.7,
+      "wall_penetration": 0.6,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.995,
+      "note": "Mini死神 | 4399机枪拟合 (威力=69.08, 穿透=67.0)"
+    },
+    "mirage_dou_blade": {
+      "base_damage": 78.34,
+      "melee_heavy_damage": 135.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "幻影侍卫 | 4399公式反解 (威力=87.41)"
+    },
+    "mirage_sickle": {
+      "base_damage": 75.02,
+      "melee_heavy_damage": 135.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "收割者 | 4399公式反解 (威力=86.67)"
+    },
+    "mk14_redflash": {
+      "base_damage": 32.51,
+      "melee_heavy_damage": 68.0,
+      "armor_penetration": 0.8045,
+      "wall_penetration": 0.62,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.998,
+      "note": "赤电-斗魂 | 4399步枪拟合 (威力=69.38, 穿透=68.9)"
+    },
+    "mk14_redflash_rose": {
+      "base_damage": 32.51,
+      "melee_heavy_damage": 68.0,
+      "armor_penetration": 0.8045,
+      "wall_penetration": 0.62,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.998,
+      "note": "赤电-瑰金斗魂 | 4399步枪拟合 (威力=69.38, 穿透=68.9)"
+    },
+    "mk_roadmaster": {
+      "base_damage": 31.5,
+      "armor_penetration": 0.7,
+      "wall_penetration": 0.6,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.9952,
+      "note": "MK路霸 [实测锚点] 126-31-39-23/有甲88-22-27-23, 护甲修正30%, 距修7m/-1"
+    },
+    "mobius_machinegun": {
+      "base_damage": 30.06,
+      "armor_penetration": 0.7,
+      "wall_penetration": 0.6,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.995,
+      "note": "魔杰座 | 4399机枪拟合 (威力=68.49, 穿透=67.0)"
+    },
+    "mooncake_pistol": {
+      "base_damage": 41.83,
+      "armor_penetration": 0.75,
+      "wall_penetration": 0.54,
+      "max_wall_thickness_cm": 150,
+      "range_falloff_per_meter": 0.99,
+      "note": "月饼提篮 | 4399手枪拟合 (威力=71.85, 穿透=None)"
+    },
+    "moye": {
+      "base_damage": 72.0,
+      "melee_heavy_damage": 135.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "莫邪 | 4399公式反解 (威力=86.0)"
+    },
+    "moye_g": {
+      "base_damage": 80.01,
+      "melee_heavy_damage": 135.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "黄金莫邪 | 4399公式反解 (威力=87.78)"
+    },
+    "mp40": {
+      "base_damage": 23.76,
+      "armor_penetration": 0.62,
+      "wall_penetration": 0.7,
+      "max_wall_thickness_cm": 175,
+      "range_falloff_per_meter": 0.987,
+      "note": "MP40 | 4399冲锋枪拟合 (威力=65.81, 穿透=59.4)"
+    },
+    "mp5": {
+      "base_damage": 22.5,
+      "armor_penetration": 0.616,
+      "wall_penetration": 0.7,
+      "max_wall_thickness_cm": 175,
+      "range_falloff_per_meter": 0.987,
+      "note": "MP5 [实测锚点] 91-22-28-17/有甲56-14-17-17, 护甲修正38.4%, 同木箱穿墙56.8%(厚箱44%), 实测距修0.987/m"
+    },
+    "mp5_predator": {
+      "base_damage": 26.38,
+      "armor_penetration": 0.6198,
+      "wall_penetration": 0.6997,
+      "max_wall_thickness_cm": 175,
+      "range_falloff_per_meter": 0.987,
+      "note": "MP5-掠食者 | 4399冲锋枪拟合 (威力=67.0, 穿透=59.35)"
+    },
+    "mp5_ult": {
+      "base_damage": 22.54,
+      "armor_penetration": 0.62,
+      "wall_penetration": 0.7,
+      "max_wall_thickness_cm": 175,
+      "range_falloff_per_meter": 0.987,
+      "note": "MP5 | 4399冲锋枪拟合 (威力=65.21, 穿透=59.4)"
+    },
+    "mp5_wr": {
+      "base_damage": 26.75,
+      "armor_penetration": 0.616,
+      "wall_penetration": 0.7,
+      "max_wall_thickness_cm": 175,
+      "range_falloff_per_meter": 0.987,
+      "note": "MP5风行者 [实测锚点] 107-26-33-20/有甲66-16-20-20, 护甲修正38.4%, 穿墙同MP5"
+    },
+    "mp5sd6_devil": {
+      "base_damage": 26.38,
+      "armor_penetration": 0.62,
+      "wall_penetration": 0.7,
+      "max_wall_thickness_cm": 175,
+      "range_falloff_per_meter": 0.987,
+      "note": "MP5SD-夜魔 | 4399冲锋枪拟合 (威力=67.0, 穿透=59.4)"
+    },
+    "mp7a1tactic": {
+      "base_damage": 22.54,
+      "armor_penetration": 0.62,
+      "wall_penetration": 0.7,
+      "max_wall_thickness_cm": 175,
+      "range_falloff_per_meter": 0.987,
+      "note": "MP7A1战术型 | 4399冲锋枪拟合 (威力=65.21, 穿透=59.4)"
+    },
+    "msr": {
+      "base_damage": 114.0,
+      "armor_penetration": 0.95,
+      "wall_penetration": 0.71,
+      "max_wall_thickness_cm": 220,
+      "range_falloff_per_meter": 0.999,
+      "note": "雷明顿MSR [实测锚点] 456-114-143-85/有甲440-109-137-85, 护甲修正5%, 90m秒胸"
     },
     "nbr_knife": {
-      "base_damage": 56,
-      "melee_heavy_damage": 125,
-      "armor_penetration": 0.90,
-      "note": "尼泊尔军刀 | 4399参考: 威力=86.0 射速=43.0 范围=63.64"
+      "base_damage": 72.0,
+      "melee_heavy_damage": 135.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "尼泊尔军刀 [实测锚点] 轻288-72-90-54/重540-135-168-101, 护甲修正0%"
+    },
+    "nbr_knife_dragon": {
+      "base_damage": 72.0,
+      "melee_heavy_damage": 135.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "尼泊尔-龙 | 4399公式反解 (威力=86.0)"
+    },
+    "nbr_knife_g": {
+      "base_damage": 80.0,
+      "melee_heavy_damage": 135.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "黄金尼泊尔 [实测锚点] 轻320-80-100-60/重540-135-168-101, 护甲修正0%"
+    },
+    "nbr_knife_glory": {
+      "base_damage": 72.0,
+      "melee_heavy_damage": 135.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "荣耀尼泊尔 | 4399公式反解 (威力=86.0)"
+    },
+    "nbr_knife_y": {
+      "base_damage": 72.0,
+      "melee_heavy_damage": 135.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "白银尼泊尔 [实测锚点] 轻288-72-90-54/重540-135-168-101, 护甲修正0%"
+    },
+    "night_owl_submachinegun": {
+      "base_damage": 34.0,
+      "armor_penetration": 0.6198,
+      "wall_penetration": 0.6997,
+      "max_wall_thickness_cm": 175,
+      "range_falloff_per_meter": 0.987,
+      "note": "夜枭 | 4399冲锋枪拟合 (威力=72.04, 穿透=59.35)"
+    },
+    "night_rose_rifle": {
+      "base_damage": 32.51,
+      "melee_heavy_damage": 68.0,
+      "armor_penetration": 0.809,
+      "wall_penetration": 0.62,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.998,
+      "note": "夜玫瑰 | 4399步枪拟合 (威力=69.38, 穿透=69.2)"
+    },
+    "nonstopdance": {
+      "base_damage": 33.08,
+      "melee_heavy_damage": 68.0,
+      "armor_penetration": 0.809,
+      "wall_penetration": 0.62,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.998,
+      "note": "热情舞动 | 4399步枪拟合 (威力=69.58, 穿透=69.2)"
+    },
+    "notdistinguish": {
+      "base_damage": 27.78,
+      "armor_penetration": 0.6198,
+      "wall_penetration": 0.6997,
+      "max_wall_thickness_cm": 175,
+      "range_falloff_per_meter": 0.987,
+      "note": "天罚之眼 | 4399冲锋枪拟合 (威力=67.59, 穿透=59.35)"
+    },
+    "nova_shotgun": {
+      "base_damage": 130.15,
+      "armor_penetration": 0.8,
+      "wall_penetration": 0.42,
+      "max_wall_thickness_cm": 125,
+      "range_falloff_per_meter": 0.968,
+      "note": "次元之星 | 4399霰弹拟合 (威力=71.5, 弹丸=1)"
+    },
+    "nunchaku": {
+      "base_damage": 72.0,
+      "melee_heavy_damage": 135.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "双截龙 | 4399公式反解 (威力=86.0)"
+    },
+    "nunchaku_king": {
+      "base_damage": 72.0,
+      "melee_heavy_damage": 135.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "荣耀无双 | 4399公式反解 (威力=86.0)"
+    },
+    "oar_blade": {
+      "base_damage": 75.02,
+      "melee_heavy_damage": 135.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "龙舟桨 | 4399公式反解 (威力=86.67)"
+    },
+    "only": {
+      "base_damage": 32.51,
+      "melee_heavy_damage": 68.0,
+      "armor_penetration": 0.809,
+      "wall_penetration": 0.62,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.998,
+      "note": "甜心链接 | 4399步枪拟合 (威力=69.38, 穿透=69.2)"
+    },
+    "ots_tg": {
+      "base_damage": 32.22,
+      "melee_heavy_damage": 68.0,
+      "armor_penetration": 0.809,
+      "wall_penetration": 0.62,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.998,
+      "note": "OTS糖果 | 4399步枪拟合 (威力=69.28, 穿透=69.2)"
+    },
+    "p28cannon": {
+      "base_damage": 86.0,
+      "armor_penetration": 0.725,
+      "wall_penetration": 0.6392,
+      "max_wall_thickness_cm": 180,
+      "range_falloff_per_meter": 0.986,
+      "note": "EG-P28磁轨炮 | 4399手枪拟合 (威力=89.5, 穿透=67.0)"
+    },
+    "p90": {
+      "base_damage": 21.97,
+      "armor_penetration": 0.62,
+      "wall_penetration": 0.7,
+      "max_wall_thickness_cm": 175,
+      "range_falloff_per_meter": 0.987,
+      "note": "P90 | 4399冲锋枪拟合 (威力=64.92, 穿透=59.4)"
+    },
+    "p90_hero": {
+      "base_damage": 27.08,
+      "armor_penetration": 0.6198,
+      "wall_penetration": 0.6997,
+      "max_wall_thickness_cm": 175,
+      "range_falloff_per_meter": 0.987,
+      "note": "逐风战士 | 4399冲锋枪拟合 (威力=67.3, 穿透=59.35)"
+    },
+    "p90_s": {
+      "base_damage": 21.97,
+      "armor_penetration": 0.62,
+      "wall_penetration": 0.7,
+      "max_wall_thickness_cm": 175,
+      "range_falloff_per_meter": 0.987,
+      "note": "P90-S | 4399冲锋枪拟合 (威力=64.92, 穿透=59.4)"
+    },
+    "p90_ult": {
+      "base_damage": 21.97,
+      "armor_penetration": 0.62,
+      "wall_penetration": 0.7,
+      "max_wall_thickness_cm": 175,
+      "range_falloff_per_meter": 0.987,
+      "note": "P90 | 4399冲锋枪拟合 (威力=64.92, 穿透=59.4)"
+    },
+    "pan": {
+      "base_damage": 70.14,
+      "melee_heavy_damage": 122.8,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "平底锅 | 4399公式反解 (威力=83.78)"
+    },
+    "pan_g": {
+      "base_damage": 80.01,
+      "melee_heavy_damage": 135.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "黄金平底锅 | 4399公式反解 (威力=87.78)"
+    },
+    "pan_ult": {
+      "base_damage": 70.14,
+      "melee_heavy_damage": 122.8,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "平底锅 | 4399公式反解 (威力=83.78)"
+    },
+    "paperkite_knife": {
+      "base_damage": 80.01,
+      "melee_heavy_damage": 135.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "纸鸢 | 4399公式反解 (威力=87.78)"
+    },
+    "parasitic_sniper": {
+      "base_damage": 87.76,
+      "armor_penetration": 0.94,
+      "wall_penetration": 0.76,
+      "max_wall_thickness_cm": 210,
+      "range_falloff_per_meter": 0.999,
+      "note": "寄生者 | 4399狙击拟合 (威力=86.0, 穿透=97.0)"
+    },
+    "phantom_smg": {
+      "base_damage": 34.0,
+      "armor_penetration": 0.6198,
+      "wall_penetration": 0.6997,
+      "max_wall_thickness_cm": 175,
+      "range_falloff_per_meter": 0.987,
+      "note": "魅影 | 4399冲锋枪拟合 (威力=72.04, 穿透=59.35)"
+    },
+    "phase_walker": {
+      "base_damage": 27.78,
+      "armor_penetration": 0.6198,
+      "wall_penetration": 0.6997,
+      "max_wall_thickness_cm": 175,
+      "range_falloff_per_meter": 0.987,
+      "note": "相位行者 | 4399冲锋枪拟合 (威力=67.59, 穿透=59.35)"
+    },
+    "photon_deformation": {
+      "base_damage": 33.94,
+      "melee_heavy_damage": 68.0,
+      "armor_penetration": 0.806,
+      "wall_penetration": 0.62,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.998,
+      "note": "机巧-千变 | 4399步枪拟合 (威力=69.87, 穿透=69.0)"
+    },
+    "photon_pistol": {
+      "base_damage": 32.61,
+      "armor_penetration": 0.75,
+      "wall_penetration": 0.5406,
+      "max_wall_thickness_cm": 150,
+      "range_falloff_per_meter": 0.99,
+      "note": "机巧千灭-机巧千灭 | 4399手枪拟合 (威力=68.78, 穿透=60.5)"
+    },
+    "photon_sword": {
+      "base_damage": 75.02,
+      "melee_heavy_damage": 135.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "机巧-千星 | 4399公式反解 (威力=86.67)"
+    },
+    "pickaxe": {
+      "base_damage": 72.0,
+      "melee_heavy_damage": 135.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "淘金热 | 4399公式反解 (威力=86.0)"
+    },
+    "pistol_electric": {
+      "base_damage": 49.0,
+      "armor_penetration": 0.725,
+      "wall_penetration": 0.65,
+      "max_wall_thickness_cm": 180,
+      "range_falloff_per_meter": 0.986,
+      "note": "特斯拉线圈 | 4399手枪拟合 (威力=73.8, 穿透=1.0)"
+    },
+    "pistol_frozen_air": {
+      "base_damage": 18.58,
+      "armor_penetration": 0.75,
+      "wall_penetration": 0.54,
+      "max_wall_thickness_cm": 150,
+      "range_falloff_per_meter": 0.99,
+      "note": "极寒体验 | 4399手枪拟合 (威力=61.85, 穿透=1.0)"
+    },
+    "plunger2025_knife": {
+      "base_damage": 85.0,
+      "melee_heavy_damage": 135.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "皮搋子 | 4399公式反解 (威力=88.89)"
+    },
+    "prism_shotgun": {
+      "base_damage": 125.45,
+      "armor_penetration": 0.8,
+      "wall_penetration": 0.42,
+      "max_wall_thickness_cm": 125,
+      "range_falloff_per_meter": 0.968,
+      "note": "棱晶 | 4399霰弹拟合 (威力=71.02, 弹丸=1)"
+    },
+    "px4": {
+      "base_damage": 31.82,
+      "armor_penetration": 0.75,
+      "wall_penetration": 0.5832,
+      "max_wall_thickness_cm": 150,
+      "range_falloff_per_meter": 0.99,
+      "note": "PX4风暴 | 4399手枪拟合 (威力=68.48, 穿透=67.6)"
+    },
+    "qbu10": {
+      "base_damage": 180.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.88,
+      "max_wall_thickness_cm": 300,
+      "range_falloff_per_meter": 0.9995,
+      "note": "10式狙击 | 4399狙击拟合 (威力=98.0, 穿透=95.0)"
+    },
+    "qbu10_redstar": {
+      "base_damage": 180.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.88,
+      "max_wall_thickness_cm": 300,
+      "range_falloff_per_meter": 0.9995,
+      "note": "10式红星 | 4399狙击拟合 (威力=98.0, 穿透=95.0)"
+    },
+    "qbu88": {
+      "base_damage": 97.49,
+      "armor_penetration": 0.94,
+      "wall_penetration": 0.76,
+      "max_wall_thickness_cm": 210,
+      "range_falloff_per_meter": 0.999,
+      "note": "88式狙击 | 4399狙击拟合 (威力=88.94, 穿透=80.2)"
+    },
+    "qbz03": {
+      "base_damage": 31.66,
+      "melee_heavy_damage": 68.0,
+      "armor_penetration": 0.785,
+      "wall_penetration": 0.62,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.998,
+      "note": "03式 | 4399步枪拟合 (威力=69.08, 穿透=67.6)"
+    },
+    "qbz95": {
+      "base_damage": 29.8,
+      "melee_heavy_damage": 68.0,
+      "armor_penetration": 0.7925,
+      "wall_penetration": 0.7,
+      "max_wall_thickness_cm": 210,
+      "range_falloff_per_meter": 0.998,
+      "note": "95式 | 4399步枪拟合 (威力=68.39, 穿透=68.1)"
+    },
+    "qbz95_dragon": {
+      "base_damage": 31.66,
+      "melee_heavy_damage": 68.0,
+      "armor_penetration": 0.797,
+      "wall_penetration": 0.7,
+      "max_wall_thickness_cm": 210,
+      "range_falloff_per_meter": 0.998,
+      "note": "95式-龙 | 4399步枪拟合 (威力=69.08, 穿透=68.4)"
+    },
+    "qbz95_g": {
+      "base_damage": 31.66,
+      "melee_heavy_damage": 68.0,
+      "armor_penetration": 0.803,
+      "wall_penetration": 0.7,
+      "max_wall_thickness_cm": 210,
+      "range_falloff_per_meter": 0.998,
+      "note": "黄金95式 | 4399步枪拟合 (威力=69.08, 穿透=68.8)"
+    },
+    "qbz95_hero": {
+      "base_damage": 32.71,
+      "melee_heavy_damage": 134.0,
+      "armor_penetration": 0.8165,
+      "wall_penetration": 0.704,
+      "max_wall_thickness_cm": 210,
+      "range_falloff_per_meter": 0.998,
+      "note": "荣耀战神 | 4399步枪拟合 (威力=69.45, 穿透=69.7)"
+    },
+    "qbz95_ht": {
+      "base_damage": 31.0,
+      "armor_penetration": 0.78,
+      "wall_penetration": 0.7,
+      "max_wall_thickness_cm": 210,
+      "range_falloff_per_meter": 0.998,
+      "note": "95式烈焰 [实测锚点] 胸31 脚23, 有甲背24(护甲修正~22%)"
+    },
+    "qbz95_tz": {
+      "base_damage": 29.8,
+      "melee_heavy_damage": 68.0,
+      "armor_penetration": 0.8015,
+      "wall_penetration": 0.7,
+      "max_wall_thickness_cm": 210,
+      "range_falloff_per_meter": 0.998,
+      "note": "特种95式 | 4399步枪拟合 (威力=68.39, 穿透=68.7)"
+    },
+    "qbz95_ult": {
+      "base_damage": 29.8,
+      "melee_heavy_damage": 68.0,
+      "armor_penetration": 0.7925,
+      "wall_penetration": 0.7,
+      "max_wall_thickness_cm": 210,
+      "range_falloff_per_meter": 0.998,
+      "note": "95式 | 4399步枪拟合 (威力=68.39, 穿透=68.1)"
+    },
+    "qbz95_wolf": {
+      "base_damage": 31.66,
+      "melee_heavy_damage": 68.0,
+      "armor_penetration": 0.7985,
+      "wall_penetration": 0.7,
+      "max_wall_thickness_cm": 210,
+      "range_falloff_per_meter": 0.998,
+      "note": "95式战狼 | 4399步枪拟合 (威力=69.08, 穿透=68.5)"
+    },
+    "qbz95_y": {
+      "base_damage": 31.66,
+      "melee_heavy_damage": 68.0,
+      "armor_penetration": 0.839,
+      "wall_penetration": 0.716,
+      "max_wall_thickness_cm": 210,
+      "range_falloff_per_meter": 0.998,
+      "note": "白银95式 | 4399步枪拟合 (威力=69.08, 穿透=71.2)"
+    },
+    "r28rifle": {
+      "base_damage": 34.84,
+      "melee_heavy_damage": 68.0,
+      "armor_penetration": 0.8135,
+      "wall_penetration": 0.6224,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.998,
+      "note": "EG-R28磁轨枪 | 4399步枪拟合 (威力=70.17, 穿透=69.5)"
+    },
+    "rabbit_hammer": {
+      "base_damage": 72.0,
+      "melee_heavy_damage": 135.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "玉兔锤 | 4399公式反解 (威力=86.0)"
+    },
+    "rabbit_pistol": {
+      "base_damage": 42.35,
+      "armor_penetration": 0.725,
+      "wall_penetration": 0.5972,
+      "max_wall_thickness_cm": 180,
+      "range_falloff_per_meter": 0.986,
+      "note": "萌兔奇兵 | 4399手枪拟合 (威力=72.0, 穿透=60.0)"
+    },
+    "radiant_edge": {
+      "base_damage": 70.37,
+      "armor_penetration": 0.725,
+      "wall_penetration": 0.65,
+      "max_wall_thickness_cm": 180,
+      "range_falloff_per_meter": 0.986,
+      "note": "曜弦 | 4399手枪拟合 (威力=78.26, 穿透=68.8)"
+    },
+    "rage": {
+      "base_damage": 25.66,
+      "armor_penetration": 0.8,
+      "wall_penetration": 0.42,
+      "max_wall_thickness_cm": 125,
+      "range_falloff_per_meter": 0.968,
+      "note": "暴怒者 | 4399霰弹拟合 (威力=70.0, 弹丸=6)"
+    },
+    "rage_rage": {
+      "base_damage": 25.66,
+      "armor_penetration": 0.8,
+      "wall_penetration": 0.42,
+      "max_wall_thickness_cm": 125,
+      "range_falloff_per_meter": 0.968,
+      "note": "暴怒者-狂怒 | 4399霰弹拟合 (威力=70.0, 弹丸=6)"
+    },
+    "rainbow_pistol": {
+      "base_damage": 32.11,
+      "armor_penetration": 0.75,
+      "wall_penetration": 0.5472,
+      "max_wall_thickness_cm": 150,
+      "range_falloff_per_meter": 0.99,
+      "note": "幻彩天虹 | 4399手枪拟合 (威力=68.59, 穿透=61.6)"
+    },
+    "ray_shotgun": {
+      "base_damage": 125.25,
+      "armor_penetration": 0.8,
+      "wall_penetration": 0.42,
+      "max_wall_thickness_cm": 125,
+      "range_falloff_per_meter": 0.968,
+      "note": "镭射 | 4399霰弹拟合 (威力=71.0, 弹丸=1)"
+    },
+    "reaver_axe": {
+      "base_damage": 64.83,
+      "melee_heavy_damage": 85.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "掠夺者手斧 | 4399公式反解 (威力=77.0)"
+    },
+    "reaver_deagle": {
+      "base_damage": 70.37,
+      "armor_penetration": 0.725,
+      "wall_penetration": 0.65,
+      "max_wall_thickness_cm": 180,
+      "range_falloff_per_meter": 0.986,
+      "note": "掠夺者左轮 | 4399手枪拟合 (威力=78.26, 穿透=68.8)"
+    },
+    "reaver_m4": {
+      "base_damage": 33.08,
+      "melee_heavy_damage": 68.0,
+      "armor_penetration": 0.818,
+      "wall_penetration": 0.6248,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.998,
+      "note": "掠夺者M4A1 | 4399步枪拟合 (威力=69.58, 穿透=69.8)"
+    },
+    "rebirth_sword": {
+      "base_damage": 75.02,
+      "melee_heavy_damage": 135.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "轮回之刺 | 4399公式反解 (威力=86.67)"
+    },
+    "red_laser_sword": {
+      "base_damage": 72.0,
+      "melee_heavy_damage": 135.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "绯红激光剑 | 4399公式反解 (威力=86.0)"
+    },
+    "red_sickle": {
+      "base_damage": 80.01,
+      "melee_heavy_damage": 135.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "猩红 | 4399公式反解 (威力=87.78)"
+    },
+    "revolver_battle": {
+      "base_damage": 70.37,
+      "armor_penetration": 0.725,
+      "wall_penetration": 0.65,
+      "max_wall_thickness_cm": 180,
+      "range_falloff_per_meter": 0.986,
+      "note": "决斗时刻 | 4399手枪拟合 (威力=78.26, 穿透=68.8)"
+    },
+    "revolver_redflash": {
+      "base_damage": 70.37,
+      "armor_penetration": 0.725,
+      "wall_penetration": 0.65,
+      "max_wall_thickness_cm": 180,
+      "range_falloff_per_meter": 0.986,
+      "note": "赤电-前影 | 4399手枪拟合 (威力=78.26, 穿透=68.8)"
+    },
+    "revolver_tube": {
+      "base_damage": 70.37,
+      "armor_penetration": 0.725,
+      "wall_penetration": 0.65,
+      "max_wall_thickness_cm": 180,
+      "range_falloff_per_meter": 0.986,
+      "note": "铁管左轮 | 4399手枪拟合 (威力=78.26, 穿透=68.8)"
+    },
+    "rider_dou_gun": {
+      "base_damage": 27.08,
+      "armor_penetration": 0.6198,
+      "wall_penetration": 0.6997,
+      "max_wall_thickness_cm": 175,
+      "range_falloff_per_meter": 0.987,
+      "note": "风驰 | 4399冲锋枪拟合 (威力=67.3, 穿透=59.35)"
+    },
+    "rider_slingshot": {
+      "base_damage": 86.0,
+      "armor_penetration": 0.725,
+      "wall_penetration": 0.65,
+      "max_wall_thickness_cm": 180,
+      "range_falloff_per_meter": 0.986,
+      "note": "如梭 | 4399手枪拟合 (威力=90.0, 穿透=1.0)"
+    },
+    "rider_sword": {
+      "base_damage": 75.02,
+      "melee_heavy_damage": 135.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "凌波 | 4399公式反解 (威力=86.67)"
+    },
+    "rifle_opticor": {
+      "base_damage": 33.94,
+      "melee_heavy_damage": 68.0,
+      "armor_penetration": 0.815,
+      "wall_penetration": 0.6232,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.998,
+      "note": "次元幻影 | 4399步枪拟合 (威力=69.87, 穿透=69.6)"
+    },
+    "rifle_phoenix": {
+      "base_damage": 32.71,
+      "melee_heavy_damage": 68.0,
+      "armor_penetration": 0.8165,
+      "wall_penetration": 0.624,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.998,
+      "note": "炎凰 | 4399步枪拟合 (威力=69.45, 穿透=69.7)"
+    },
+    "riotshield": {
+      "base_damage": 44.0,
+      "melee_heavy_damage": 68.0,
+      "armor_penetration": 0.8075,
+      "wall_penetration": 0.62,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.998,
+      "note": "防暴战警-防暴战警-沙鹰 | 4399步枪拟合 (威力=73.8, 穿透=69.1)"
+    },
+    "ripper": {
+      "base_damage": 26.0,
+      "armor_penetration": 0.725,
+      "wall_penetration": 0.42,
+      "max_wall_thickness_cm": 125,
+      "range_falloff_per_meter": 0.968,
+      "note": "撕裂者 [实测锚点] 5弹丸x26(530-130-165-95/有甲385-95-110-95), 护甲修正27.5%"
+    },
+    "ripper_g": {
+      "base_damage": 26.0,
+      "armor_penetration": 0.725,
+      "wall_penetration": 0.42,
+      "max_wall_thickness_cm": 125,
+      "range_falloff_per_meter": 0.968,
+      "note": "黄金撕裂者 | 4399副霰弹拟合 (威力=90.0, 弹丸=5)"
+    },
+    "roadblock_pistol": {
+      "base_damage": 86.0,
+      "armor_penetration": 0.725,
+      "wall_penetration": 0.6392,
+      "max_wall_thickness_cm": 180,
+      "range_falloff_per_meter": 0.986,
+      "note": "禁止通行 | 4399手枪拟合 (威力=89.0, 穿透=67.0)"
+    },
+    "roar_sniper_hero": {
+      "base_damage": 180.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.88,
+      "max_wall_thickness_cm": 300,
+      "range_falloff_per_meter": 0.9995,
+      "note": "诸神黄昏-单狙模式 | 4399狙击拟合 (威力=98.0, 穿透=96.0)"
+    },
+    "rose_spear": {
+      "base_damage": 67.91,
+      "melee_heavy_damage": 133.1,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "花海 | 4399公式反解 (威力=84.81)"
+    },
+    "rose_sword": {
+      "base_damage": 70.02,
+      "melee_heavy_damage": 135.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "浪漫花束 | 4399公式反解 (威力=85.56)"
+    },
+    "rpg_redflash": {
+      "base_damage": 21.97,
+      "armor_penetration": 0.62,
+      "wall_penetration": 0.7,
+      "max_wall_thickness_cm": 175,
+      "range_falloff_per_meter": 0.987,
+      "note": "赤电-皆杀 | 4399冲锋枪拟合 (威力=64.92, 穿透=59.4)"
+    },
+    "rpk": {
+      "base_damage": 31.5,
+      "armor_penetration": 0.7,
+      "wall_penetration": 0.6,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.9952,
+      "note": "RPK [实测锚点] 126-31-39-23/有甲88-22-27-23, 护甲修正30%, 距修7m/-1"
+    },
+    "rpk_an": {
+      "base_damage": 31.66,
+      "armor_penetration": 0.7,
+      "wall_penetration": 0.6,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.995,
+      "note": "RPK暗星 | 4399机枪拟合 (威力=69.08, 穿透=67.0)"
+    },
+    "rpk_bone": {
+      "base_damage": 31.66,
+      "armor_penetration": 0.7,
+      "wall_penetration": 0.6,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.995,
+      "note": "RPK-荒骨 | 4399机枪拟合 (威力=69.08, 穿透=67.0)"
+    },
+    "rpk_domination": {
+      "base_damage": 32.79,
+      "armor_penetration": 0.7075,
+      "wall_penetration": 0.609,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.995,
+      "note": "RPK主宰 | 4399机枪拟合 (威力=69.48, 穿透=68.5)"
+    },
+    "rpk_g": {
+      "base_damage": 31.66,
+      "armor_penetration": 0.7,
+      "wall_penetration": 0.6,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.995,
+      "note": "黄金RPK | 4399机枪拟合 (威力=69.08, 穿透=67.0)"
+    },
+    "rpk_hero": {
+      "base_damage": 31.66,
+      "armor_penetration": 0.705,
+      "wall_penetration": 0.606,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.995,
+      "note": "雷霆之怒 | 4399机枪拟合 (威力=69.08, 穿透=68.0)"
+    },
+    "rpk_legend_ct": {
+      "base_damage": 32.79,
+      "armor_penetration": 0.7075,
+      "wall_penetration": 0.609,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.995,
+      "note": "RPK天神 | 4399机枪拟合 (威力=69.48, 穿透=68.5)"
+    },
+    "rpk_rage": {
+      "base_damage": 31.66,
+      "armor_penetration": 0.7,
+      "wall_penetration": 0.6,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.995,
+      "note": "RPK-狂怒 | 4399机枪拟合 (威力=69.08, 穿透=67.0)"
+    },
+    "rpk_s": {
+      "base_damage": 31.66,
+      "armor_penetration": 0.7,
+      "wall_penetration": 0.6,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.995,
+      "note": "RPK-S | 4399机枪拟合 (威力=69.08, 穿透=67.0)"
+    },
+    "rpk_y": {
+      "base_damage": 31.66,
+      "armor_penetration": 0.7,
+      "wall_penetration": 0.6,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.995,
+      "note": "白银RPK | 4399机枪拟合 (威力=69.08, 穿透=67.0)"
+    },
+    "s2_copper_95": {
+      "base_damage": 31.66,
+      "melee_heavy_damage": 68.0,
+      "armor_penetration": 0.797,
+      "wall_penetration": 0.62,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.998,
+      "note": "95式-s2光辉青铜 | 4399步枪拟合 (威力=69.08, 穿透=68.4)"
+    },
+    "s2_silver_95": {
+      "base_damage": 31.66,
+      "melee_heavy_damage": 68.0,
+      "armor_penetration": 0.797,
+      "wall_penetration": 0.62,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.998,
+      "note": "95式-s2光辉白银 | 4399步枪拟合 (威力=69.08, 穿透=68.4)"
+    },
+    "sa58_future": {
+      "base_damage": 32.71,
+      "melee_heavy_damage": 68.0,
+      "armor_penetration": 0.8165,
+      "wall_penetration": 0.624,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.998,
+      "note": "致远星 | 4399步枪拟合 (威力=69.45, 穿透=69.7)"
+    },
+    "sanDan_hero": {
+      "base_damage": 26.2,
+      "armor_penetration": 0.8,
+      "wall_penetration": 0.42,
+      "max_wall_thickness_cm": 125,
+      "range_falloff_per_meter": 0.968,
+      "note": "末日审判 | 4399霰弹拟合 (威力=70.25, 弹丸=7)"
+    },
+    "saw": {
+      "base_damage": 74.25,
+      "melee_heavy_damage": 135.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "鬼绞（卓越级） | 4399公式反解 (威力=86.5)"
+    },
+    "saw_bone": {
+      "base_damage": 81.0,
+      "melee_heavy_damage": 135.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "碎骨 | 4399公式反解 (威力=88.0)"
+    },
+    "saw_cut": {
+      "base_damage": 71.92,
+      "melee_heavy_damage": 114.6,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "霓虹旋风 | 4399公式反解 (威力=82.96)"
+    },
+    "saw_rage": {
+      "base_damage": 74.25,
+      "melee_heavy_damage": 135.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "鬼绞-狂怒 | 4399公式反解 (威力=86.5)"
+    },
+    "sawed_pirate": {
+      "base_damage": 110.58,
+      "armor_penetration": 0.8,
+      "wall_penetration": 0.42,
+      "max_wall_thickness_cm": 125,
+      "range_falloff_per_meter": 0.968,
+      "note": "SAWED海盗 | 4399霰弹拟合 (威力=69.5, 弹丸=1)"
+    },
+    "scar": {
+      "base_damage": 32.51,
+      "melee_heavy_damage": 68.0,
+      "armor_penetration": 0.797,
+      "wall_penetration": 0.7,
+      "max_wall_thickness_cm": 210,
+      "range_falloff_per_meter": 0.998,
+      "note": "SCAR | 4399步枪拟合 (威力=69.38, 穿透=68.4)"
+    },
+    "scar_77": {
+      "base_damage": 33.34,
+      "melee_heavy_damage": 68.0,
+      "armor_penetration": 0.806,
+      "wall_penetration": 0.7,
+      "max_wall_thickness_cm": 210,
+      "range_falloff_per_meter": 0.998,
+      "note": "SCAR七夕 | 4399步枪拟合 (威力=69.67, 穿透=69.0)"
+    },
+    "scar_an": {
+      "base_damage": 33.34,
+      "melee_heavy_damage": 68.0,
+      "armor_penetration": 0.806,
+      "wall_penetration": 0.7,
+      "max_wall_thickness_cm": 210,
+      "range_falloff_per_meter": 0.998,
+      "note": "SCAR星痕 | 4399步枪拟合 (威力=69.67, 穿透=69.0)"
+    },
+    "scar_dragon": {
+      "base_damage": 33.34,
+      "melee_heavy_damage": 68.0,
+      "armor_penetration": 0.806,
+      "wall_penetration": 0.7,
+      "max_wall_thickness_cm": 210,
+      "range_falloff_per_meter": 0.998,
+      "note": "SCAR-龙 | 4399步枪拟合 (威力=69.67, 穿透=69.0)"
+    },
+    "scar_g": {
+      "base_damage": 33.94,
+      "melee_heavy_damage": 68.0,
+      "armor_penetration": 0.815,
+      "wall_penetration": 0.7032,
+      "max_wall_thickness_cm": 210,
+      "range_falloff_per_meter": 0.998,
+      "note": "黄金SCAR | 4399步枪拟合 (威力=69.87, 穿透=69.6)"
+    },
+    "scar_h": {
+      "base_damage": 109.24,
+      "armor_penetration": 0.95,
+      "wall_penetration": 0.71,
+      "max_wall_thickness_cm": 220,
+      "range_falloff_per_meter": 0.999,
+      "note": "SCAR-H战术型 | 4399狙击拟合 (威力=92.49, 穿透=80.2)"
+    },
+    "scar_kingk": {
+      "base_damage": 33.94,
+      "melee_heavy_damage": 68.0,
+      "armor_penetration": 0.815,
+      "wall_penetration": 0.7032,
+      "max_wall_thickness_cm": 210,
+      "range_falloff_per_meter": 0.998,
+      "note": "SCAR金刚 | 4399步枪拟合 (威力=69.87, 穿透=69.6)"
+    },
+    "scar_legend": {
+      "base_damage": 33.94,
+      "melee_heavy_damage": 134.0,
+      "armor_penetration": 0.806,
+      "wall_penetration": 0.7,
+      "max_wall_thickness_cm": 210,
+      "range_falloff_per_meter": 0.998,
+      "note": "SCAR-影身 | 4399步枪拟合 (威力=69.87, 穿透=69.0)"
+    },
+    "scar_legend1": {
+      "base_damage": 33.94,
+      "melee_heavy_damage": 134.0,
+      "armor_penetration": 0.8168,
+      "wall_penetration": 0.7042,
+      "max_wall_thickness_cm": 210,
+      "range_falloff_per_meter": 0.998,
+      "note": "SCAR-影落 | 4399步枪拟合 (威力=69.87, 穿透=69.72)"
+    },
+    "scar_legend2": {
+      "base_damage": 33.94,
+      "melee_heavy_damage": 134.0,
+      "armor_penetration": 0.8168,
+      "wall_penetration": 0.7042,
+      "max_wall_thickness_cm": 210,
+      "range_falloff_per_meter": 0.998,
+      "note": "SCAR-影殇 | 4399步枪拟合 (威力=69.87, 穿透=69.72)"
+    },
+    "scar_legend3": {
+      "base_damage": 33.94,
+      "melee_heavy_damage": 134.0,
+      "armor_penetration": 0.8168,
+      "wall_penetration": 0.7042,
+      "max_wall_thickness_cm": 210,
+      "range_falloff_per_meter": 0.998,
+      "note": "SCAR-影魔 | 4399步枪拟合 (威力=69.87, 穿透=69.72)"
+    },
+    "scar_md": {
+      "base_damage": 33.34,
+      "melee_heavy_damage": 68.0,
+      "armor_penetration": 0.806,
+      "wall_penetration": 0.7,
+      "max_wall_thickness_cm": 210,
+      "range_falloff_per_meter": 0.998,
+      "note": "脉动SCAR | 4399步枪拟合 (威力=69.67, 穿透=69.0)"
+    },
+    "scar_s": {
+      "base_damage": 32.51,
+      "melee_heavy_damage": 68.0,
+      "armor_penetration": 0.806,
+      "wall_penetration": 0.7,
+      "max_wall_thickness_cm": 210,
+      "range_falloff_per_meter": 0.998,
+      "note": "SCAR-S | 4399步枪拟合 (威力=69.38, 穿透=69.0)"
+    },
+    "scar_ult": {
+      "base_damage": 32.51,
+      "melee_heavy_damage": 68.0,
+      "armor_penetration": 0.797,
+      "wall_penetration": 0.7,
+      "max_wall_thickness_cm": 210,
+      "range_falloff_per_meter": 0.998,
+      "note": "SCAR | 4399步枪拟合 (威力=69.38, 穿透=68.4)"
+    },
+    "scar_y": {
+      "base_damage": 33.34,
+      "melee_heavy_damage": 68.0,
+      "armor_penetration": 0.806,
+      "wall_penetration": 0.7,
+      "max_wall_thickness_cm": 210,
+      "range_falloff_per_meter": 0.998,
+      "note": "白银SCAR | 4399步枪拟合 (威力=69.67, 穿透=69.0)"
+    },
+    "scimitar": {
+      "base_damage": 72.0,
+      "melee_heavy_damage": 135.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "波斯弯刀 | 4399公式反解 (威力=86.0)"
+    },
+    "scout": {
+      "base_damage": 84.75,
+      "armor_penetration": 0.94,
+      "wall_penetration": 0.76,
+      "max_wall_thickness_cm": 210,
+      "range_falloff_per_meter": 0.999,
+      "note": "Scout [实测锚点] 无甲339-84-106-63/有甲311-79-99-63, 穿墙保留66.7%(84->56)"
+    },
+    "scout_ult": {
+      "base_damage": 84.75,
+      "armor_penetration": 0.94,
+      "wall_penetration": 0.76,
+      "max_wall_thickness_cm": 210,
+      "range_falloff_per_meter": 0.999,
+      "note": "Scout | 4399狙击拟合 (威力=85.09, 穿透=77.2)"
+    },
+    "scythe": {
+      "base_damage": 72.0,
+      "melee_heavy_damage": 135.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "死神镰刀 | 4399公式反解 (威力=86.0)"
+    },
+    "sea_of_shark": {
+      "base_damage": 74.25,
+      "melee_heavy_damage": 135.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "鲨戮之海 | 4399公式反解 (威力=86.5)"
+    },
+    "sg551": {
+      "base_damage": 33.05,
+      "melee_heavy_damage": 68.0,
+      "armor_penetration": 0.8075,
+      "wall_penetration": 0.62,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.998,
+      "note": "SG551 | 4399步枪拟合 (威力=69.57, 穿透=69.1)"
+    },
+    "sg551_ult": {
+      "base_damage": 33.05,
+      "melee_heavy_damage": 68.0,
+      "armor_penetration": 0.8075,
+      "wall_penetration": 0.62,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.998,
+      "note": "SG551 | 4399步枪拟合 (威力=69.57, 穿透=69.1)"
+    },
+    "shak12": {
+      "base_damage": 36.69,
+      "melee_heavy_damage": 68.0,
+      "armor_penetration": 0.806,
+      "wall_penetration": 0.62,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.998,
+      "note": "ShAK-12 | 4399步枪拟合 (威力=70.76, 穿透=69.0)"
+    },
+    "shield_cannon": {
+      "base_damage": 67.68,
+      "armor_penetration": 0.725,
+      "wall_penetration": 0.65,
+      "max_wall_thickness_cm": 180,
+      "range_falloff_per_meter": 0.986,
+      "note": "能量防卫者 | 4399手枪拟合 (威力=77.78, 穿透=1.0)"
+    },
+    "shield_pistol": {
+      "base_damage": 86.0,
+      "armor_penetration": 0.725,
+      "wall_penetration": 0.656,
+      "max_wall_thickness_cm": 180,
+      "range_falloff_per_meter": 0.986,
+      "note": "玄武 | 4399手枪拟合 (威力=85.0, 穿透=69.8)"
+    },
+    "shield_shotgun": {
+      "base_damage": 125.25,
+      "armor_penetration": 0.8,
+      "wall_penetration": 0.42,
+      "max_wall_thickness_cm": 125,
+      "range_falloff_per_meter": 0.968,
+      "note": "巨阙 | 4399霰弹拟合 (威力=71.0, 弹丸=1)"
+    },
+    "shotgun_3_barrel": {
+      "base_damage": 25.66,
+      "armor_penetration": 0.8,
+      "wall_penetration": 0.42,
+      "max_wall_thickness_cm": 125,
+      "range_falloff_per_meter": 0.968,
+      "note": "三瞳暴君 | 4399霰弹拟合 (威力=70.0, 弹丸=6)"
+    },
+    "shotgun_laser": {
+      "base_damage": 31.0,
+      "armor_penetration": 0.8,
+      "wall_penetration": 0.42,
+      "max_wall_thickness_cm": 125,
+      "range_falloff_per_meter": 0.968,
+      "note": "荒野屠夫 | 4399霰弹拟合 (威力=73.0, 弹丸=7)"
+    },
+    "shotgun_laser_lite": {
+      "base_damage": 26.2,
+      "armor_penetration": 0.8,
+      "wall_penetration": 0.42,
+      "max_wall_thickness_cm": 125,
+      "range_falloff_per_meter": 0.968,
+      "note": "荒野屠夫Lite | 4399霰弹拟合 (威力=70.25, 弹丸=6)"
+    },
+    "shotgun_paila": {
+      "base_damage": 135.04,
+      "armor_penetration": 0.8,
+      "wall_penetration": 0.42,
+      "max_wall_thickness_cm": 125,
+      "range_falloff_per_meter": 0.968,
+      "note": "迷你派拉 | 4399霰弹拟合 (威力=72.0, 弹丸=1)"
+    },
+    "shotgun_pistol_stone": {
+      "base_damage": 86.0,
+      "armor_penetration": 0.725,
+      "wall_penetration": 0.656,
+      "max_wall_thickness_cm": 180,
+      "range_falloff_per_meter": 0.986,
+      "note": "原石之怒 | 4399手枪拟合 (威力=83.0, 穿透=69.8)"
+    },
+    "shotgun_walker": {
+      "base_damage": 27.83,
+      "armor_penetration": 0.8,
+      "wall_penetration": 0.42,
+      "max_wall_thickness_cm": 125,
+      "range_falloff_per_meter": 0.968,
+      "note": "虚空漫游 | 4399霰弹拟合 (威力=71.0, 弹丸=7)"
+    },
+    "shovel": {
+      "base_damage": 72.0,
+      "melee_heavy_damage": 135.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "特种军铲 [实测锚点] 轻胸72背90/重同白银尼泊尔135, 护甲修正0%"
+    },
+    "shovel_g": {
+      "base_damage": 75.02,
+      "melee_heavy_damage": 135.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "黄金军铲 | 4399公式反解 (威力=86.67)"
+    },
+    "shovel_rage": {
+      "base_damage": 72.0,
+      "melee_heavy_damage": 135.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "军铲-狂怒 | 4399公式反解 (威力=86.0)"
+    },
+    "sirens_pistol": {
+      "base_damage": 86.0,
+      "armor_penetration": 0.725,
+      "wall_penetration": 0.656,
+      "max_wall_thickness_cm": 180,
+      "range_falloff_per_meter": 0.986,
+      "note": "塞壬 | 4399手枪拟合 (威力=83.0, 穿透=69.8)"
+    },
+    "skeleton_knife": {
+      "base_damage": 75.02,
+      "melee_heavy_damage": 135.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "影护 | 4399公式反解 (威力=86.67)"
+    },
+    "sky_sr": {
+      "base_damage": 107.62,
+      "armor_penetration": 0.95,
+      "wall_penetration": 0.71,
+      "max_wall_thickness_cm": 220,
+      "range_falloff_per_meter": 0.999,
+      "note": "天际 | 4399狙击拟合 (威力=92.0, 穿透=None)"
+    },
+    "skydeagle": {
+      "base_damage": 49.0,
+      "armor_penetration": 0.725,
+      "wall_penetration": 0.6518,
+      "max_wall_thickness_cm": 180,
+      "range_falloff_per_meter": 0.986,
+      "note": "苍穹之鹰 | 4399手枪拟合 (威力=73.8, 穿透=69.1)"
+    },
+    "slime_gun": {
+      "base_damage": 26.0,
+      "armor_penetration": 0.725,
+      "wall_penetration": 0.42,
+      "max_wall_thickness_cm": 125,
+      "range_falloff_per_meter": 0.968,
+      "note": "史莱姆水枪 | 4399副霰弹拟合 (威力=90.0, 弹丸=5)"
+    },
+    "slingshot": {
+      "base_damage": 86.0,
+      "armor_penetration": 0.725,
+      "wall_penetration": 0.65,
+      "max_wall_thickness_cm": 180,
+      "range_falloff_per_meter": 0.986,
+      "note": "炎爆弹弓 | 4399手枪拟合 (威力=90.0, 穿透=1.0)"
+    },
+    "slingshot_bone": {
+      "base_damage": 86.0,
+      "armor_penetration": 0.725,
+      "wall_penetration": 0.65,
+      "max_wall_thickness_cm": 180,
+      "range_falloff_per_meter": 0.986,
+      "note": "炎爆弹弓-荒骨 | 4399手枪拟合 (威力=90.0, 穿透=1.0)"
+    },
+    "slingshot_g": {
+      "base_damage": 86.0,
+      "armor_penetration": 0.725,
+      "wall_penetration": 0.65,
+      "max_wall_thickness_cm": 180,
+      "range_falloff_per_meter": 0.986,
+      "note": "黄金弹弓 | 4399手枪拟合 (威力=90.0, 穿透=1.0)"
+    },
+    "snake_chain_sword": {
+      "base_damage": 78.34,
+      "melee_heavy_damage": 135.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "蛇舞 | 4399公式反解 (威力=87.41)"
+    },
+    "sniper_guardian": {
+      "base_damage": 127.79,
+      "armor_penetration": 0.95,
+      "wall_penetration": 0.742,
+      "max_wall_thickness_cm": 236,
+      "range_falloff_per_meter": 0.999,
+      "note": "守卫者 | 4399狙击拟合 (威力=94.8, 穿透=84.2)"
+    },
+    "sniperise": {
+      "base_damage": 127.79,
+      "armor_penetration": 0.95,
+      "wall_penetration": 0.742,
+      "max_wall_thickness_cm": 236,
+      "range_falloff_per_meter": 0.999,
+      "note": "降临 | 4399狙击拟合 (威力=94.8, 穿透=84.2)"
+    },
+    "snowball_gun": {
+      "base_damage": 86.0,
+      "armor_penetration": 0.725,
+      "wall_penetration": 0.65,
+      "max_wall_thickness_cm": 180,
+      "range_falloff_per_meter": 0.986,
+      "note": "雪球炮 | 4399手枪拟合 (威力=90.0, 穿透=1.0)"
+    },
+    "soul_smg": {
+      "base_damage": 34.0,
+      "armor_penetration": 0.6198,
+      "wall_penetration": 0.6997,
+      "max_wall_thickness_cm": 175,
+      "range_falloff_per_meter": 0.987,
+      "note": "巫灵 | 4399冲锋枪拟合 (威力=72.33, 穿透=59.35)"
+    },
+    "space_master_rifle": {
+      "base_damage": 33.08,
+      "melee_heavy_damage": 68.0,
+      "armor_penetration": 0.818,
+      "wall_penetration": 0.6248,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.998,
+      "note": "空间掌握者 | 4399步枪拟合 (威力=69.58, 穿透=69.8)"
+    },
+    "spanner": {
+      "base_damage": 72.0,
+      "melee_heavy_damage": 135.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "扳手 | 4399公式反解 (威力=86.0)"
+    },
+    "spas12": {
+      "base_damage": 26.68,
+      "armor_penetration": 0.8,
+      "wall_penetration": 0.42,
+      "max_wall_thickness_cm": 125,
+      "range_falloff_per_meter": 0.968,
+      "note": "SPAS-12-SPAS-12（泵动） | 4399霰弹拟合 (威力=70.47, 弹丸=6)"
+    },
+    "spear_sniper": {
+      "base_damage": 123.71,
+      "armor_penetration": 0.95,
+      "wall_penetration": 0.7964,
+      "max_wall_thickness_cm": 263,
+      "range_falloff_per_meter": 0.999,
+      "note": "破空 | 4399狙击拟合 (威力=94.55, 穿透=91.0)"
+    },
+    "spike_rifle": {
+      "base_damage": 32.71,
+      "melee_heavy_damage": 68.0,
+      "armor_penetration": 0.8165,
+      "wall_penetration": 0.624,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.998,
+      "note": "突刺先锋 | 4399步枪拟合 (威力=69.45, 穿透=69.7)"
+    },
+    "spirits_sword": {
+      "base_damage": 78.34,
+      "melee_heavy_damage": 135.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "纵横 | 4399公式反解 (威力=87.41)"
+    },
+    "ssg08": {
+      "base_damage": 114.14,
+      "armor_penetration": 0.95,
+      "wall_penetration": 0.71,
+      "max_wall_thickness_cm": 220,
+      "range_falloff_per_meter": 0.999,
+      "note": "SSG08 | 4399狙击拟合 (威力=93.97, 穿透=80.2)"
+    },
+    "starring_rifle": {
+      "base_damage": 33.08,
+      "melee_heavy_damage": 68.0,
+      "armor_penetration": 0.75,
+      "wall_penetration": 0.62,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.998,
+      "note": "创世星环 | 4399步枪拟合 (威力=69.58, 穿透=59.35)"
+    },
+    "starvortex_pistol": {
+      "base_damage": 32.11,
+      "armor_penetration": 0.75,
+      "wall_penetration": 0.5472,
+      "max_wall_thickness_cm": 150,
+      "range_falloff_per_meter": 0.99,
+      "note": "幻宇星涡 | 4399手枪拟合 (威力=68.59, 穿透=61.6)"
+    },
+    "stirling": {
+      "base_damage": 25.02,
+      "armor_penetration": 0.62,
+      "wall_penetration": 0.7,
+      "max_wall_thickness_cm": 175,
+      "range_falloff_per_meter": 0.987,
+      "note": "斯特林火焰 | 4399冲锋枪拟合 (威力=66.4, 穿透=59.4)"
+    },
+    "storm_heroes": {
+      "base_damage": 25.6,
+      "armor_penetration": 0.75,
+      "wall_penetration": 0.5346,
+      "max_wall_thickness_cm": 150,
+      "range_falloff_per_meter": 0.99,
+      "note": "风暴双雄 | 4399手枪拟合 (威力=65.8, 穿透=59.5)"
+    },
+    "storm_mg": {
+      "base_damage": 31.66,
+      "armor_penetration": 0.7,
+      "wall_penetration": 0.6,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.995,
+      "note": "飓风 | 4399机枪拟合 (威力=69.08, 穿透=67.0)"
+    },
+    "storm_shotgun": {
+      "base_damage": 125.25,
+      "armor_penetration": 0.8,
+      "wall_penetration": 0.42,
+      "max_wall_thickness_cm": 125,
+      "range_falloff_per_meter": 0.968,
+      "note": "风暴 | 4399霰弹拟合 (威力=71.0, 弹丸=1)"
+    },
+    "strike_pistol": {
+      "base_damage": 24.0,
+      "armor_penetration": 0.75,
+      "wall_penetration": 0.5922,
+      "max_wall_thickness_cm": 150,
+      "range_falloff_per_meter": 0.99,
+      "note": "无情打击 | 4399手枪拟合 (威力=65.0, 穿透=69.1)"
+    },
+    "sun_sg": {
+      "base_damage": 139.5,
+      "armor_penetration": 0.8,
+      "wall_penetration": 0.42,
+      "max_wall_thickness_cm": 125,
+      "range_falloff_per_meter": 0.968,
+      "note": "烛阳 | 4399霰弹拟合 (威力=72.5, 弹丸=1)"
+    },
+    "svd": {
+      "base_damage": 109.75,
+      "armor_penetration": 0.95,
+      "wall_penetration": 0.71,
+      "max_wall_thickness_cm": 220,
+      "range_falloff_per_meter": 0.999,
+      "note": "SVD [实测锚点] 439-109-137-82"
+    },
+    "svi1911": {
+      "base_damage": 29.13,
+      "armor_penetration": 0.75,
+      "wall_penetration": 0.5856,
+      "max_wall_thickness_cm": 150,
+      "range_falloff_per_meter": 0.99,
+      "note": "SVI1911 | 4399手枪拟合 (威力=67.39, 穿透=68.0)"
+    },
+    "sweet_slingshot": {
+      "base_damage": 86.0,
+      "armor_penetration": 0.725,
+      "wall_penetration": 0.65,
+      "max_wall_thickness_cm": 180,
+      "range_falloff_per_meter": 0.986,
+      "note": "甜心弹弓 | 4399手枪拟合 (威力=90.0, 穿透=1.0)"
+    },
+    "sword_heaven_judge": {
+      "base_damage": 74.7,
+      "melee_heavy_damage": 135.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "仲裁巨剑 | 4399公式反解 (威力=86.6)"
+    },
+    "sword_hell_snake": {
+      "base_damage": 72.0,
+      "melee_heavy_damage": 135.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "嗜血冥蛇-嗜血冥蛇 | 4399公式反解 (威力=86.0)"
+    },
+    "sword_whip": {
+      "base_damage": 78.34,
+      "melee_heavy_damage": 135.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "獠牙 | 4399公式反解 (威力=87.41)"
+    },
+    "tanghulu": {
+      "base_damage": 72.0,
+      "melee_heavy_damage": 135.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "糖葫芦 | 4399公式反解 (威力=86.0)"
+    },
+    "tar21": {
+      "base_damage": 32.51,
+      "melee_heavy_damage": 68.0,
+      "armor_penetration": 0.8045,
+      "wall_penetration": 0.62,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.998,
+      "note": "TAR21 | 4399步枪拟合 (威力=69.38, 穿透=68.9)"
+    },
+    "tenth_moon_cake_blade": {
+      "base_damage": 70.02,
+      "melee_heavy_damage": 135.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "十周年美味月饼 | 4399公式反解 (威力=85.56)"
+    },
+    "thomson": {
+      "base_damage": 24.37,
+      "armor_penetration": 0.62,
+      "wall_penetration": 0.7,
+      "max_wall_thickness_cm": 175,
+      "range_falloff_per_meter": 0.987,
+      "note": "汤姆逊冲锋 | 4399冲锋枪拟合 (威力=66.1, 穿透=59.4)"
+    },
+    "thor_hammer": {
+      "base_damage": 80.01,
+      "melee_heavy_damage": 135.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "托尔之触 | 4399公式反解 (威力=87.78)"
+    },
+    "thunder_hammer": {
+      "base_damage": 72.0,
+      "melee_heavy_damage": 135.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "闪电巨锤 | 4399公式反解 (威力=86.0)"
+    },
+    "thunder_machinegun": {
+      "base_damage": 30.87,
+      "armor_penetration": 0.694,
+      "wall_penetration": 0.5928,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.995,
+      "note": "崩雷 | 4399机枪拟合 (威力=68.79, 穿透=65.8)"
+    },
+    "thunder_scepter": {
+      "base_damage": 41.83,
+      "armor_penetration": 0.75,
+      "wall_penetration": 0.54,
+      "max_wall_thickness_cm": 150,
+      "range_falloff_per_meter": 0.99,
+      "note": "天界使者 | 4399手枪拟合 (威力=71.85, 穿透=1.0)"
+    },
+    "thunder_shotgun": {
+      "base_damage": 125.45,
+      "armor_penetration": 0.8,
+      "wall_penetration": 0.42,
+      "max_wall_thickness_cm": 125,
+      "range_falloff_per_meter": 0.968,
+      "note": "闪击 | 4399霰弹拟合 (威力=71.02, 弹丸=1)"
+    },
+    "thunder_submachinegun_legend2": {
+      "base_damage": 34.0,
+      "armor_penetration": 0.6613,
+      "wall_penetration": 0.7516,
+      "max_wall_thickness_cm": 175,
+      "range_falloff_per_meter": 0.987,
+      "note": "雷神·终焉 | 4399冲锋枪拟合 (威力=70.0, 穿透=69.72)"
+    },
+    "tiger_rifle": {
+      "base_damage": 32.71,
+      "melee_heavy_damage": 68.0,
+      "armor_penetration": 0.8165,
+      "wall_penetration": 0.624,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.998,
+      "note": "万兽 | 4399步枪拟合 (威力=69.45, 穿透=69.7)"
+    },
+    "tiger_teeth_fight_dagger": {
+      "base_damage": 65.33,
+      "melee_heavy_damage": 85.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "虎牙战斗刀 | 4399公式反解 (威力=77.11)"
+    },
+    "tigerfist": {
+      "base_damage": 72.0,
+      "melee_heavy_damage": 135.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "虎王拳 | 4399公式反解 (威力=86.0)"
+    },
+    "tmp_tactics": {
+      "base_damage": 21.4,
+      "armor_penetration": 0.62,
+      "wall_penetration": 0.7,
+      "max_wall_thickness_cm": 175,
+      "range_falloff_per_meter": 0.987,
+      "note": "TMP战术型 | 4399冲锋枪拟合 (威力=64.62, 穿透=59.4)"
+    },
+    "tp82_hell": {
+      "base_damage": 26.0,
+      "armor_penetration": 0.725,
+      "wall_penetration": 0.42,
+      "max_wall_thickness_cm": 125,
+      "range_falloff_per_meter": 0.968,
+      "note": "TP-82地狱犬 | 4399副霰弹拟合 (威力=90.0, 弹丸=5)"
+    },
+    "trans_machinegun": {
+      "base_damage": 30.06,
+      "armor_penetration": 0.7,
+      "wall_penetration": 0.6,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.995,
+      "note": "核子裂变 | 4399机枪拟合 (威力=68.49, 穿透=67.0)"
+    },
+    "trick_dagger": {
+      "base_damage": 72.0,
+      "melee_heavy_damage": 135.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "戏法幻刃 | 4399公式反解 (威力=86.0)"
+    },
+    "trick_glass_darts": {
+      "base_damage": 28.2,
+      "armor_penetration": 0.75,
+      "wall_penetration": 0.45,
+      "max_wall_thickness_cm": 150,
+      "range_falloff_per_meter": 0.99,
+      "note": "戏法飞刃 | 4399手枪拟合 (威力=66.99, 穿透=14.6)"
+    },
+    "trident_pistol": {
+      "base_damage": 86.0,
+      "armor_penetration": 0.725,
+      "wall_penetration": 0.65,
+      "max_wall_thickness_cm": 180,
+      "range_falloff_per_meter": 0.986,
+      "note": "海神之怒 | 4399手枪拟合 (威力=82.22, 穿透=1.0)"
+    },
+    "twelve_pistol": {
+      "base_damage": 70.37,
+      "armor_penetration": 0.725,
+      "wall_penetration": 0.6512,
+      "max_wall_thickness_cm": 180,
+      "range_falloff_per_meter": 0.986,
+      "note": "破坏者 | 4399手枪拟合 (威力=78.26, 穿透=69.0)"
+    },
+    "twins_infinity2": {
+      "base_damage": 38.54,
+      "armor_penetration": 0.75,
+      "wall_penetration": 0.6062,
+      "max_wall_thickness_cm": 150,
+      "range_falloff_per_meter": 0.99,
+      "note": "无尽光影·终焉 | 4399手枪拟合 (威力=70.84, 穿透=71.43)"
+    },
+    "type56": {
+      "base_damage": 36.69,
+      "melee_heavy_damage": 68.0,
+      "armor_penetration": 0.806,
+      "wall_penetration": 0.62,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.998,
+      "note": "56式步枪 | 4399步枪拟合 (威力=70.76, 穿透=69.0)"
+    },
+    "type91_dagger": {
+      "base_damage": 70.01,
+      "melee_heavy_damage": 85.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "91式匕首枪 | 4399公式反解 (威力=78.15)"
+    },
+    "type97": {
+      "base_damage": 32.51,
+      "melee_heavy_damage": 68.0,
+      "armor_penetration": 0.8165,
+      "wall_penetration": 0.624,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.998,
+      "note": "97式炎魂 | 4399步枪拟合 (威力=69.38, 穿透=69.7)"
+    },
+    "ultimax100": {
+      "base_damage": 30.87,
+      "armor_penetration": 0.6925,
+      "wall_penetration": 0.591,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.995,
+      "note": "Ultimax100 | 4399机枪拟合 (威力=68.79, 穿透=65.5)"
+    },
+    "umbrella_shotgun": {
+      "base_damage": 125.25,
+      "armor_penetration": 0.8,
+      "wall_penetration": 0.42,
+      "max_wall_thickness_cm": 125,
+      "range_falloff_per_meter": 0.968,
+      "note": "潇湘 | 4399霰弹拟合 (威力=71.0, 弹丸=1)"
+    },
+    "ump45": {
+      "base_damage": 23.14,
+      "armor_penetration": 0.62,
+      "wall_penetration": 0.7,
+      "max_wall_thickness_cm": 175,
+      "range_falloff_per_meter": 0.987,
+      "note": "UMP45 | 4399冲锋枪拟合 (威力=65.51, 穿透=59.4)"
+    },
+    "ump45_ult": {
+      "base_damage": 23.14,
+      "armor_penetration": 0.62,
+      "wall_penetration": 0.7,
+      "max_wall_thickness_cm": 175,
+      "range_falloff_per_meter": 0.987,
+      "note": "UMP45 | 4399冲锋枪拟合 (威力=65.51, 穿透=59.4)"
+    },
+    "usp45": {
+      "base_damage": 29.5,
+      "armor_penetration": 0.75,
+      "wall_penetration": 0.54,
+      "max_wall_thickness_cm": 150,
+      "range_falloff_per_meter": 0.99,
+      "note": "USP [实测锚点] 贴脸无甲胸29~30, 同木箱穿墙42.4%(29.5->12.5)"
+    },
+    "usp45_devil": {
+      "base_damage": 28.43,
+      "armor_penetration": 0.75,
+      "wall_penetration": 0.54,
+      "max_wall_thickness_cm": 150,
+      "range_falloff_per_meter": 0.99,
+      "note": "USP45-夜魔 | 4399手枪拟合 (威力=67.09, 穿透=60.4)"
+    },
+    "usp45_ult": {
+      "base_damage": 29.5,
+      "armor_penetration": 0.75,
+      "wall_penetration": 0.54,
+      "max_wall_thickness_cm": 150,
+      "range_falloff_per_meter": 0.99,
+      "note": "USP [实测锚点] 贴脸无甲胸29~30, 同木箱穿墙42.4%(29.5->12.5) (同源衍生 usp45_ult)"
+    },
+    "usp_neptune": {
+      "base_damage": 28.41,
+      "armor_penetration": 0.75,
+      "wall_penetration": 0.54,
+      "max_wall_thickness_cm": 150,
+      "range_falloff_per_meter": 0.99,
+      "note": "USP海王星 | 4399手枪拟合 (威力=67.08, 穿透=60.4)"
+    },
+    "venom_knife": {
+      "base_damage": 65.33,
+      "melee_heavy_damage": 85.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "毒液格斗刀 | 4399公式反解 (威力=77.11)"
+    },
+    "vinesheart_sniper": {
+      "base_damage": 79.82,
+      "armor_penetration": 0.94,
+      "wall_penetration": 0.76,
+      "max_wall_thickness_cm": 210,
+      "range_falloff_per_meter": 0.999,
+      "note": "藤木蔓芯 | 4399狙击拟合 (威力=83.6, 穿透=84.2)"
+    },
+    "vip_knife": {
+      "base_damage": 68.34,
+      "melee_heavy_damage": 85.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "VIP光刃 | 4399公式反解 (威力=77.78)"
+    },
+    "viper": {
+      "base_damage": 42.79,
+      "armor_penetration": 0.725,
+      "wall_penetration": 0.6482,
+      "max_wall_thickness_cm": 180,
+      "range_falloff_per_meter": 0.986,
+      "note": "蝰蛇 | 4399手枪拟合 (威力=72.13, 穿透=68.5)"
+    },
+    "viper_rage": {
+      "base_damage": 42.79,
+      "armor_penetration": 0.725,
+      "wall_penetration": 0.6482,
+      "max_wall_thickness_cm": 180,
+      "range_falloff_per_meter": 0.986,
+      "note": "蝰蛇-狂怒 | 4399手枪拟合 (威力=72.13, 穿透=68.5)"
+    },
+    "void_jump": {
+      "base_damage": 32.71,
+      "melee_heavy_damage": 68.0,
+      "armor_penetration": 0.8165,
+      "wall_penetration": 0.624,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.998,
+      "note": "虚空折跃 | 4399步枪拟合 (威力=69.45, 穿透=69.7)"
+    },
+    "void_link": {
+      "base_damage": 27.08,
+      "armor_penetration": 0.6198,
+      "wall_penetration": 0.6997,
+      "max_wall_thickness_cm": 175,
+      "range_falloff_per_meter": 0.987,
+      "note": "虚空链接 | 4399冲锋枪拟合 (威力=67.3, 穿透=59.35)"
+    },
+    "void_spear": {
+      "base_damage": 72.0,
+      "melee_heavy_damage": 135.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "虚空之矛 | 4399公式反解 (威力=86.0)"
+    },
+    "volcano": {
+      "base_damage": 131.05,
+      "armor_penetration": 0.95,
+      "wall_penetration": 0.742,
+      "max_wall_thickness_cm": 236,
+      "range_falloff_per_meter": 0.999,
+      "note": "火山 | 4399狙击拟合 (威力=95.0, 穿透=84.2)"
+    },
+    "vss": {
+      "base_damage": 55.32,
+      "armor_penetration": 0.94,
+      "wall_penetration": 0.76,
+      "max_wall_thickness_cm": 210,
+      "range_falloff_per_meter": 0.999,
+      "note": "VSS | 4399狙击拟合 (威力=76.2, 穿透=77.2)"
+    },
+    "vss_ult": {
+      "base_damage": 55.32,
+      "armor_penetration": 0.94,
+      "wall_penetration": 0.76,
+      "max_wall_thickness_cm": 210,
+      "range_falloff_per_meter": 0.999,
+      "note": "VSS | 4399狙击拟合 (威力=76.2, 穿透=77.2)"
+    },
+    "water_shotgun": {
+      "base_damage": 125.45,
+      "armor_penetration": 0.8,
+      "wall_penetration": 0.42,
+      "max_wall_thickness_cm": 125,
+      "range_falloff_per_meter": 0.968,
+      "note": "涟漪 | 4399霰弹拟合 (威力=71.02, 弹丸=1)"
+    },
+    "wave_machinegun": {
+      "base_damage": 30.06,
+      "armor_penetration": 0.7,
+      "wall_penetration": 0.6,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.995,
+      "note": "逐浪 | 4399机枪拟合 (威力=68.49, 穿透=67.0)"
+    },
+    "weird_transform_pistol": {
+      "base_damage": 26.0,
+      "armor_penetration": 0.725,
+      "wall_penetration": 0.42,
+      "max_wall_thickness_cm": 125,
+      "range_falloff_per_meter": 0.968,
+      "note": "变形怪客 | 4399副霰弹拟合 (威力=90.0, 弹丸=5)"
+    },
+    "white_sword_gun": {
+      "base_damage": 70.37,
+      "armor_penetration": 0.725,
+      "wall_penetration": 0.6554,
+      "max_wall_thickness_cm": 180,
+      "range_falloff_per_meter": 0.986,
+      "note": "白夜铳刃 | 4399手枪拟合 (威力=78.26, 穿透=69.7)"
+    },
+    "whitetiger": {
+      "base_damage": 30.87,
+      "armor_penetration": 0.7,
+      "wall_penetration": 0.6,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.995,
+      "note": "凶神白虎-凶神白虎 | 4399机枪拟合 (威力=68.79, 穿透=67.0)"
+    },
+    "wind_axe": {
+      "base_damage": 71.92,
+      "melee_heavy_damage": 114.6,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "风斩 | 4399公式反解 (威力=82.96)"
+    },
+    "wind_spirit": {
+      "base_damage": 73.17,
+      "armor_penetration": 0.725,
+      "wall_penetration": 0.656,
+      "max_wall_thickness_cm": 180,
+      "range_falloff_per_meter": 0.986,
+      "note": "风灵 | 4399手枪拟合 (威力=78.74, 穿透=69.8)"
+    },
+    "wind_trans_shortbow": {
+      "base_damage": 86.0,
+      "armor_penetration": 0.725,
+      "wall_penetration": 0.6032,
+      "max_wall_thickness_cm": 180,
+      "range_falloff_per_meter": 0.986,
+      "note": "风神 | 4399手枪拟合 (威力=94.55, 穿透=61.0)"
+    },
+    "windmill": {
+      "base_damage": 28.2,
+      "armor_penetration": 0.75,
+      "wall_penetration": 0.45,
+      "max_wall_thickness_cm": 150,
+      "range_falloff_per_meter": 0.99,
+      "note": "纸风车 | 4399手枪拟合 (威力=66.99, 穿透=14.6)"
+    },
+    "windward": {
+      "base_damage": 68.71,
+      "melee_heavy_damage": 129.4,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "定风波 | 4399公式反解 (威力=84.44)"
+    },
+    "wing_knife": {
+      "base_damage": 74.33,
+      "melee_heavy_damage": 103.5,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "千机翎 | 4399公式反解 (威力=81.85)"
+    },
+    "wings_smg": {
+      "base_damage": 28.52,
+      "armor_penetration": 0.6198,
+      "wall_penetration": 0.6997,
+      "max_wall_thickness_cm": 175,
+      "range_falloff_per_meter": 0.987,
+      "note": "岚翼 | 4399冲锋枪拟合 (威力=67.89, 穿透=59.35)"
+    },
+    "wolf_tooth": {
+      "base_damage": 33.29,
+      "melee_heavy_damage": 68.0,
+      "armor_penetration": 0.8168,
+      "wall_penetration": 0.6242,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.998,
+      "note": "狼牙VAL | 4399步枪拟合 (威力=69.65, 穿透=69.72)"
+    },
+    "wolfclaw": {
+      "base_damage": 73.34,
+      "melee_heavy_damage": 85.0,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "狼牙爪 | 4399公式反解 (威力=78.89)"
+    },
+    "wooduan_flag": {
+      "base_damage": 71.92,
+      "melee_heavy_damage": 114.6,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "誓约之帜 | 4399公式反解 (威力=82.96)"
+    },
+    "wuji_rifle": {
+      "base_damage": 33.08,
+      "melee_heavy_damage": 68.0,
+      "armor_penetration": 0.818,
+      "wall_penetration": 0.6248,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.998,
+      "note": "无极 | 4399步枪拟合 (威力=69.58, 穿透=69.8)"
+    },
+    "xm1014": {
+      "base_damage": 24.1,
+      "armor_penetration": 0.8,
+      "wall_penetration": 0.42,
+      "max_wall_thickness_cm": 125,
+      "range_falloff_per_meter": 0.968,
+      "note": "XM1014 | 4399霰弹拟合 (威力=69.28, 弹丸=6)"
+    },
+    "xm1014_ult": {
+      "base_damage": 24.1,
+      "armor_penetration": 0.8,
+      "wall_penetration": 0.42,
+      "max_wall_thickness_cm": 125,
+      "range_falloff_per_meter": 0.968,
+      "note": "XM1014 | 4399霰弹拟合 (威力=69.28, 弹丸=6)"
+    },
+    "xm1014_wolf": {
+      "base_damage": 25.44,
+      "armor_penetration": 0.8,
+      "wall_penetration": 0.42,
+      "max_wall_thickness_cm": 125,
+      "range_falloff_per_meter": 0.968,
+      "note": "XM1014战狼 | 4399霰弹拟合 (威力=69.9, 弹丸=6)"
+    },
+    "xm8": {
+      "base_damage": 32.51,
+      "melee_heavy_damage": 68.0,
+      "armor_penetration": 0.788,
+      "wall_penetration": 0.62,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.998,
+      "note": "XM8 | 4399步枪拟合 (威力=69.38, 穿透=67.8)"
+    },
+    "xm8_4399": {
+      "base_damage": 32.51,
+      "melee_heavy_damage": 68.0,
+      "armor_penetration": 0.788,
+      "wall_penetration": 0.62,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.998,
+      "note": "绿魂 | 4399步枪拟合 (威力=69.38, 穿透=67.8)"
+    },
+    "yinyang_rifle": {
+      "base_damage": 32.51,
+      "melee_heavy_damage": 68.0,
+      "armor_penetration": 0.809,
+      "wall_penetration": 0.62,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.998,
+      "note": "乾坤 | 4399步枪拟合 (威力=69.38, 穿透=69.2)"
+    },
+    "yoyo_ball": {
+      "base_damage": 71.33,
+      "melee_heavy_damage": 117.3,
+      "armor_penetration": 1.0,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "霹雳先锋 | 4399公式反解 (威力=83.23)"
+    },
+    "zhaoyun_rifle": {
+      "base_damage": 32.51,
+      "melee_heavy_damage": 68.0,
+      "armor_penetration": 0.809,
+      "wall_penetration": 0.62,
+      "max_wall_thickness_cm": 200,
+      "range_falloff_per_meter": 0.998,
+      "note": "子龙 | 4399步枪拟合 (威力=69.38, 穿透=69.2)"
     }
   }
 }

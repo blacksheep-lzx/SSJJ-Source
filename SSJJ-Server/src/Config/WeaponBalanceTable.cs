@@ -34,16 +34,16 @@ namespace SSJJ.Server.Config
 
         public float GunHeadMultiplier { get; set; } = 4.0f;
         public float GunChestMultiplier { get; set; } = 1.0f;
-        public float GunStomachMultiplier { get; set; } = 1.2f;
-        public float GunArmMultiplier { get; set; } = 0.9f;
+        public float GunStomachMultiplier { get; set; } = 1.25f;
+        public float GunArmMultiplier { get; set; } = 1.0f;
         public float GunLegMultiplier { get; set; } = 0.75f;
 
-        public float MeleeHeadMultiplier { get; set; } = 1.8f;
+        public float MeleeHeadMultiplier { get; set; } = 4.0f;
         public float MeleeChestMultiplier { get; set; } = 1.0f;
-        public float MeleeStomachMultiplier { get; set; } = 1.0f;
-        public float MeleeArmMultiplier { get; set; } = 0.85f;
-        public float MeleeLegMultiplier { get; set; } = 0.72f;
-        public float MeleeBackstabMultiplier { get; set; } = 1.35f;
+        public float MeleeStomachMultiplier { get; set; } = 1.25f;
+        public float MeleeArmMultiplier { get; set; } = 1.0f;
+        public float MeleeLegMultiplier { get; set; } = 0.75f;
+        public float MeleeBackstabMultiplier { get; set; } = 1.25f;
 
         public void ApplyPatch(CombatDefaultsPatch? patch)
         {

@@ -523,33 +523,36 @@ namespace SSJJ.Server.QuakeServer
 
             if (best != null)
             {
-                // 近战部位倍率：头 1.8x（普通轻击打头有甲~75不秒，重击/重型近战可秒）、胸腹 1.0x、臂 0.85x、腿脚 0.72x（打脚轻击需 3~4 刀）
+                // 对齐官方近战实测部位倍率：头 4.0x、胸 1.0x、腹 1.25x、臂 1.0x、腿脚 0.75x
                 float meleePartMul = tblDef != null
                     ? tblDef.GetMeleePartMultiplier(bestPart)
                     : bestPart switch
                     {
-                        1 => 1.80f,
-                        2 or 3 => 1.0f,
-                        4 or 5 => 0.85f,
-                        6 or 7 => 0.72f,
+                        1 => 4.0f,
+                        2 => 1.0f,
+                        3 => 1.25f,
+                        4 or 5 => 1.0f,
+                        6 or 7 => 0.75f,
                         _ => 1.0f
                     };
 
-                // 背刺加成（水平方向同向攻击，默认 1.35x）
+                // 背刺加成（官方实测背部击中 = 1.25x，仅作用在胸部/躯干正背面命中，不与爆头/腹部叠加）
                 float targetYawRad = best.ViewYaw * MathF.PI / 180f;
                 float tFwdX = MathF.Cos(targetYawRad);
                 float tFwdY = MathF.Sin(targetYawRad);
                 float atkDot = MathF.Cos(yawRad) * tFwdX + MathF.Sin(yawRad) * tFwdY;
-                float backstabMul = atkDot > 0.5f ? (tblDef?.MeleeBackstabMultiplier ?? 1.35f) : 1.0f;
+                float backstabMul = (bestPart == 2 && atkDot > 0.5f)
+                    ? (tblDef?.MeleeBackstabMultiplier ?? 1.25f)
+                    : 1.0f;
 
-                // 有头盔/防弹衣时对头胸腹应用轻微护甲折减（0.90 穿透，贴合官方轻击打头不秒、重击胸头一刀毙命）
-                float armorMul = (bestPart is 1 or 2 or 3 && best.Zhuangjia > 0)
-                    ? (tblDef?.ArmorPenetration ?? 0.90f)
+                // 实测近战与步枪刺刀护甲修正均为 0%（纯近战武器可由 weapon_balance.json 覆盖，步枪刺刀不套用子弹穿甲系数）
+                float armorMul = (bestPart is 1 or 2 or 3 && best.Zhuangjia > 0 && (tblDef?.IsMelee ?? true))
+                    ? (tblDef?.ArmorPenetration ?? 1.00f)
                     : 1.0f;
 
                 int finalMeleeDmg = Math.Max(1, (int)MathF.Round(baseMeleeDmg * meleePartMul * backstabMul * armorMul));
 
-                // 已在上方精确结算近战部位倍率与护甲折减，传入 ignoreArmor: true 避免 G_Combat 再套枪械 4.0x 爆头倍率
+                // 已在上方精确结算近战部位倍率与背刺/护甲，传入 ignoreArmor: true 避免 G_Combat 重复乘算
                 G_Combat.ApplyDamage(best, shooter, finalMeleeDmg, bestPart, shooter.CurrentWeaponName, ignoreArmor: true);
                 return true;
             }

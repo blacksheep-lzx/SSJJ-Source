@@ -49,13 +49,13 @@ namespace SSJJ.Server.QuakeServer
             if (target.InvincibleTime > 0) return;
             if (InterceptDamage?.Invoke(target, attacker, weaponName) == true) return;
 
-            // 对齐 CS/CF/SSJJ 经典部位倍率（HitBoxGroupUtilty: 1=头, 2=胸/颈, 3=腹, 4/5=臂, 6/7=腿/脚）
+            // 对齐官方实测部位倍率（HitBoxGroupUtilty: 1=头 4.0x, 2=胸/颈 1.0x, 3=腹 1.25x, 4/5=臂 1.0x 无甲, 6/7=腿/脚 0.75x 无甲）
             float multiplier = partMultiplierOverride ?? hitPart switch
             {
                 1 => 4.0f,
                 2 => 1.0f,
-                3 => 1.2f,
-                4 or 5 => 0.9f,
+                3 => 1.25f,
+                4 or 5 => 1.0f,
                 6 or 7 => 0.75f,
                 _ => 1.0f
             };

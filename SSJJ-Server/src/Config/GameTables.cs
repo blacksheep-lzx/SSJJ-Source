@@ -117,69 +117,70 @@ namespace SSJJ.Server.Config
 
         public float DefaultBaseDamage => WeaponType switch
         {
-            0 => IsHeavyPistol ? 54f
-               : (IsBurstFire || Name.Contains("glock", StringComparison.OrdinalIgnoreCase) || Name.Contains("93r", StringComparison.OrdinalIgnoreCase) ? 26f : 34f),
-            2 => IsHeavyMelee ? 56f : 46f,
-            5 => Name.Contains("barrett", StringComparison.OrdinalIgnoreCase) || Name.Contains("m107", StringComparison.OrdinalIgnoreCase) ? 145f : 115f,
-            6 => 20f, // per pellet (multiplied by FireBullets, e.g. 6 for xm1014/m3/spas12)
-            10 => 35f,
-            12 => 26f, // submachine guns (WT=12)
-            _ => Name.Contains("barrett", StringComparison.OrdinalIgnoreCase) || Name.Contains("m107", StringComparison.OrdinalIgnoreCase) ? 145f
-               : Name.Contains("awm", StringComparison.OrdinalIgnoreCase) || Name.Contains("awp", StringComparison.OrdinalIgnoreCase) ? 115f
-               : Name.Contains("ak", StringComparison.OrdinalIgnoreCase) || Name.Contains("an94", StringComparison.OrdinalIgnoreCase) ? 37f
-               : 32f
+            0 => IsHeavyPistol ? 51.5f
+               : (IsBurstFire || Name.Contains("glock", StringComparison.OrdinalIgnoreCase) || Name.Contains("93r", StringComparison.OrdinalIgnoreCase) ? 25f : 29.5f),
+            2 => IsHeavyMelee ? 72f : 48f,
+            5 => Name.Contains("barrett", StringComparison.OrdinalIgnoreCase) || Name.Contains("m107", StringComparison.OrdinalIgnoreCase) ? 180f : 114.25f,
+            6 => 25f, // per pellet (multiplied by FireBullets, e.g. 6 for m3/m1887/jackhammer)
+            10 => 31.5f,
+            12 => 22.5f, // submachine guns (WT=12)
+            _ => Name.Contains("barrett", StringComparison.OrdinalIgnoreCase) || Name.Contains("m107", StringComparison.OrdinalIgnoreCase) ? 180f
+               : Name.Contains("awm", StringComparison.OrdinalIgnoreCase) || Name.Contains("awp", StringComparison.OrdinalIgnoreCase) ? 114.25f
+               : Name.Contains("ak", StringComparison.OrdinalIgnoreCase) || Name.Contains("an94", StringComparison.OrdinalIgnoreCase) ? 35f
+               : 32.5f
         };
 
         public float DefaultMeleeHeavyDamage => IsMelee
-            ? (IsHeavyMelee ? 125f : 112f)
-            : 105f; // 步枪刺刀右键重击
+            ? (IsHeavyMelee ? 135f : 85f)
+            : 68f; // 步枪刺刀右键默认（荣耀系由 weapon_balance.json 覆盖为 134）
 
         public float DefaultArmorPenetration => WeaponType switch
         {
-            2 => 0.90f,
-            5 => Name.Contains("barrett", StringComparison.OrdinalIgnoreCase) || Name.Contains("m107", StringComparison.OrdinalIgnoreCase) ? 0.98f : 0.95f,
-            10 => 0.76f,
-            12 => 0.60f,
-            1 => AttackType.Contains("Submachine", StringComparison.OrdinalIgnoreCase) ? 0.60f
-               : (Name.Contains("ak", StringComparison.OrdinalIgnoreCase) || Name.Contains("an94", StringComparison.OrdinalIgnoreCase) ? 0.78f : 0.72f),
-            0 => IsHeavyPistol ? 0.82f
-               : (IsBurstFire || Name.Contains("glock", StringComparison.OrdinalIgnoreCase) ? 0.55f : 0.62f),
-            6 => 0.55f,
-            _ => 0.70f
+            2 => 1.00f, // 实测近战与刺刀无视护甲（护甲修正 0%）
+            5 => Name.Contains("barrett", StringComparison.OrdinalIgnoreCase) || Name.Contains("m107", StringComparison.OrdinalIgnoreCase) ? 1.00f : 0.95f,
+            10 => 0.70f,
+            12 => 0.62f,
+            1 => AttackType.Contains("Submachine", StringComparison.OrdinalIgnoreCase) ? 0.62f
+               : (Name.Contains("ar15", StringComparison.OrdinalIgnoreCase) ? 0.75f : 0.80f),
+            0 => IsHeavyPistol ? 0.725f : 0.75f,
+            6 => 0.80f,
+            _ => 0.75f
         };
 
         public float DefaultWallPenetrationPower => WeaponType switch
         {
-            5 => Name.Contains("barrett", StringComparison.OrdinalIgnoreCase) || Name.Contains("m107", StringComparison.OrdinalIgnoreCase) ? 0.85f : 0.75f,
-            10 => 0.68f,
-            12 => 0.42f,
-            1 => AttackType.Contains("Submachine", StringComparison.OrdinalIgnoreCase) ? 0.42f : 0.62f,
-            0 => IsHeavyPistol ? 0.58f : 0.40f,
-            6 => 0.28f,
-            _ => 0.50f
+            5 => Name.Contains("barrett", StringComparison.OrdinalIgnoreCase) || Name.Contains("m107", StringComparison.OrdinalIgnoreCase) ? 0.88f : 0.71f,
+            10 => 0.60f,
+            12 => 0.70f,
+            1 => AttackType.Contains("Submachine", StringComparison.OrdinalIgnoreCase) ? 0.70f
+               : (Name.Contains("m4", StringComparison.OrdinalIgnoreCase) ? 0.76f : 0.62f),
+            0 => IsHeavyPistol ? 0.65f : 0.54f,
+            6 => 0.42f,
+            _ => 0.60f
         };
 
         public float DefaultMaxWallThicknessCm => WeaponType switch
         {
-            5 => Name.Contains("barrett", StringComparison.OrdinalIgnoreCase) || Name.Contains("m107", StringComparison.OrdinalIgnoreCase) ? 150f : 110f,
-            10 => 80f,
-            12 => 32f,
-            1 => AttackType.Contains("Submachine", StringComparison.OrdinalIgnoreCase) ? 32f : 65f,
-            0 => IsHeavyPistol ? 55f : 28f,
-            6 => 18f,
+            5 => Name.Contains("barrett", StringComparison.OrdinalIgnoreCase) || Name.Contains("m107", StringComparison.OrdinalIgnoreCase) ? 300f : 220f,
+            10 => 200f,
+            12 => 175f,
+            1 => AttackType.Contains("Submachine", StringComparison.OrdinalIgnoreCase) ? 175f
+               : (Name.Contains("m4", StringComparison.OrdinalIgnoreCase) ? 220f : 200f),
+            0 => IsHeavyPistol ? 180f : 150f,
+            6 => 125f,
             _ => 0f
         };
 
         public float DefaultRangeFalloffPerMeter => WeaponType switch
         {
-            5 => 0.9985f,
-            10 => 0.9955f,
-            12 => 0.988f,
-            1 => AttackType.Contains("Submachine", StringComparison.OrdinalIgnoreCase) ? 0.988f
-               : (Name.Contains("ak", StringComparison.OrdinalIgnoreCase) ? 0.996f : 0.995f),
-            0 => IsHeavyPistol ? 0.992f : 0.985f,
-            6 => 0.960f,
-            _ => 0.994f
+            5 => Name.Contains("barrett", StringComparison.OrdinalIgnoreCase) || Name.Contains("m107", StringComparison.OrdinalIgnoreCase) ? 0.9995f : 0.9988f,
+            10 => 0.992f,
+            12 => 0.987f,
+            1 => AttackType.Contains("Submachine", StringComparison.OrdinalIgnoreCase) ? 0.987f
+               : (Name.Contains("ar15", StringComparison.OrdinalIgnoreCase) ? 0.992f : 0.9965f),
+            0 => IsHeavyPistol ? 0.988f : 0.990f,
+            6 => 0.968f,
+            _ => 0.995f
         };
     }
 
