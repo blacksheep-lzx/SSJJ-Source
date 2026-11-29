@@ -147,6 +147,21 @@ internal static class CombatAnimation
             case TORSO_END_RELOAD:
                 return idleState;
 
+            case TORSO_GRENADE_START:
+                return TORSO_GRENADE_READLY;
+
+            case TORSO_GRENADE_ATTACK:
+                if (player.CurrentClip > 0 && tables != null)
+                {
+                    int raiseDuration = tables.GetViewAnimationDuration(player.CurrentWeaponName, nameof(TORSO_RAISE));
+                    if (raiseDuration > 0)
+                    {
+                        nextDuration = raiseDuration;
+                        return TORSO_RAISE;
+                    }
+                }
+                return idleState;
+
             default:
                 return idleState;
         }

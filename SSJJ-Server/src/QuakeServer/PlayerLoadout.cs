@@ -108,6 +108,7 @@ public sealed class PlayerLoadout
         player.SpecialMode = weapon.SpecialMode;
         player.BurstShotsRemaining = 0;
         player.BurstNextShotTime = 0;
+        player.PendingPostThrowSwitchTime = 0;
         player.RecoilRunUpMax = false;
         player.PunchYaw = 0f;
         player.PunchPitch = 0f;

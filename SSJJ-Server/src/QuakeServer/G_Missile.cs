@@ -26,6 +26,7 @@ public sealed class G_Missile
         public Vector3f Position = position;
         public Vector3f Velocity = velocity;
         public float FuseSec = 2.5f;
+        public Vector3f? LastGroundPoint;
     }
 
     private readonly record struct Impact(Vector3f Position, Vector3f Normal);
@@ -77,7 +78,37 @@ public sealed class G_Missile
         _smokeClouds.Clear();
     }
 
-    public void Tick(float dt, IReadOnlyList<PlayerBasicInfo> players, OfficialPhysicsWorld? physicsWorld = null)
+    public bool IsLineBlockedBySmoke(float x1, float y1, float z1, float x2, float y2, float z2) =>
+        IsLineBlockedBySmoke(x1, y1, z1, x2, y2, z2, 190f);
+
+    public bool IsLineBlockedBySmoke(float x1, float y1, float z1, float x2, float y2, float z2, float radius)
+    {
+        if (_smokeClouds.Count == 0) return false;
+        float dx = x2 - x1;
+        float dy = y2 - y1;
+        float dz = z2 - z1;
+        float lenSq = dx * dx + dy * dy + dz * dz;
+        float radiusSq = radius * radius;
+
+        for (int i = 0; i < _smokeClouds.Count; i++)
+        {
+            var center = _smokeClouds[i].Scene.Position;
+            float cx = center.X;
+            float cy = center.Y;
+            float cz = center.Z + 80f;
+
+            float t = lenSq > 1e-4f
+                ? Math.Clamp(((cx - x1) * dx + (cy - y1) * dy + (cz - z1) * dz) / lenSq, 0f, 1f)
+                : 0f;
+            float px = x1 + dx * t - cx;
+            float py = y1 + dy * t - cy;
+            float pz = z1 + dz * t - cz;
+            if (px * px + py * py + pz * pz <= radiusSq) return true;
+        }
+        return false;
+    }
+
+    public void Tick(float dt, IReadOnlyList<PlayerBasicInfo> players, OfficialPhysicsWorld? physicsWorld = null, bool freeForAll = false)
     {
         for (int i = _smokeClouds.Count - 1; i >= 0; i--)
         {
@@ -89,6 +120,10 @@ public sealed class G_Missile
             var missile = _activeMissiles[i];
             float step = missile.FuseSec > 0f ? MathF.Min(dt, missile.FuseSec) : dt;
             Impact? impact = Move(missile, step, physicsWorld);
+            if (impact is { Normal.Z: > 0f })
+            {
+                missile.LastGroundPoint = impact.Value.Position;
+            }
             missile.FuseSec -= dt;
             if (physicsWorld?.IsBelowScene(missile.Position.Z) == true)
             {
@@ -96,10 +131,15 @@ public sealed class G_Missile
                 continue;
             }
 
-            if (missile.FuseSec <= 0f && (missile.Effect != GrenadeEffect.Smoke || impact is { Normal.Z: > 0f }))
+            bool readyToDetonate = missile.FuseSec <= 0f
+                && (missile.Effect != GrenadeEffect.Smoke
+                    || impact is { Normal.Z: > 0f }
+                    || missile.Velocity.Length() < 40f
+                    || missile.FuseSec <= -1.5f);
+            if (readyToDetonate)
             {
                 _activeMissiles.RemoveAt(i);
-                Detonate(missile, impact, players, physicsWorld);
+                Detonate(missile, impact, players, physicsWorld, freeForAll);
                 continue;
             }
 
@@ -158,7 +198,7 @@ public sealed class G_Missile
         flight.Pitch = -MathF.Atan2(missile.Velocity.Z, missile.Velocity.Length2D()) * 180f / MathF.PI;
     }
 
-    private void Detonate(Missile missile, Impact? impact, IReadOnlyList<PlayerBasicInfo> players, OfficialPhysicsWorld? physicsWorld)
+    private void Detonate(Missile missile, Impact? impact, IReadOnlyList<PlayerBasicInfo> players, OfficialPhysicsWorld? physicsWorld, bool freeForAll)
     {
         var position = missile.Position;
         var owner = players.FirstOrDefault(player => player.Id == missile.OwnerId);
@@ -171,6 +211,7 @@ public sealed class G_Missile
         OnGrenadeExploded?.Invoke(new GrenadeExplosionEventData
         {
             ThrowerId = missile.OwnerId,
+            ThrowerTeam = owner?.Team ?? -1,
             EffectId = effectId,
             WeaponName = missile.Flight.WeaponName,
             PosX = position.X,
@@ -182,22 +223,70 @@ public sealed class G_Missile
 
         if (missile.Effect == GrenadeEffect.Smoke)
         {
-            var surface = impact!.Value.Position;
+            var surface = impact?.Position ?? missile.LastGroundPoint ?? ResolveGroundSurface(position, physicsWorld);
             _smokeClouds.Add(new SmokeCloud(new SceneSmokeData(SV_Snapshot.AllocTempEntityId(), surface)));
+        }
+        else if (missile.Effect == GrenadeEffect.Flash)
+        {
+            ApplyFlashBlindness(missile, players, physicsWorld);
         }
         else if (missile.Effect == GrenadeEffect.Blast)
         {
-            ApplySplashDamage(missile, owner, players, physicsWorld);
+            ApplySplashDamage(missile, owner, players, physicsWorld, freeForAll);
+        }
+    }
+
+    private static Vector3f ResolveGroundSurface(Vector3f position, OfficialPhysicsWorld? physicsWorld)
+    {
+        if (physicsWorld?.IsReady == true
+            && physicsWorld.TraceRayWithNormal(position.X, position.Y, position.Z + 8f,
+                position.X, position.Y, position.Z - 160f,
+                out _, out float hx, out float hy, out float hz, out _, out _, out _))
+        {
+            return new Vector3f(hx, hy, hz);
+        }
+        return position;
+    }
+
+    private static void ApplyFlashBlindness(Missile missile, IReadOnlyList<PlayerBasicInfo> players, OfficialPhysicsWorld? physicsWorld)
+    {
+        const float maxFlashRadius = 1500f;
+        var pos = missile.Position;
+        foreach (var player in players)
+        {
+            if (player.IsDead || !player.IsBot) continue;
+            var eye = new Vector3f(player.PosX, player.PosY, player.PosZ + player.ViewHeight - 4f);
+            var toFlash = pos - eye;
+            float dist = toFlash.Length();
+            if (dist > maxFlashRadius || dist < 1e-3f) continue;
+
+            if (physicsWorld?.IsReady == true
+                && !physicsWorld.TraceRayClear(pos.X, pos.Y, pos.Z + 8f, eye.X, eye.Y, eye.Z, out _))
+            {
+                continue;
+            }
+
+            float yawRad = player.ViewYaw * MathF.PI / 180f;
+            float pitchRad = player.ViewPitch * MathF.PI / 180f;
+            var forward = new Vector3f(MathF.Cos(yawRad) * MathF.Cos(pitchRad),
+                MathF.Sin(yawRad) * MathF.Cos(pitchRad), -MathF.Sin(pitchRad));
+            float dot = Vector3f.Dot(forward, toFlash * (1f / dist));
+            float atten = Math.Clamp(1f - dist / maxFlashRadius, 0.15f, 1f);
+            float blindSec = dot > 0.2f ? Math.Clamp(4.5f * atten, 1.0f, 4.5f) : Math.Clamp(1.2f * atten, 0.3f, 1.2f);
+            player.BlindRemainSec = Math.Max(player.BlindRemainSec, blindSec);
         }
     }
 
     private static void ApplySplashDamage(Missile missile, PlayerBasicInfo? owner, IReadOnlyList<PlayerBasicInfo> players,
-        OfficialPhysicsWorld? physicsWorld)
+        OfficialPhysicsWorld? physicsWorld, bool freeForAll)
     {
         var position = missile.Position;
         foreach (var player in players)
         {
             if (player.IsDead) continue;
+            // 非 FFA 过滤队友友伤，保留自身自伤（对齐官方手雷规则）
+            if (!freeForAll && owner != null && player.Id != owner.Id && player.Team == owner.Team) continue;
+
             var delta = new Vector3f(player.PosX, player.PosY, player.PosZ + 90f) - position;
             float distance = delta.Length();
             if (distance > SPLASH_RADIUS) continue;

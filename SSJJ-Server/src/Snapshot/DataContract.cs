@@ -118,6 +118,8 @@ namespace SSJJ.Server.Snapshot
         public bool SpecialMode { get; set; } = false;
         public int BurstShotsRemaining { get; set; } = 0;
         public int BurstNextShotTime { get; set; } = 0;
+        public int PendingPostThrowSwitchTime { get; set; } = 0;
+        public float BlindRemainSec { get; set; } = 0f;
         public long NextSkillTimer { get; set; } = 0;
         public long ReloadEndTime { get; set; } = 0;
         public bool IsStartReload { get; set; } = false;
@@ -172,6 +174,7 @@ namespace SSJJ.Server.Snapshot
     {
         public int EntityId { get; } = SV_Snapshot.AllocTempEntityId();
         public int ThrowerId { get; set; }
+        public int ThrowerTeam { get; set; } = -1;
         public int EffectId { get; set; } = 4;
         public string WeaponName { get; set; } = "grenade";
         public int WeaponTid { get; set; } = 10; // 手雷

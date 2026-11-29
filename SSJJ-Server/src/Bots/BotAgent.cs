@@ -151,6 +151,7 @@ namespace SSJJ.Server.Bots
             Snap.Hp = Snap.MaxHp > 0 ? Snap.MaxHp : 100;
             Snap.Zhuangjia = 100;
             Snap.Hudun = 0;
+            Snap.BlindRemainSec = 0f;
             Snap.LifeBarSeq++;
 
             Physics.Position = new Vector3f(sx, sy, sz);
@@ -187,10 +188,11 @@ namespace SSJJ.Server.Bots
             _burstCooldown = 0f;
         }
 
-        public void Tick(float dt, List<PlayerBasicInfo> allEntities, bool allowRespawn, float[]? objectivePoint = null, int serverTimeMs = 0, bool isBiohazardMode = false)
+        public void Tick(float dt, List<PlayerBasicInfo> allEntities, bool allowRespawn, float[]? objectivePoint = null, int serverTimeMs = 0, bool isBiohazardMode = false, Func<float, float, float, float, float, float, bool>? isSmokeBlocked = null)
         {
             int frameMs = Math.Max(1, (int)(dt * 1000f));
             Snap.ClientTime += frameMs;
+            if (Snap.BlindRemainSec > 0f) Snap.BlindRemainSec = Math.Max(0f, Snap.BlindRemainSec - dt);
 
             if (Snap.IsDead)
             {
@@ -233,8 +235,10 @@ namespace SSJJ.Server.Bots
 
                 if (distSq < bestVisibleDistSq)
                 {
-                    bool vis = _officialPhysics == null || !_officialPhysics.IsReady ||
-                               _officialPhysics.TraceRayClear(Snap.PosX, Snap.PosY, muzzleZ, e.PosX, e.PosY, BodyAimZ(e), out _);
+                    bool vis = Snap.BlindRemainSec <= 0f
+                        && (_officialPhysics == null || !_officialPhysics.IsReady ||
+                            _officialPhysics.TraceRayClear(Snap.PosX, Snap.PosY, muzzleZ, e.PosX, e.PosY, BodyAimZ(e), out _))
+                        && !(isSmokeBlocked?.Invoke(Snap.PosX, Snap.PosY, muzzleZ, e.PosX, e.PosY, BodyAimZ(e)) ?? false);
                     if (vis)
                     {
                         bestVisibleDistSq = distSq;
@@ -283,8 +287,10 @@ namespace SSJJ.Server.Bots
                 float desiredYaw = (float)(Math.Atan2(dy, dx) * 180.0 / Math.PI);
                 float desiredPitch = -(float)(Math.Atan2(dz, Math.Max(1f, dist2D)) * 180.0 / Math.PI);
 
-                bool hasLos = _officialPhysics == null || !_officialPhysics.IsReady ||
-                              _officialPhysics.TraceRayClear(Snap.PosX, Snap.PosY, muzzleZ, bestTarget.PosX, bestTarget.PosY, targetZ, out _);
+                bool hasLos = Snap.BlindRemainSec <= 0f
+                    && (_officialPhysics == null || !_officialPhysics.IsReady ||
+                        _officialPhysics.TraceRayClear(Snap.PosX, Snap.PosY, muzzleZ, bestTarget.PosX, bestTarget.PosY, targetZ, out _))
+                    && !(isSmokeBlocked?.Invoke(Snap.PosX, Snap.PosY, muzzleZ, bestTarget.PosX, bestTarget.PosY, targetZ) ?? false);
                 if (!hasLos || bestTarget.Id != _visibleTargetId)
                 {
                     _visibleTargetId = hasLos ? bestTarget.Id : 0;

@@ -238,6 +238,7 @@ namespace SSJJ.Server.Snapshot
                             Y = exp.PosY,
                             Z = exp.PosZ,
                             OwnerId = exp.ThrowerId,
+                            Team = exp.ThrowerTeam,
                             Scale = new Vector3DData { X = 1f, Y = 1f, Z = 1f }
                         },
                         ResTypeID = 0,
@@ -245,7 +246,8 @@ namespace SSJJ.Server.Snapshot
                         CollisionPoint = new Vector3DData { X = point.X, Y = point.Y, Z = point.Z },
                         CollisionNormal = new Vector3DData { X = normal.X, Y = normal.Y, Z = normal.Z },
                         HaveBulletHole = exp.CollisionPoint.HasValue,
-                        TimeRate = 1f
+                        TimeRate = 1f,
+                        Color = 0
                     };
                     WriteEntity(ms, 5, SerializeProto(ge));
                 }

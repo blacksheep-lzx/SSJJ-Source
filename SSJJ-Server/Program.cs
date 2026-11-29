@@ -788,6 +788,8 @@ namespace SSJJ.Server
                             p.RecoilRunUpMax = false;
                             p.Fov = p.LastFov = 90;
                             p.ResumeZoom = false;
+                            p.PendingPostThrowSwitchTime = 0;
+                            p.BlindRemainSec = 0f;
                             if (modeCoord.IsWeaponMaster || modeCoord.IsFlyKnife)
                             {
                                 var curDef = tables.GetWeapon(p.CurrentWeaponName);
@@ -826,7 +828,7 @@ namespace SSJJ.Server
                 }
 
                 skillSystem.Tick(dt, now, allEntities, tcp);
-                missileSys.Tick(dt, allEntities, officialPhysics);
+                missileSys.Tick(dt, allEntities, officialPhysics, freeForAll);
 
                 // Tick Bots & Game Mode only after client has finished loading and spawned (or in headless test mode)
                 if (cfg.Headless || (tcp.IsClientSpawned && humanList.Count > 0))
@@ -842,7 +844,7 @@ namespace SSJJ.Server
                             tcp.BroadcastBioMessage(BioMessageType.RESURRECTION, bot.Name);
                         }
                         float[]? obj = modeCoord.GetBotObjectiveFor(bot);
-                        bot.Tick(dt, allEntities, modeCoord.AllowRespawn, obj, curMs, isBioMode);
+                        bot.Tick(dt, allEntities, modeCoord.AllowRespawn, obj, curMs, isBioMode, missileSys.IsLineBlockedBySmoke);
                         officialPhysics.SetPlayerDead(bot.Id, bot.Snap.IsDead);
                     }
 
@@ -1247,6 +1249,9 @@ namespace SSJJ.Server
             int requestedSlot = cmd.WeaponSlot;
             int sourceSlot = requestedSlot;
             int slot;
+            var activeLoadout = p.Loadout ?? human.Loadout;
+            human.Loadout = activeLoadout;
+
             int weaponIndex;
             if (meleeOnly)
             {
@@ -1257,7 +1262,7 @@ namespace SSJJ.Server
             else if (requestedSlot == 5)
             {
                 var grenadeBag = bags[Math.Clamp(bagId - 1, 0, bags.Count - 1)];
-                sourceSlot = FindNextThrowableSlot(grenadeBag, p.CurrentWeapon == 4 ? p.CurrentWeaponIndex : -1);
+                sourceSlot = FindNextThrowableSlot(activeLoadout, bagId, grenadeBag, p.CurrentWeapon == 4 ? p.CurrentWeaponIndex : -1);
                 if (sourceSlot == 0) return;
                 slot = 4;
                 weaponIndex = sourceSlot switch { 6 => 1, 7 => 2, _ => 0 };
@@ -1281,12 +1286,16 @@ namespace SSJJ.Server
                 slot = requestedSlot == 7 ? 4 : requestedSlot;
                 weaponIndex = slot == 4 ? (requestedSlot == 7 ? 2 : 0) : slot;
                 sourceSlot = requestedSlot;
+                if (slot == 4 && activeLoadout.Get(bagId, sourceSlot) is { Clip: <= 0 })
+                {
+                    var grenadeBag = bags[Math.Clamp(bagId - 1, 0, bags.Count - 1)];
+                    sourceSlot = FindNextThrowableSlot(activeLoadout, bagId, grenadeBag, p.CurrentWeapon == 4 ? p.CurrentWeaponIndex : -1);
+                    if (sourceSlot == 0) return;
+                    weaponIndex = sourceSlot switch { 6 => 1, 7 => 2, _ => 0 };
+                }
             }
 
             if (bagId == p.CurrentBagId && slot == p.CurrentWeapon && weaponIndex == p.CurrentWeaponIndex) return;
-
-            var activeLoadout = p.Loadout ?? human.Loadout;
-            human.Loadout = activeLoadout;
 
             if (slot == 5)
             {
@@ -1313,13 +1322,21 @@ namespace SSJJ.Server
             }
         }
 
-        private static int FindNextThrowableSlot(BagSlotConfig bag, int currentIndex)
+        private static int FindNextThrowableSlot(PlayerLoadout? loadout, int bagId, BagSlotConfig? bag, int currentIndex)
         {
             for (int step = 1; step <= 3; step++)
             {
                 int index = (currentIndex + step + 3) % 3;
                 int slot = index switch { 1 => 6, 2 => 7, _ => 4 };
-                if (!string.IsNullOrWhiteSpace(bag.GetSlotWeapon(slot))) return slot;
+                if (loadout != null)
+                {
+                    var carried = loadout.Get(bagId, slot);
+                    if (carried != null && carried.Clip > 0) return slot;
+                }
+                else if (bag != null && !string.IsNullOrWhiteSpace(bag.GetSlotWeapon(slot)))
+                {
+                    return slot;
+                }
             }
             return 0;
         }
@@ -1442,24 +1459,84 @@ namespace SSJJ.Server
                 PlayerPredictionEngine.StepReload(p, wDef, isReload || (p.CurrentClip <= 0 && !p.IsStartReload), isAttack, tables);
             }
 
+            // Auto-switch away from empty throwable slot once the throw animation finishes
+            if (p.PendingPostThrowSwitchTime > 0 && p.ClientTime >= p.PendingPostThrowSwitchTime)
+            {
+                p.PendingPostThrowSwitchTime = 0;
+                if (p.CurrentWeapon == 4 && p.CurrentClip <= 0 && !p.IsDead && p.Loadout != null)
+                {
+                    bool switched = false;
+                    foreach (int fallbackSlot in new[] { 1, 2, 3 })
+                    {
+                        if (p.Loadout.Switch(p, p.CurrentBagId, fallbackSlot, fallbackSlot, fallbackSlot, tables, playRaise: true, savePrevious: true))
+                        {
+                            wDef = tables.GetWeapon(p.CurrentWeaponName);
+                            switched = true;
+                            break;
+                        }
+                    }
+                    if (!switched)
+                    {
+                        int nextThrowSlot = FindNextThrowableSlot(p.Loadout, p.CurrentBagId, null, p.CurrentWeaponIndex);
+                        if (nextThrowSlot > 0)
+                        {
+                            int nextIdx = nextThrowSlot switch { 6 => 1, 7 => 2, _ => 0 };
+                            if (p.Loadout.Switch(p, p.CurrentBagId, nextThrowSlot, 4, nextIdx, tables, playRaise: true, savePrevious: true))
+                            {
+                                wDef = tables.GetWeapon(p.CurrentWeaponName);
+                            }
+                        }
+                    }
+                }
+            }
+
             bool didFire = false;
             bool isMelee = p.CurrentWeapon == 3 || wDef.IsMelee;
             bool isMeleeSecondary = isAttack2 && (isMelee || wDef.HasMeleeSecondary);
-            if (isAttack && wDef.IsThrowable && !wDef.Name.Equals("c4", StringComparison.OrdinalIgnoreCase)
-                && p.CurrentClip > 0 && p.ClientTime >= p.NextAttackTimer)
+            if (wDef.IsThrowable && !wDef.Name.Equals("c4", StringComparison.OrdinalIgnoreCase))
             {
-                p.CurrentClip = Math.Max(0, p.CurrentClip - Math.Max(1, wDef.ClipPerShot));
-                p.NextAttackTimer = p.ClientTime + wDef.AttackIntervalMs;
-                missileSys.SpawnGrenade(p, weaponName: wDef.Name, weaponType: wDef.WeaponType);
-                p.ViewAnim = 23;
-                p.LeftViewAnim = p.SpecialMode ? 23 : 13;
-                p.ViewAnimSpeed = 1f;
-                p.ViewAnimRemainMs = tables.GetViewAnimationDuration(wDef.Name, "TORSO_THROW");
-                p.TorsoAnim = 23;
-                p.TorsoAnimStartTime = G_Combat.CurrentServerTimeMs;
-                p.TorsoAnimRemainMs = tables.GetTorsoAnimationDuration(p.Career, wDef, "TORSO_THROW");
-                p.CanChangeBag = false;
-                didFire = true;
+                if (isAttack && p.CurrentClip > 0 && p.ShotsFired == 0 && p.ClientTime >= p.NextAttackTimer
+                    && p.ViewAnim is not (21 or 22 or 23))
+                {
+                    // BaseBombLeftFireAction: 拉环进入 21 (TORSO_GRENADE_START) -> 自动过渡 22 (TORSO_GRENADE_READLY)
+                    p.ShotsFired = 1;
+                    int startDur = tables.GetViewAnimationDuration(wDef.Name, "TORSO_GRENADE_START");
+                    if (startDur <= 0) startDur = 533;
+                    p.ViewAnim = 21;
+                    p.LeftViewAnim = 13;
+                    p.ViewAnimSpeed = 1f;
+                    p.ViewAnimRemainMs = startDur;
+                    int torsoStartDur = tables.GetTorsoAnimationDuration(p.Career, wDef, "TORSO_GRENADE_START");
+                    p.TorsoAnim = 21;
+                    p.TorsoAnimStartTime = G_Combat.CurrentServerTimeMs;
+                    p.TorsoAnimRemainMs = torsoStartDur > 0 ? torsoStartDur : startDur;
+                }
+                else if (!isAttack && p.ViewAnim == 22 && p.ShotsFired >= 1 && p.CurrentClip > 0)
+                {
+                    // BombFrameAction: 握持就绪(22)且松开左键 -> 投出并播放 23 (TORSO_GRENADE_ATTACK)
+                    p.ShotsFired = 0;
+                    p.CurrentClip = Math.Max(0, p.CurrentClip - Math.Max(1, wDef.ClipPerShot));
+                    int throwDur = tables.GetViewAnimationDuration(wDef.Name, "TORSO_GRENADE_ATTACK");
+                    if (throwDur <= 0) throwDur = 666;
+                    int raiseDur = tables.GetViewAnimationDuration(wDef.Name, "TORSO_RAISE");
+                    p.NextAttackTimer = p.ClientTime + throwDur + raiseDur;
+                    missileSys.SpawnGrenade(p, weaponName: wDef.Name, weaponType: wDef.WeaponType);
+                    p.ViewAnim = 23;
+                    p.LeftViewAnim = 13;
+                    p.ViewAnimSpeed = 1f;
+                    p.ViewAnimRemainMs = throwDur;
+                    int torsoThrowDur = tables.GetTorsoAnimationDuration(p.Career, wDef, "TORSO_GRENADE_ATTACK");
+                    p.TorsoAnim = 23;
+                    p.TorsoAnimStartTime = G_Combat.CurrentServerTimeMs;
+                    p.TorsoAnimRemainMs = torsoThrowDur > 0 ? torsoThrowDur : throwDur;
+                    p.CanChangeBag = false;
+                    p.Loadout?.SaveEquipped(p);
+                    if (p.CurrentClip <= 0)
+                    {
+                        p.PendingPostThrowSwitchTime = p.ClientTime + throwDur;
+                    }
+                    didFire = true;
+                }
             }
             else if (p.BurstShotsRemaining > 0 && wDef.IsBurstFire && p.SpecialMode && !p.IsStartReload && p.ReloadEndTime == 0)
             {
@@ -1590,7 +1667,8 @@ namespace SSJJ.Server
                 p.NextAttackTimer = savedNextAtk;
                 p.NextSecondaryAttackTimer = savedNextSecAtk;
             }
-            else if (!isAttack && (!isAttack2 || wDef.IsColt1873) && p.BurstShotsRemaining == 0)
+            else if (!isAttack && (!isAttack2 || wDef.IsColt1873) && p.BurstShotsRemaining == 0
+                && !(wDef.IsThrowable && p.ShotsFired > 0))
             {
                 PlayerPredictionEngine.StepWeaponIdleAndAccuracy(p, wDef, isAttackDown: false, fired: false, isSecondary: false);
             }
