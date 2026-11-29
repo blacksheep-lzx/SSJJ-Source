@@ -508,7 +508,7 @@ namespace SSJJ.Server
                 var victim = allEntities.Find(p => p.Id == evt.VictimId);
                 if (victim != null)
                 {
-                    if (!modeCoord.MatchOver && humans.ContainsKey(victim.Id)) weaponDrops?.DropOnDeath(victim);
+                    if (!modeCoord.MatchOver && humans.ContainsKey(victim.Id)) weaponDrops?.DropOnDeath(victim, officialPhysics);
                     positionHistory?.RemovePlayer(victim.Id);
                     victim.Deaths++;
                     officialPhysics.SetPlayerDead(victim.Id, true);
@@ -650,7 +650,7 @@ namespace SSJJ.Server
                             bool dropped = weaponDrops != null && !modeCoord.MatchOver
                                 && (cmd.Buttons & (ButtonConstant.ThrowWeapon | ButtonConstant.Attack2)) == ButtonConstant.ThrowWeapon
                                 && (prevButtons & ButtonConstant.ThrowWeapon) == 0
-                                && weaponDrops.DropEquipped(human.Player);
+                                && weaponDrops.DropEquipped(human.Player, officialPhysics);
                             if (dropped) human.Player.CanChangeBag = false;
 
                             if (!dropped && !modeCoord.IsWeaponMaster && !modeCoord.IsFlyKnife
@@ -851,6 +851,7 @@ namespace SSJJ.Server
 
                 skillSystem.Tick(dt, now, allEntities, tcp);
                 missileSys.Tick(dt, allEntities, officialPhysics, freeForAll);
+                weaponDrops?.Tick(dt, officialPhysics);
 
                 // Tick Bots & Game Mode only after client has finished loading and spawned (or in headless test mode)
                 if (cfg.Headless || (tcp.IsClientSpawned && humanList.Count > 0))
@@ -1547,7 +1548,7 @@ namespace SSJJ.Server
                     if (throwDur <= 0) throwDur = 666;
                     int raiseDur = tables.GetViewAnimationDuration(wDef.Name, "TORSO_RAISE");
                     p.NextAttackTimer = p.ClientTime + throwDur + raiseDur;
-                    missileSys.SpawnGrenade(p, weaponName: wDef.Name, weaponType: wDef.WeaponType);
+                    missileSys.SpawnGrenade(p, weaponName: wDef.Name, weaponType: wDef.WeaponType, physicsWorld: officialPhysics);
                     p.ViewAnim = 23;
                     p.LeftViewAnim = 13;
                     p.ViewAnimSpeed = 1f;

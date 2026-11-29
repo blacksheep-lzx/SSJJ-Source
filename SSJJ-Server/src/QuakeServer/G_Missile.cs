@@ -6,15 +6,16 @@ namespace SSJJ.Server.QuakeServer;
 
 public sealed class G_Missile
 {
-    public const float GRAVITY = 800f;
+    // 官方 SceneMoveData.worldGravity = 2032 cm/s²；CS/SSJJ 手雷重力系数约 0.55x (~1120 cm/s²)
+    public const float GRAVITY = 1120f;
     public const float BOUNCE_RESTITUTION = 0.45f;
-    public const float GROUND_FRICTION = 0.65f;
+    public const float GROUND_FRICTION = 0.70f;
     public const float SPLASH_RADIUS = 320f;
     public const int MAX_SPLASH_DAMAGE = 105;
     // The smoke_area wrapper points at yanwudan, whose non-looping ParticleSystems run for this duration.
     public const float SmokeDurationSec = 20.046667f;
     private const float SurfaceClearance = 4f;
-    private const float RestSpeed = 30f;
+    private const float RestSpeed = 50f;
 
     private enum GrenadeEffect { Blast, Flash, Smoke }
 
@@ -44,14 +45,54 @@ public sealed class G_Missile
     public IEnumerable<SceneWeaponDrop> FlyingWeapons => _activeMissiles.Select(missile => missile.Flight);
     public IEnumerable<SceneSmokeData> SmokeClouds => _smokeClouds.Select(cloud => cloud.Scene);
 
-    public void SpawnGrenade(PlayerBasicInfo thrower, float speed = 750f, string weaponName = "grenade", int weaponType = 3)
+    public void SpawnGrenade(PlayerBasicInfo thrower, float speed = 0f, string weaponName = "grenade", int weaponType = 3, OfficialPhysicsWorld? physicsWorld = null)
     {
         if (thrower.IsDead) return;
         float yaw = thrower.ViewYaw * MathF.PI / 180f;
         float pitch = thrower.ViewPitch * MathF.PI / 180f;
-        var position = new Vector3f(thrower.PosX, thrower.PosY, thrower.PosZ + thrower.ViewHeight - 8f);
-        var velocity = new Vector3f(MathF.Cos(yaw) * MathF.Cos(pitch) * speed,
-            MathF.Sin(yaw) * MathF.Cos(pitch) * speed, -MathF.Sin(pitch) * speed + 160f);
+        float cosYaw = MathF.Cos(yaw);
+        float sinYaw = MathF.Sin(yaw);
+        float cosPitch = MathF.Cos(pitch);
+        float sinPitch = MathF.Sin(pitch);
+
+        var forward = new Vector3f(cosYaw * cosPitch, sinYaw * cosPitch, -sinPitch);
+        // Z-up 右手系：+X 前、+Y 左、-Y 右、+Z 上
+        var right = new Vector3f(sinYaw, -cosYaw, 0f);
+        var up = new Vector3f(cosYaw * sinPitch, sinYaw * sinPitch, cosPitch);
+
+        var eye = new Vector3f(thrower.PosX, thrower.PosY, thrower.PosZ + thrower.ViewHeight - 6f);
+        var desiredPos = eye + forward * 38f + right * 12f - up * 6f;
+        var position = desiredPos;
+        if (physicsWorld?.IsReady == true
+            && physicsWorld.TraceRayWithNormal(eye.X, eye.Y, eye.Z, desiredPos.X, desiredPos.Y, desiredPos.Z,
+                out _, out float hx, out float hy, out float hz, out float nx, out float ny, out float nz))
+        {
+            var nrm = new Vector3f(nx, ny, nz).Normalized();
+            position = new Vector3f(hx, hy, hz) + nrm * SurfaceClearance;
+        }
+
+        Vector3f velocity;
+        if (speed > 0f)
+        {
+            // 显式指定速度（兼容单测如 speed: 40f）
+            velocity = new Vector3f(
+                forward.X * speed + thrower.VelX * 0.65f,
+                forward.Y * speed + thrower.VelY * 0.65f,
+                forward.Z * speed + 160f + thrower.VelZ * 0.65f);
+        }
+        else
+        {
+            // 对齐 CS/SSJJ 厘米尺度投掷：平视自带约 10° 仰角，随视角俯仰调节力度，并叠加玩家移动速度
+            float throwPitchDeg = thrower.ViewPitch - (90f - MathF.Abs(thrower.ViewPitch)) * (10f / 90f);
+            float throwPitchRad = throwPitchDeg * MathF.PI / 180f;
+            float throwSpeed = Math.Clamp((90f - throwPitchDeg) * 14.5f, 850f, 1550f);
+            float cosTP = MathF.Cos(throwPitchRad);
+            float sinTP = MathF.Sin(throwPitchRad);
+            velocity = new Vector3f(
+                cosYaw * cosTP * throwSpeed + thrower.VelX * 0.65f,
+                sinYaw * cosTP * throwSpeed + thrower.VelY * 0.65f,
+                -sinTP * throwSpeed + thrower.VelZ * 0.65f);
+        }
         var flight = new SceneWeaponDrop
         {
             Id = SV_Snapshot.AllocTempEntityId(),
