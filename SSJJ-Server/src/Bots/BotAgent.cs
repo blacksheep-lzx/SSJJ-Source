@@ -626,30 +626,44 @@ namespace SSJJ.Server.Bots
             {
                 if (wDef.Ballistics != null && Snap.CurrentWeaponName == wDef.Name)
                     PlayerPredictionEngine.StepWeaponIdleAndAccuracy(Snap, wDef, cmd.Attack, botFired, false);
+                Snap.TorsoAnimRemainMs = Math.Max(0, Snap.TorsoAnimRemainMs - frameMs);
                 int animClockMs = serverTimeMs > 0 ? serverTimeMs : Snap.ClientTime;
                 float nowSec = animClockMs / 1000f;
                 if (botFired)
                 {
-                    Snap.TorsoAnim = (botHeavyMelee && !isMelee) ? 20 : 15;
+                    bool useSecondary = botHeavyMelee;
+                    string torsoAction = useSecondary ? "TORSO_SECONDARY_ATTACK" : "TORSO_ATTACK";
+                    int minDurMs = useSecondary ? 850 : (isMelee ? 400 : 240);
+                    int viewAnimMs = PlayerPredictionEngine.GetDefaultViewAnimDurationMs(wDef,
+                        useSecondary ? 20 : (isMelee ? 31 : 15));
+                    int torsoAnimMs = _tables.GetTorsoAnimationDuration(Snap.Career, wDef, torsoAction);
+                    int durMs = Math.Max(minDurMs, torsoAnimMs > 0 ? torsoAnimMs : viewAnimMs);
+                    Snap.TorsoAnim = useSecondary ? 20 : 15;
                     Snap.TorsoAnimStartTime = animClockMs;
-                    float minDur = botHeavyMelee ? 0.85f : (isMelee ? 0.40f : 0.24f);
-                    float animDur = PlayerPredictionEngine.GetDefaultViewAnimDurationMs(wDef,
-                        botHeavyMelee ? 20 : (isMelee ? 31 : 15)) / 1000f;
-                    Snap.FireAnimEndTime = nowSec + Math.Max(minDur, animDur);
+                    Snap.TorsoAnimRemainMs = durMs;
+                    Snap.FireAnimEndTime = nowSec + durMs / 1000f;
                 }
                 else if (Snap.IsStartReload)
                 {
-                    if (Snap.TorsoAnim != 17)
+                    int remainReloadMs = Snap.ReloadEndTime > Snap.ClientTime ? (int)(Snap.ReloadEndTime - Snap.ClientTime) : 0;
+                    if (Snap.TorsoAnim != 17 || Snap.TorsoAnimRemainMs <= 0)
                     {
+                        int torsoReloadMs = _tables.GetTorsoAnimationDuration(Snap.Career, wDef, "TORSO_RELOAD");
                         Snap.TorsoAnim = 17;
                         Snap.TorsoAnimStartTime = animClockMs;
+                        Snap.TorsoAnimRemainMs = Math.Max(200, remainReloadMs > 0 ? remainReloadMs : (torsoReloadMs > 0 ? torsoReloadMs : 1500));
+                    }
+                    else
+                    {
+                        Snap.TorsoAnimRemainMs = Math.Max(Snap.TorsoAnimRemainMs, Math.Max(200, remainReloadMs));
                     }
                     Snap.FireAnimEndTime = nowSec + 0.2f;
                 }
-                else if (nowSec >= Snap.FireAnimEndTime && Snap.TorsoAnim != 13)
+                else if (Snap.TorsoAnimRemainMs <= 0 && nowSec >= Snap.FireAnimEndTime && Snap.TorsoAnim != 13)
                 {
                     Snap.TorsoAnim = 13;
                     Snap.TorsoAnimStartTime = animClockMs;
+                    Snap.TorsoAnimRemainMs = 0;
                 }
             }
         }
