@@ -150,6 +150,7 @@ namespace SSJJ.Server.Bots
         public void SwitchToMeleeForCelebration(string meleeWeapon = "dagger")
         {
             if (IsStatic || Snap.IsDead || Snap.CurrentWeapon == 3) return;
+            Weapon.ResetPendingMelee();
             var def = _tables.GetWeapon(meleeWeapon);
             Snap.CurrentWeapon = 3;
             Snap.CurrentWeaponIndex = 3;
@@ -213,6 +214,7 @@ namespace SSJJ.Server.Bots
                 Snap.CurrentCarryClip = Math.Max(Snap.CurrentCarryClip, Snap.MaxClip * 4);
             }
             Snap.FireAnimEndTime = 0f;
+            Weapon.ResetPendingMelee();
             _targetLockTime = 0f;
             _visibleTargetId = 0;
             _burstTimer = 0f;
@@ -239,6 +241,7 @@ namespace SSJJ.Server.Bots
             }
 
             Weapon.Tick(dt);
+            Weapon.TickPendingMelee(frameMs, Snap, _officialPhysics, allEntities);
             PlayerPredictionEngine.StepPunchAndDecay(Snap, frameMs);
 
             var wDef = _tables.GetWeapon(Snap.CurrentWeaponName);
@@ -267,7 +270,7 @@ namespace SSJJ.Server.Bots
             float bestVisibleDistSq = float.MaxValue;
             PlayerBasicInfo? bestAnyTarget = null;
             float bestAnyDistSq = float.MaxValue;
-            float muzzleZ = Snap.PosZ + (Snap.ViewHeight - 4f);
+            float muzzleZ = Snap.PosZ + Snap.ViewHeight;
 
             for (int i = 0; i < allEntities.Count; i++)
             {
@@ -334,7 +337,7 @@ namespace SSJJ.Server.Bots
                 float dist2D = (float)Math.Sqrt(dx * dx + dy * dy);
 
                 float desiredYaw = (float)(Math.Atan2(dy, dx) * 180.0 / Math.PI);
-                float desiredPitch = -(float)(Math.Atan2(dz, Math.Max(1f, dist2D)) * 180.0 / Math.PI);
+                float desiredPitch = (float)(Math.Atan2(dz, Math.Max(1f, dist2D)) * 180.0 / Math.PI);
 
                 bool hasLos = Snap.BlindRemainSec <= 0f
                     && (_officialPhysics == null || !_officialPhysics.IsReady ||

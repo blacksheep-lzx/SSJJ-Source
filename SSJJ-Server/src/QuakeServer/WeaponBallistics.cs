@@ -90,9 +90,9 @@ internal sealed class WeaponBallistics(
 
     internal Vector3f ShotDirection(PlayerBasicInfo player, int pellet, float shotSpread)
     {
-        // The server stores positive camera pitch downward and positive punch pitch upward.
+        // Matches FireUtility.cs:135 — both ViewPitch and PunchPitch are positive upward (+Z).
         var forward = weapon.ShootingDirUtils.CalculateShotingDir(unchecked(player.CmdSequence + pellet),
-            player.ViewYaw + 2f * player.PunchYaw, -player.ViewPitch + 2f * player.PunchPitch, shotSpread, verticalScale, 1d);
+            player.ViewYaw + 2f * player.PunchYaw, player.ViewPitch + 2f * player.PunchPitch, shotSpread, verticalScale, 1d);
         return new Vector3f((float)forward.x, (float)forward.y, (float)forward.z).Normalized();
     }
 

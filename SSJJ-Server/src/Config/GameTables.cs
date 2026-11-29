@@ -56,6 +56,7 @@ namespace SSJJ.Server.Config
         public int StabStabMs { get; init; } = 850;
         public int StabSlashMs { get; init; } = 850;
         public int DelaySlashMs { get; init; } = 180;
+        public int DelaySlash2Ms { get; init; } = 0;
         public int DelayStabMs { get; init; } = 250;
         public string ThirdAnimationType { get; init; } = "";
         public bool IsGold { get; init; }
@@ -250,8 +251,9 @@ namespace SSJJ.Server.Config
                     SlashStabMs = Int(row, "SlashStabTime", 500),
                     StabStabMs = Math.Max(300, Int(row, "StabStabTime", 850)),
                     StabSlashMs = Int(row, "StabSlashTime", 850),
-                    DelaySlashMs = Math.Max(50, Int(row, "DelayAttackSlashTime", 180)),
-                    DelayStabMs = Math.Max(50, Int(row, "DelayAttackStabTime", 250)),
+                    DelaySlashMs = Math.Max(0, Int(row, "DelayAttackSlashTime", 180)),
+                    DelaySlash2Ms = Math.Max(0, Int(row, "DelayAttackSlashTime2", 0)),
+                    DelayStabMs = Math.Max(0, Int(row, "DelayAttackStabTime", 250)),
                     ThirdAnimationType = Str(row, "ThirdAnimationType", ""),
                     IsGold = Bool(row, "IsGold")
                 };

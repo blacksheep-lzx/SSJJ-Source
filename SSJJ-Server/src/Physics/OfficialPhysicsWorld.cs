@@ -13,6 +13,7 @@ using physics.entity;
 using physics.impl;
 using physics.move;
 using physics.trace;
+using physics.trace.collisionFilter;
 using share;
 using share.constant;
 using SSJJ.Server.NativeEngine;
@@ -80,6 +81,41 @@ namespace SSJJ.Server.Physics
         }
     }
 
+    public sealed class ServerWeTrace : DefaultWeTrace
+    {
+        private readonly List<IPyEntity> _players;
+
+        public ServerWeTrace(WeScene scene, IPyEntityManager entityManager, EngineProfiler profiler, List<IPyEntity> players)
+            : base(scene, entityManager, profiler)
+        {
+            _players = players;
+        }
+
+        protected override IList<IPyEntity> GetClipMoveEntityListList() => _players;
+    }
+
+    public sealed class ServerWeWorld : WorldBase
+    {
+        public ServerWeWorld(IPyClipMap clipMap, IPyTrace engine, ISceneMoveData sceneMoveData)
+            : base(clipMap, engine, sceneMoveData)
+        {
+        }
+
+        protected override ICollisionFilterFactoryProxy GetCollisionFilerFactoryProxy() =>
+            CollisionFilterFactoryForWorldTrace.GetInstance();
+
+        public override void FollowTrace(Trace results, float[] start, float[] mins, float[] maxs, float[] end,
+            int contentmask, IPyEntity excludedPlayerEntity, IPyEntity entity, int flag)
+        {
+            TraceWithCollisionFilter(results, start, mins, maxs, end, contentmask,
+                excludedPlayerEntity, entity, flag, CollisionFilterFactoryForWorldTrace.GetInstance());
+        }
+
+        public override int GetLadderNum() => ((WeTrace)GetTrace()).GetLadderNum();
+
+        public override void Dispose() { }
+    }
+
     public sealed class ServerWeEngineHandler : DefaultWeEngineHandler
     {
         private readonly List<IPyEntity> _players = new List<IPyEntity>();
@@ -105,6 +141,12 @@ namespace SSJJ.Server.Physics
         public override float[] GetObfuscatorSeed() => _obfuscatorSeed ?? new float[] { 0f, 0f, 0f };
 
         public override ISceneMoveData CreateSceneMoveData() => new SceneMoveData();
+
+        public override WeTrace CreateTrace(WeScene scene, IPyEntityManager entityManager, EngineProfiler profiler) =>
+            new ServerWeTrace(scene, entityManager, profiler, _players);
+
+        public override IPyWorld CreateWorld(IPyTrace trace, IPyClipMap clipMap, ISceneMoveData moveData) =>
+            new ServerWeWorld(clipMap, trace, moveData);
 
         public override IPyMove CreatePmove(IPyEntityMove entityMove, IPyWorld world, IPyEntityManager entityManager) =>
             new ServerPmove(entityMove, world, entityManager);
@@ -141,7 +183,7 @@ namespace SSJJ.Server.Physics
         public int Seq() => Sequence;
     }
 
-    public sealed class ServerPlayerPhysicsAdapter : IPyPlayerMove, IPyPlayerEntity, IPyPlayerMoveAdapter, IPlayerIndicator
+    public sealed class ServerPlayerPhysicsAdapter : IPyPlayerMove, IPyPlayerEntity, IPyPlayerMoveAdapter, IPlayerIndicator, IPyCollidable
     {
         public int Id { get; }
         public int Team { get; set; }

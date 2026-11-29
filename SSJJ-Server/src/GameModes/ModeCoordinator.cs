@@ -386,7 +386,7 @@ namespace SSJJ.Server.GameModes
             float cosP = (float)Math.Cos(pitchRad);
             float fwdX = (float)Math.Cos(yawRad) * cosP;
             float fwdY = (float)Math.Sin(yawRad) * cosP;
-            float fwdZ = -(float)Math.Sin(pitchRad);
+            float fwdZ = (float)Math.Sin(pitchRad);
 
             PlayerBasicInfo? best = null;
             float bestProj = 2600f;

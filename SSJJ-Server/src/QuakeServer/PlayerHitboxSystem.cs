@@ -164,8 +164,8 @@ public static class PlayerHitboxSystem
         Vector3f localDir = new(rayDirNormalized.X * cosY + rayDirNormalized.Y * sinY, -rayDirNormalized.X * sinY + rayDirNormalized.Y * cosY, rayDirNormalized.Z);
 
         // Stance articulation aligned with BoundBoxConfig & ViewHeight (standing=150, crouch=93, duckJump minZ=60).
-        // Native T-pose has Biped head at ~167cm; subtle standing idle spine/knee flex centers eye/head at ~152cm.
-        float crouchDropZ = target.DuckState is 0 or 1
+        // Only DuckState == 0 is crouched (0..110); DuckState 1/3 use the standing 0..170 hull.
+        float crouchDropZ = target.DuckState == 0
             ? (target.ViewHeight < 140f ? Math.Clamp(150f - target.ViewHeight, 40f, 65f) : 57f)
             : 0f;
         float duckJumpRaiseZ = target.DuckState == 2 ? 55f : 0f;
@@ -301,7 +301,8 @@ public static class PlayerHitboxSystem
         return -e - half <= 0f && -e + half >= 0f;
     }
 
-    private static Vector3f UnityToSsjj(Vector3f u) => new(u.X, u.Z, u.Y);
+    // Official LoadThirdPersonSystem applies CareerModellToUnityEularAngle (0, 90°, 0) then MatrixUtility.mUnity2Ssjj -> (-x, -z, y).
+    private static Vector3f UnityToSsjj(Vector3f u) => new(-u.X, -u.Z, u.Y);
 
     private static float WrapAngle180(float angle)
     {

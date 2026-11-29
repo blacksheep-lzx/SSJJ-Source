@@ -733,7 +733,7 @@ namespace SSJJ.Server
                                     float cosP = (float)Math.Cos(pitchRad);
                                     float endX = eyeX + (float)Math.Cos(yawRad) * cosP * 220f;
                                     float endY = eyeY + (float)Math.Sin(yawRad) * cosP * 220f;
-                                    float endZ = eyeZ - (float)Math.Sin(pitchRad) * 220f;
+                                    float endZ = eyeZ + (float)Math.Sin(pitchRad) * 220f;
                                     if (weReady)
                                     {
                                         if (officialPhysics.TraceRayWithNormal(eyeX, eyeY, eyeZ, endX, endY, endZ, out _, out float hx, out float hy, out float hz, out float nx, out float ny, out float nz))
@@ -794,6 +794,14 @@ namespace SSJJ.Server
                     }
 
                     human.Weapon.Tick(dt);
+                    if (!human.Player.IsDead)
+                    {
+                        human.Weapon.TickPendingMelee(Math.Max(1, (int)(dt * 1000f)), human.Player, officialPhysics, allEntities);
+                    }
+                    else
+                    {
+                        human.Weapon.ResetPendingMelee();
+                    }
 
                     var p = human.Player;
                     if (p.IsDead)

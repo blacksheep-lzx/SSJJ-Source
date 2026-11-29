@@ -311,7 +311,7 @@ public sealed class G_Missile
             float yawRad = player.ViewYaw * MathF.PI / 180f;
             float pitchRad = player.ViewPitch * MathF.PI / 180f;
             var forward = new Vector3f(MathF.Cos(yawRad) * MathF.Cos(pitchRad),
-                MathF.Sin(yawRad) * MathF.Cos(pitchRad), -MathF.Sin(pitchRad));
+                MathF.Sin(yawRad) * MathF.Cos(pitchRad), MathF.Sin(pitchRad));
             float dot = Vector3f.Dot(forward, toFlash * (1f / dist));
             float atten = Math.Clamp(1f - dist / maxFlashRadius, 0.15f, 1f);
             float blindSec = dot > 0.2f ? Math.Clamp(4.5f * atten, 1.0f, 4.5f) : Math.Clamp(1.2f * atten, 0.3f, 1.2f);

@@ -28,6 +28,70 @@ namespace SSJJ.Server.QuakeServer
         public int CurrentAmmo { get; private set; } = 35;
         public event Action<WeaponFireEventData>? OnWeaponFired;
 
+        private struct PendingMeleeAttack
+        {
+            public bool Active;
+            public int RemainMs;
+            public bool IsSecondaryHeavy;
+            public int WeaponSlot;
+            public string WeaponName;
+            public Config.WeaponDef? WeaponDef;
+            public bool FreeForAll;
+        }
+
+        private PendingMeleeAttack _pendingMelee;
+
+        public bool HasPendingMelee => _pendingMelee.Active;
+
+        public void ResetPendingMelee()
+        {
+            _pendingMelee.Active = false;
+            _pendingMelee.RemainMs = 0;
+        }
+
+        private static bool IsMeleeAttackViewAnim(int viewAnim) => viewAnim is
+            15 or 19 or 20 or 29 or 30 or 31 or 32 or 40 or 69 or 70 or 71 or 72
+            or 122 or 124 or 126 or 170 or 172 or 174 or 176 or 199 or 200 or 201;
+
+        public bool TickPendingMelee(
+            int frameMs,
+            PlayerBasicInfo shooter,
+            OfficialPhysicsWorld? physicsWorld,
+            IReadOnlyList<PlayerBasicInfo> targets)
+        {
+            if (!_pendingMelee.Active) return false;
+
+            if (shooter.IsDead
+                || shooter.CurrentWeapon != _pendingMelee.WeaponSlot
+                || !string.Equals(shooter.CurrentWeaponName, _pendingMelee.WeaponName, StringComparison.OrdinalIgnoreCase)
+                || !IsMeleeAttackViewAnim(shooter.ViewAnim))
+            {
+                ResetPendingMelee();
+                return false;
+            }
+
+            _pendingMelee.RemainMs -= Math.Max(1, frameMs);
+            if (_pendingMelee.RemainMs > 0) return false;
+
+            var pending = _pendingMelee;
+            ResetPendingMelee();
+            bool hit = TryMeleeAttack(shooter, pending.WeaponDef, pending.IsSecondaryHeavy, physicsWorld, pending.FreeForAll, targets);
+            if (hit)
+            {
+                // 对齐官方 KnifeLeftAction / KnifeRightAction 命中玩家后的攻击硬直追加
+                if (pending.IsSecondaryHeavy)
+                {
+                    shooter.NextAttackTimer += 100f;
+                    shooter.NextSecondaryAttackTimer += 100f;
+                }
+                else
+                {
+                    shooter.NextAttackTimer += 50f;
+                }
+            }
+            return hit;
+        }
+
         public void Tick(float dt)
         {
             if (_fireCooldown > 0f)
@@ -145,7 +209,8 @@ namespace SSJJ.Server.QuakeServer
                 return false;
             }
 
-            bool isMeleeCombo = isMelee && primaryDown && !secondaryDown && CombatAnimation.CanTriggerMeleeCombo(shooter, tables);
+            bool isMeleeCombo = isMelee && primaryDown && !secondaryDown && !_pendingMelee.Active
+                && CombatAnimation.CanTriggerMeleeCombo(shooter, tables);
             if (!isBurstFollowup && shooter.ClientTime > 0 && !isMeleeCombo)
             {
                 if ((isMelee || isRifleMeleeSecondary) && secondaryDown)
@@ -160,8 +225,38 @@ namespace SSJJ.Server.QuakeServer
 
             if (isMelee || isRifleMeleeSecondary)
             {
+                if (_pendingMelee.Active) return false;
+                float slashSec = tblDef != null ? Math.Max(0.25f, tblDef.SlashSlashMs / 1000f) : 0.40f;
+                float stabSec = tblDef != null ? Math.Max(0.55f, tblDef.StabStabMs / 1000f) : 0.85f;
+                _fireCooldown = secondaryDown ? stabSec : slashSec;
                 didFire = true;
-                anyHit = TryMeleeAttack(shooter, tblDef, secondaryDown, physicsWorld, freeForAll, targets);
+
+                int delayMs = 0;
+                if (tblDef != null)
+                {
+                    delayMs = secondaryDown
+                        ? tblDef.DelayStabMs
+                        : (isMeleeCombo && tblDef.DelaySlash2Ms > 0 ? tblDef.DelaySlash2Ms : tblDef.DelaySlashMs);
+                }
+
+                if (delayMs > 0)
+                {
+                    _pendingMelee = new PendingMeleeAttack
+                    {
+                        Active = true,
+                        RemainMs = delayMs,
+                        IsSecondaryHeavy = secondaryDown,
+                        WeaponSlot = shooter.CurrentWeapon,
+                        WeaponName = wName,
+                        WeaponDef = tblDef,
+                        FreeForAll = freeForAll
+                    };
+                    anyHit = false;
+                }
+                else
+                {
+                    anyHit = TryMeleeAttack(shooter, tblDef, secondaryDown, physicsWorld, freeForAll, targets);
+                }
                 return true;
             }
 
@@ -208,14 +303,15 @@ namespace SSJJ.Server.QuakeServer
 
             float muzzleX = shooter.PosX;
             float muzzleY = shooter.PosY;
-            float muzzleZ = shooter.PosZ + (shooter.ViewHeight - 4f);
+            float muzzleZ = shooter.PosZ + shooter.ViewHeight;
 
             float yawRad = shooter.ViewYaw * (float)Math.PI / 180f;
             float pitchRad = shooter.ViewPitch * (float)Math.PI / 180f;
             float cosPitch = (float)Math.Cos(pitchRad);
             float baseFwdX = (float)Math.Cos(yawRad) * cosPitch;
             float baseFwdY = (float)Math.Sin(yawRad) * cosPitch;
-            float baseFwdZ = -(float)Math.Sin(pitchRad);
+            // 官方 SSJJ 约定（ComputeUserCommandSystem / FireUtility / AngleUtils）：+ViewPitch 抬头向上（+Z）
+            float baseFwdZ = (float)Math.Sin(pitchRad);
 
             OnWeaponFired?.Invoke(new WeaponFireEventData
             {
@@ -321,7 +417,7 @@ namespace SSJJ.Server.QuakeServer
 
             float muzzleX = shooter.PosX;
             float muzzleY = shooter.PosY;
-            float muzzleZ = shooter.PosZ + (shooter.ViewHeight - 10f);
+            float muzzleZ = shooter.PosZ + shooter.ViewHeight;
 
             float yawRad = shooter.ViewYaw * (float)Math.PI / 180f;
             float fwdX = (float)Math.Cos(yawRad);
@@ -374,7 +470,9 @@ namespace SSJJ.Server.QuakeServer
                 float tFwdX = (float)Math.Cos(targetYawRad);
                 float tFwdY = (float)Math.Sin(targetYawRad);
                 float atkDot = fwdX * tFwdX + fwdY * tFwdY;
-                int part = shooter.ViewPitch < -10f ? 1 : 2;
+                float aimZAtTarget = muzzleZ + bestDist * MathF.Tan(Math.Clamp(shooter.ViewPitch, -80f, 80f) * (MathF.PI / 180f));
+                float headThresholdZ = best.PosZ + (best.DuckState == 0 ? 85f : 142f);
+                int part = aimZAtTarget >= headThresholdZ ? 1 : 2;
                 int finalMeleeDmg = rawDmg;
                 if (atkDot > 0.5f) finalMeleeDmg = (int)(finalMeleeDmg * 1.5f);
                 if (part == 1) finalMeleeDmg = (int)(finalMeleeDmg * 2.0f);
