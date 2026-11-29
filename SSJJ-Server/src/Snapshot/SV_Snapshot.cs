@@ -264,6 +264,7 @@ namespace SSJJ.Server.Snapshot
                         {
                             Id = AllocTempEntityId(),
                             EType = 4,
+                            EventId = 3, // EV_BEING_HIT：驱动客户端 BeinghitUpdateSystem 受击方向指示与受击/阵亡声效
                             OwnerId = h.VictimId,
                             X = h.AttackerX,
                             Y = h.AttackerY,

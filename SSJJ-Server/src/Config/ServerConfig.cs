@@ -89,6 +89,11 @@ namespace SSJJ.Server.Config
         [JsonPropertyName("career_skin")] public string CareerSkin { get; set; } = "";
         [JsonPropertyName("hand")] public string Hand { get; set; } = "";
         [JsonPropertyName("bags")] public List<BagSlotConfig>? Bags { get; set; }
+        [JsonPropertyName("effect_is_open")] public bool? EffectIsOpen { get; set; }
+        [JsonPropertyName("pvp_effect_type")] public int? PvpEffectType { get; set; }
+        [JsonPropertyName("pvp_effect_color")] public int? PvpEffectColor { get; set; }
+        [JsonPropertyName("pve_effect_type")] public int? PveEffectType { get; set; }
+        [JsonPropertyName("pve_effect_color")] public int? PveEffectColor { get; set; }
     }
 
     public sealed class ServerConfig
@@ -110,6 +115,13 @@ namespace SSJJ.Server.Config
         [JsonPropertyName("enemy_bot_count")] public int EnemyBots { get; set; } = 4;
         [JsonPropertyName("bot_count")] public int BotCount { get; set; } = -1;
         [JsonPropertyName("bot_difficulty")] public string BotDifficulty { get; set; } = "normal";
+        // 命中特效配置（对应客户端 BootConfigData.EffectIsOpen / PvpEffectType / PvpEffectColor / PveEffectType / PveEffectColor）
+        // 默认开启（现代 21_64 客户端已移除旧版 event_95/96 血雾，依赖 139..146 命中特效）
+        [JsonPropertyName("effect_is_open")] public bool EffectIsOpen { get; set; } = true;
+        [JsonPropertyName("pvp_effect_type")] public int PvpEffectType { get; set; } = 0;
+        [JsonPropertyName("pvp_effect_color")] public int PvpEffectColor { get; set; } = 0;
+        [JsonPropertyName("pve_effect_type")] public int PveEffectType { get; set; } = 0;
+        [JsonPropertyName("pve_effect_color")] public int PveEffectColor { get; set; } = 0;
         [JsonPropertyName("bot_career")] public string BotCareer { get; set; } = "pandora_t";
         [JsonPropertyName("god_mode")] public bool GodMode { get; set; } = false;
         [JsonPropertyName("win_score")] public int WinScoreOverride { get; set; } = 0;
@@ -511,6 +523,7 @@ namespace SSJJ.Server.Config
                 configuredPort is > 0 and <= 65535)
                 resourcePort = configuredPort;
             string resourceOrigin = $"http://127.0.0.1:{resourcePort}";
+            LobbyPlayers.TryGetValue(CharId, out var seatEffect);
             var data = new BootConfigData
             {
                 ResourceBase = resourcePort == 8080 ? ResourceBase : resourceOrigin + "/s3/",
@@ -540,6 +553,11 @@ namespace SSJJ.Server.Config
                 IsNewPlayer = "false",
                 SpeechControlClose = true,
                 HallModeRuleId = 1,
+                EffectIsOpen = seatEffect?.EffectIsOpen ?? EffectIsOpen,
+                PvpEffectType = Math.Clamp(seatEffect?.PvpEffectType ?? PvpEffectType, 0, 1),
+                PvpEffectColor = Math.Clamp(seatEffect?.PvpEffectColor ?? PvpEffectColor, 0, 3),
+                PveEffectType = Math.Clamp(seatEffect?.PveEffectType ?? PveEffectType, 0, 1),
+                PveEffectColor = Math.Clamp(seatEffect?.PveEffectColor ?? PveEffectColor, 0, 3),
                 SelfKillNormal = "defaultkill",
                 SelfKillHeadshot = "headshot",
                 SelfKillKnife = "defaultkill",

@@ -229,6 +229,64 @@ def career_for_bag(profile: dict, bag: dict, roles_path: Path, team_override: in
     return career_and_skin_for_bag(profile, bag, roles_path, team_override)[0]
 
 
+def splash_effect_settings(profile: dict) -> dict:
+    """解析大厅 userSettings.otherSettingString 中的命中特效设置（火花/光晕 + 绿/黄/蓝/粉）。"""
+    result = {
+        "effect_is_open": True,
+        "pvp_effect_type": 0,
+        "pvp_effect_color": 0,
+        "pve_effect_type": 0,
+        "pve_effect_color": 0,
+    }
+    user_settings = profile.get("userSettings")
+    if not isinstance(user_settings, dict):
+        return result
+    raw_other = user_settings.get("otherSettingString")
+    if not isinstance(raw_other, str) or not raw_other.strip():
+        return result
+    try:
+        other = json.loads(raw_other)
+    except Exception:
+        return result
+    if not isinstance(other, dict):
+        return result
+
+    def parse_style(val, default: int = 0) -> int:
+        # 大厅 Flash 写入 pvpEfectType/pveEfectType 为 bool：true=火花(0)，false=光晕(1)
+        if isinstance(val, bool):
+            return 0 if val else 1
+        try:
+            return 1 if int(val) == 1 else 0
+        except (TypeError, ValueError):
+            return default
+
+    def parse_color(val, default: int = 0) -> int:
+        try:
+            return max(0, min(3, int(val)))
+        except (TypeError, ValueError):
+            return default
+
+    if "pvpEfectType" in other:
+        result["pvp_effect_type"] = parse_style(other["pvpEfectType"])
+    elif "pvpEffectType" in other:
+        result["pvp_effect_type"] = parse_style(other["pvpEffectType"])
+    if "pvpEfectColor" in other:
+        result["pvp_effect_color"] = parse_color(other["pvpEfectColor"])
+    elif "pvpEffectColor" in other:
+        result["pvp_effect_color"] = parse_color(other["pvpEffectColor"])
+
+    if "pveEfectType" in other:
+        result["pve_effect_type"] = parse_style(other["pveEfectType"])
+    elif "pveEffectType" in other:
+        result["pve_effect_type"] = parse_style(other["pveEffectType"])
+    if "pveEfectColor" in other:
+        result["pve_effect_color"] = parse_color(other["pveEfectColor"])
+    elif "pveEffectColor" in other:
+        result["pve_effect_color"] = parse_color(other["pveEffectColor"])
+
+    return result
+
+
 def show_error_box(message: str) -> None:
     if os.name != "nt":
         return
@@ -339,6 +397,7 @@ def prepare_config(profile_path: Path, config_path: Path, template_path: Path | 
     config["hand"] = "woman" if ("woman" in career.lower() or "pandora" in career.lower() or "queen" in career.lower() or "rose" in career.lower() or "luoli" in career.lower()) else "man"
     config["player_team"] = 2 if team_val == 2 else 1
     config["god_mode"] = False
+    config.update(splash_effect_settings(profile))
     if profile.get("playerName"):
         config["player_name"] = str(profile["playerName"])
     if ally_bots is not None:
@@ -390,7 +449,10 @@ def launch_multiplayer(config: dict, control: Path, room_id: int, seats: list[li
         if profile_file:
             seat_profile = Path(profile_file[0])
             seat_config = prepare_config(seat_profile, LAUNCH_CONFIG, team_override=int(team))
-            member.update({key: seat_config[key] for key in ("active_bag", "bags", "career", "career_skin", "hand")})
+            member.update({key: seat_config[key] for key in (
+                "active_bag", "bags", "career", "career_skin", "hand",
+                "effect_is_open", "pvp_effect_type", "pvp_effect_color", "pve_effect_type", "pve_effect_color",
+            )})
         roster[int(cid)] = member
     if len(roster) != len(seats) or not (1 if server_only else 2) <= len(roster) <= 16:
         raise RuntimeError("联机房的大厅角色 ID 重复或席位数量超出范围")
