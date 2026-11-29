@@ -140,7 +140,7 @@ namespace SSJJ.Server.Bots
             Weapon = new G_Weapon();
         }
 
-        public void Respawn(float? x = null, float? y = null, float? z = null, float? yaw = null)
+        public void Respawn(float? x = null, float? y = null, float? z = null, float? yaw = null, int invincibleMs = 0)
         {
             float sx = x ?? _spawnX;
             float sy = y ?? _spawnY;
@@ -152,6 +152,7 @@ namespace SSJJ.Server.Bots
             Snap.Zhuangjia = 100;
             Snap.Hudun = 0;
             Snap.BlindRemainSec = 0f;
+            Snap.InvincibleTime = Math.Max(0, invincibleMs);
             Snap.LifeBarSeq++;
 
             Physics.Position = new Vector3f(sx, sy, sz);
@@ -188,11 +189,12 @@ namespace SSJJ.Server.Bots
             _burstCooldown = 0f;
         }
 
-        public void Tick(float dt, List<PlayerBasicInfo> allEntities, bool allowRespawn, float[]? objectivePoint = null, int serverTimeMs = 0, bool isBiohazardMode = false, Func<float, float, float, float, float, float, bool>? isSmokeBlocked = null)
+        public void Tick(float dt, List<PlayerBasicInfo> allEntities, bool allowRespawn, float[]? objectivePoint = null, int serverTimeMs = 0, bool isBiohazardMode = false, Func<float, float, float, float, float, float, bool>? isSmokeBlocked = null, int respawnInvincibleMs = 0)
         {
             int frameMs = Math.Max(1, (int)(dt * 1000f));
             Snap.ClientTime += frameMs;
             if (Snap.BlindRemainSec > 0f) Snap.BlindRemainSec = Math.Max(0f, Snap.BlindRemainSec - dt);
+            if (Snap.InvincibleTime > 0) Snap.InvincibleTime = Math.Max(0, Snap.InvincibleTime - frameMs);
 
             if (Snap.IsDead)
             {
@@ -201,7 +203,7 @@ namespace SSJJ.Server.Bots
                 _officialPhysics?.StepCorpse(Snap, frameMs);
                 if (allowRespawn && Snap.DeadTimer >= G_Combat.RESPAWN_DELAY)
                 {
-                    Respawn();
+                    Respawn(invincibleMs: respawnInvincibleMs);
                 }
                 return;
             }
@@ -631,6 +633,7 @@ namespace SSJJ.Server.Bots
                 float nowSec = animClockMs / 1000f;
                 if (botFired)
                 {
+                    Snap.InvincibleTime = 0;
                     bool useSecondary = botHeavyMelee;
                     string torsoAction = useSecondary ? "TORSO_SECONDARY_ATTACK" : "TORSO_ATTACK";
                     int minDurMs = useSecondary ? 850 : (isMelee ? 400 : 240);

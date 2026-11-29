@@ -650,6 +650,7 @@ namespace SSJJ.Server
                             if (skillTriggered)
                             {
                                 human.Player.CanChangeBag = false;
+                                human.Player.InvincibleTime = 0;
                             }
 
                             if (human.Player.IsDead && !modeCoord.IsPve)
@@ -775,6 +776,7 @@ namespace SSJJ.Server
                             p.Hp = p.MaxHp;
                             p.Zhuangjia = 100;
                             p.Hudun = 0;
+                            p.InvincibleTime = modeCoord.HasSpawnProtection ? G_Combat.SpawnInvincibleMs : 0;
                             p.LifeBarSeq++;
                             p.CanChangeBag = canChangeBagAtSpawn;
                             human.LoadoutBounds = bsp.GetLoadoutBounds(sp, rz, freeForAll);
@@ -844,7 +846,8 @@ namespace SSJJ.Server
                             tcp.BroadcastBioMessage(BioMessageType.RESURRECTION, bot.Name);
                         }
                         float[]? obj = modeCoord.GetBotObjectiveFor(bot);
-                        bot.Tick(dt, allEntities, modeCoord.AllowRespawn, obj, curMs, isBioMode, missileSys.IsLineBlockedBySmoke);
+                        int respawnInvMs = modeCoord.HasSpawnProtection ? G_Combat.SpawnInvincibleMs : 0;
+                        bot.Tick(dt, allEntities, modeCoord.AllowRespawn, obj, curMs, isBioMode, missileSys.IsLineBlockedBySmoke, respawnInvMs);
                         officialPhysics.SetPlayerDead(bot.Id, bot.Snap.IsDead);
                     }
 
@@ -1138,7 +1141,8 @@ namespace SSJJ.Server
                 ViewAnimSpeed = 1f,
                 LeftViewAnim = 13,
                 LeftViewAnimSpeed = 1f,
-                TorsoAnim = 13
+                TorsoAnim = 13,
+                InvincibleTime = modeCoord.HasSpawnProtection ? G_Combat.SpawnInvincibleMs : 0
             };
             if (!loadout.Switch(player, activeBag, startSlot, startSlot, startSlot, tables, playRaise: false))
             {
@@ -1372,6 +1376,7 @@ namespace SSJJ.Server
             p.MovePitch = 0f;
 
             int rawFrameMs = Math.Clamp(cmd.FrameInterval, 0, 255);
+            if (p.InvincibleTime > 0) p.InvincibleTime = Math.Max(0, p.InvincibleTime - rawFrameMs);
             float dt = Math.Max(1, rawFrameMs) / 1000f;
             bool isForward = (cmd.Buttons & ButtonConstant.Forward) != 0;
             bool isBackward = (cmd.Buttons & ButtonConstant.Backward) != 0;
@@ -1640,6 +1645,7 @@ namespace SSJJ.Server
             PlayerPredictionEngine.StepBurstModeToggle(p, wDef, isAttack2);
             if (didFire)
             {
+                p.InvincibleTime = 0;
                 int savedView = p.ViewAnim;
                 int savedViewRem = p.ViewAnimRemainMs;
                 float savedViewSpd = p.ViewAnimSpeed;

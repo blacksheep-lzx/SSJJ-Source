@@ -14,6 +14,7 @@ namespace SSJJ.Server.QuakeServer
         public const float ARMOR_PROTECTION_RATIO = 0.35f; // 护甲吸收 35% 伤害
         public const float RESPAWN_DELAY = 3.0f;
         public const int RespawnDelayMs = (int)(RESPAWN_DELAY * 1000f);
+        public const int SpawnInvincibleMs = 3000;
 
         // Inclusive frame ranges in the native manCT/woman model.DAE.action files.
         private const int BodyDeathDurationMs = (int)((260 - 200 + 1) * 33.333332f);
@@ -43,6 +44,7 @@ namespace SSJJ.Server.QuakeServer
         {
             if (target == null || target.IsDead) return;
             if (GodModeEnabled && target.Id == 1) return;
+            if (target.InvincibleTime > 0) return;
             if (InterceptDamage?.Invoke(target, attacker, weaponName) == true) return;
 
             // Project damage multipliers keyed by the original client HitBoxGroupUtilty hit groups.
@@ -131,6 +133,7 @@ namespace SSJJ.Server.QuakeServer
             player.IsStartReload = false;
             player.ReloadEndTime = 0;
             player.BeingHitTime = 0;
+            player.InvincibleTime = 0;
             player.ViewAnim = player.LeftViewAnim = TORSO_STAND;
             player.ViewAnimRemainMs = 0;
 

@@ -57,6 +57,10 @@ namespace SSJJ.Server.GameModes
         public int Team2Kills { get; set; }
         public int WinScore { get; }
         public bool MatchOver { get; private set; }
+        public float MatchRemainingSec => Math.Max(0f, TcpBattleGateway.GetSectionTimeMs(RaceType) / 1000f - _matchElapsedSec);
+        public bool HasSpawnProtection => AllowRespawn && !IsExplode && !IsPve && Biohazard == null;
+
+        private float _matchElapsedSec = 0f;
         public event Action? OnRoundEnded;
 
         // 爆破模式 C4 与回合状态
@@ -676,7 +680,20 @@ namespace SSJJ.Server.GameModes
             TcpBattleGateway tcp,
             List<GrenadeExplosionEventData> explosionsOut)
         {
-            if (!IsExplode) return;
+            if (!IsExplode)
+            {
+                if (!IsPve && Biohazard == null && !MatchOver)
+                {
+                    _matchElapsedSec += dt;
+                    float matchLimitSec = TcpBattleGateway.GetSectionTimeMs(RaceType) / 1000f;
+                    if (matchLimitSec > 0f && _matchElapsedSec >= matchLimitSec)
+                    {
+                        MatchOver = true;
+                        Console.WriteLine($"[SSJJ-Server][MODE] Match time limit ({matchLimitSec:F0}s) reached! Scores: T1={Team1Score} T2={Team2Score}");
+                    }
+                }
+                return;
+            }
 
             if (_explodePhase == ExplodeRoundPhase.RoundEndFreeze)
             {
