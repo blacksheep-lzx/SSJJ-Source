@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Text.Json;
+using SSJJ.Server.Config;
 using SSJJ.Server.Snapshot;
 using WeaponDef = SSJJ.Server.Config.WeaponDef;
 
@@ -196,25 +197,26 @@ namespace SSJJ.Server.QuakeServer
         }
 
         /// <summary>
-        /// 换弹状态机（区分霰弹枪单发循环装填与步枪/手枪整匣装填，开火打断霰弹装填）
+        /// 换弹状态机（对齐官方 OneByOneReloadSystem 33->34->35 逐发装填与开火打断，弹匣霰弹枪走常规换弹）
         /// </summary>
-        public static void StepReload(PlayerBasicInfo p, WeaponDef wDef, bool reloadPressed, bool attackDown)
+        public static void StepReload(PlayerBasicInfo p, WeaponDef wDef, bool reloadPressed, bool attackDown, GameTables? tables = null)
         {
-            bool isShotgun = wDef.WeaponType == 6;
+            bool isShellByShell = wDef.IsShellByShellReload;
 
-            if (isShotgun && p.IsStartReload && attackDown && p.CurrentClip > 0)
+            if (isShellByShell && p.IsStartReload && attackDown && p.CurrentClip > 0 && p.ClientTime >= p.NextAttackTimer)
             {
-                // ShotGunReloadPredicationSystem: 有子弹时开火立即打断装填
+                // ShotGunLeftFireAction: 过首发装填锁后，有子弹时开火立即打断装填并放行当帧射击
                 p.IsStartReload = false;
                 p.ReloadEndTime = 0;
-                p.ViewAnim = 13;
+                p.NextAttackTimer = 0;
+                p.ViewAnim = share.constant.AnimationConstant.TORSO_STAND;
                 p.ViewAnimRemainMs = 0;
                 return;
             }
 
             if (p.IsStartReload && p.ClientTime >= p.ReloadEndTime)
             {
-                if (isShotgun)
+                if (isShellByShell)
                 {
                     if (p.CurrentClip < p.MaxClip && p.CurrentCarryClip > 0)
                     {
@@ -223,23 +225,37 @@ namespace SSJJ.Server.QuakeServer
                     }
                     if (p.CurrentClip < p.MaxClip && p.CurrentCarryClip > 0)
                     {
-                        // 继续装填下一发
-                        p.ReloadEndTime = p.ClientTime + 450;
-                        p.NextAttackTimer = p.ClientTime + 450;
-                        p.ViewAnim = 17;
-                        p.ViewAnimRemainMs = 450;
+                        // OneByOneReloadSystem.ReloadClip: 继续装填下一发，不推进 NextAttackTimer 以便随时开火打断
+                        int loopDur = ResolveViewAnimDurationMs(tables, wDef, share.constant.AnimationConstant.TORSO_RELOADING, 450);
+                        int nextDur = Math.Max(100, loopDur - 50);
+                        p.ReloadEndTime = p.ClientTime + nextDur;
+                        p.ViewAnim = share.constant.AnimationConstant.TORSO_RELOADING;
+                        p.ViewAnimSpeed = 1f;
+                        p.ViewAnimRemainMs = loopDur;
+                        SetReloadTorsoAnim(p, tables, wDef, loopDur);
                     }
                     else
                     {
                         p.IsStartReload = false;
                         p.ReloadEndTime = 0;
-                        p.ViewAnim = 13;
-                        p.ViewAnimRemainMs = 0;
+                        int endDur = ResolveViewAnimDurationMs(tables, wDef, share.constant.AnimationConstant.TORSO_END_RELOAD, 0);
+                        if (endDur > 0)
+                        {
+                            p.ViewAnim = share.constant.AnimationConstant.TORSO_END_RELOAD;
+                            p.ViewAnimSpeed = 1f;
+                            p.ViewAnimRemainMs = endDur;
+                        }
+                        else
+                        {
+                            p.ViewAnim = share.constant.AnimationConstant.TORSO_STAND;
+                            p.ViewAnimRemainMs = 0;
+                        }
                     }
                 }
                 else
                 {
                     p.IsStartReload = false;
+                    p.ReloadEndTime = 0;
                     if (p.MaxClip > 0 && p.CurrentClip < p.MaxClip && p.CurrentCarryClip > 0)
                     {
                         int need = Math.Min(p.MaxClip - p.CurrentClip, p.CurrentCarryClip);
@@ -250,18 +266,73 @@ namespace SSJJ.Server.QuakeServer
             }
             else if (reloadPressed && !p.IsStartReload && p.MaxClip > 0 && p.CurrentClip < p.MaxClip && p.CurrentCarryClip > 0)
             {
-                int durMs = isShotgun ? 450 : GetDefaultViewAnimDurationMs(wDef, 17);
+                if (p.ViewAnim == share.constant.AnimationConstant.TORSO_RAISE && p.ViewAnimRemainMs > 0)
+                {
+                    return;
+                }
+
                 p.CanChangeBag = false;
                 p.IsStartReload = true;
-                p.ReloadEndTime = p.ClientTime + durMs;
-                p.NextAttackTimer = p.ClientTime + durMs;
-                p.ViewAnim = 17;
-                p.LeftViewAnim = 17;
-                p.ViewAnimRemainMs = durMs;
                 p.Fov = 90;
                 p.LastFov = 90;
                 p.ResumeZoom = false;
+
+                if (isShellByShell)
+                {
+                    // OneByOneReloadSystem: 首发 = dur(33) + dur(34) - 50，播放 33 (TORSO_START_RELOAD) -> 34 (TORSO_RELOADING)
+                    int startDur = ResolveViewAnimDurationMs(tables, wDef, share.constant.AnimationConstant.TORSO_START_RELOAD, 500);
+                    int loopDur = ResolveViewAnimDurationMs(tables, wDef, share.constant.AnimationConstant.TORSO_RELOADING, 450);
+                    int firstShellDur = Math.Max(100, startDur + loopDur - 50);
+                    p.ReloadEndTime = p.ClientTime + firstShellDur;
+                    p.NextAttackTimer = p.ClientTime + firstShellDur;
+                    p.ViewAnim = share.constant.AnimationConstant.TORSO_START_RELOAD;
+                    p.LeftViewAnim = share.constant.AnimationConstant.TORSO_STAND;
+                    p.ViewAnimSpeed = 1f;
+                    p.ViewAnimRemainMs = startDur;
+                    SetReloadTorsoAnim(p, tables, wDef, firstShellDur);
+                }
+                else
+                {
+                    int durMs = ResolveViewAnimDurationMs(tables, wDef, share.constant.AnimationConstant.TORSO_RELOAD, 1500);
+                    int pullMs = ResolveViewAnimDurationMs(tables, wDef, share.constant.AnimationConstant.TORSO_PULL_CHARGER, 0);
+                    int totalMs = durMs + pullMs;
+                    p.ReloadEndTime = p.ClientTime + totalMs;
+                    p.NextAttackTimer = p.ClientTime + totalMs;
+                    p.ViewAnim = share.constant.AnimationConstant.TORSO_RELOAD;
+                    p.LeftViewAnim = share.constant.AnimationConstant.TORSO_STAND;
+                    p.ViewAnimSpeed = 1f;
+                    p.ViewAnimRemainMs = durMs;
+                    SetReloadTorsoAnim(p, tables, wDef, totalMs);
+                }
             }
+        }
+
+        private static int ResolveViewAnimDurationMs(GameTables? tables, WeaponDef wDef, int viewAnimId, int fallbackMs)
+        {
+            int dur = 0;
+            if (tables != null)
+            {
+                string? actionName = viewAnimId switch
+                {
+                    share.constant.AnimationConstant.TORSO_RELOAD => nameof(share.constant.AnimationConstant.TORSO_RELOAD),
+                    share.constant.AnimationConstant.TORSO_PULL_CHARGER => nameof(share.constant.AnimationConstant.TORSO_PULL_CHARGER),
+                    share.constant.AnimationConstant.TORSO_START_RELOAD => nameof(share.constant.AnimationConstant.TORSO_START_RELOAD),
+                    share.constant.AnimationConstant.TORSO_RELOADING => nameof(share.constant.AnimationConstant.TORSO_RELOADING),
+                    share.constant.AnimationConstant.TORSO_END_RELOAD => nameof(share.constant.AnimationConstant.TORSO_END_RELOAD),
+                    _ => null
+                };
+                if (actionName != null) dur = tables.GetViewAnimationDuration(wDef.Name, actionName);
+            }
+            if (dur <= 0) dur = GetDefaultViewAnimDurationMs(wDef, viewAnimId);
+            return dur > 0 ? dur : fallbackMs;
+        }
+
+        private static void SetReloadTorsoAnim(PlayerBasicInfo p, GameTables? tables, WeaponDef wDef, int fallbackMs)
+        {
+            p.TorsoAnim = share.constant.AnimationConstant.TORSO_RELOAD;
+            p.TorsoAnimStartTime = G_Combat.CurrentServerTimeMs;
+            int torsoDur = tables?.GetTorsoAnimationDuration(p.Career, wDef, nameof(share.constant.AnimationConstant.TORSO_RELOAD)) ?? 0;
+            p.TorsoAnimRemainMs = torsoDur > 0 ? torsoDur : fallbackMs;
         }
 
         private static readonly Lazy<Dictionary<string, Dictionary<string, int>>> _weaponAnimDurations = new(() => LoadWeaponAnimDurations());

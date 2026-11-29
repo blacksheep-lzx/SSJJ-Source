@@ -1436,10 +1436,10 @@ namespace SSJJ.Server
             // without resetting TorsoAnim=13 on Self (SV_Snapshot maps expired remote observers only).
             CombatAnimation.Advance(p, rawFrameMs, tables);
 
-            // Shotgun uses interruptible shell-by-shell reload; other weapons use table-driven magazine reload.
-            if (wDef.WeaponType == 6)
+            // Shell-by-shell shotguns use interruptible OneByOne reload (33->34->35); magazine shotguns & other firearms use standard reload.
+            if (wDef.IsShellByShellReload)
             {
-                PlayerPredictionEngine.StepReload(p, wDef, isReload || (p.CurrentClip <= 0 && !p.IsStartReload), isAttack);
+                PlayerPredictionEngine.StepReload(p, wDef, isReload || (p.CurrentClip <= 0 && !p.IsStartReload), isAttack, tables);
             }
 
             bool didFire = false;
@@ -1595,7 +1595,7 @@ namespace SSJJ.Server
                 PlayerPredictionEngine.StepWeaponIdleAndAccuracy(p, wDef, isAttackDown: false, fired: false, isSecondary: false);
             }
 
-            if (wDef.WeaponType != 6)
+            if (!wDef.IsShellByShellReload)
             {
                 CombatAnimation.TryStartReload(p, tables, wDef, isReload);
             }

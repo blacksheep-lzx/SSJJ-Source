@@ -197,7 +197,7 @@ namespace SSJJ.Server.QuakeServer
             {
                 if (shooter.IsBot && shooter.CurrentCarryClip > 0 && tblDef != null)
                 {
-                    PlayerPredictionEngine.StepReload(shooter, tblDef, reloadPressed: true, attackDown: false);
+                    PlayerPredictionEngine.StepReload(shooter, tblDef, reloadPressed: true, attackDown: false, tables);
                 }
                 return false;
             }

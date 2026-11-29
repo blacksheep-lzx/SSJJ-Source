@@ -54,7 +54,7 @@ internal static class CombatAnimation
         player.TorsoAnimRemainMs = Math.Max(0, player.TorsoAnimRemainMs - frameMs);
 
         if (player.ReloadEndTime > 0 && player.ClientTime > player.ReloadEndTime
-            && tables?.GetWeapon(player.CurrentWeaponName)?.WeaponType != 6)
+            && !(tables?.GetWeapon(player.CurrentWeaponName)?.IsShellByShellReload ?? false))
         {
             int rounds = Math.Min(player.MaxClip - player.CurrentClip, player.CurrentCarryClip);
             player.CurrentClip += rounds;
@@ -118,6 +118,33 @@ internal static class CombatAnimation
                         return TORSO_ATTACK_RAISE2;
                     }
                 }
+                return idleState;
+
+            case TORSO_START_RELOAD:
+                if (tables != null)
+                {
+                    int loopDuration = tables.GetViewAnimationDuration(player.CurrentWeaponName, nameof(TORSO_RELOADING));
+                    if (loopDuration > 0)
+                    {
+                        nextDuration = loopDuration;
+                        return TORSO_RELOADING;
+                    }
+                }
+                return idleState;
+
+            case TORSO_RELOADING:
+                if (player.IsStartReload && tables != null)
+                {
+                    int loopDuration = tables.GetViewAnimationDuration(player.CurrentWeaponName, nameof(TORSO_RELOADING));
+                    if (loopDuration > 0)
+                    {
+                        nextDuration = loopDuration;
+                        return TORSO_RELOADING;
+                    }
+                }
+                return idleState;
+
+            case TORSO_END_RELOAD:
                 return idleState;
 
             default:
@@ -232,9 +259,9 @@ internal static class CombatAnimation
 
     internal static void TryStartReload(PlayerBasicInfo player, GameTables tables, WeaponDef weapon, bool requested)
     {
-        if (weapon.WeaponType == 6)
+        if (weapon.IsShellByShellReload)
         {
-            PlayerPredictionEngine.StepReload(player, weapon, requested || player.CurrentClip <= 0, attackDown: false);
+            PlayerPredictionEngine.StepReload(player, weapon, requested || player.CurrentClip <= 0, attackDown: false, tables);
             return;
         }
 

@@ -250,7 +250,7 @@ namespace SSJJ.Server.Bots
             {
                 Snap.CurrentCarryClip = Math.Max(30, Snap.MaxClip * 4);
             }
-            PlayerPredictionEngine.StepReload(Snap, wDef, reloadPressed: false, attackDown: false);
+            PlayerPredictionEngine.StepReload(Snap, wDef, reloadPressed: false, attackDown: false, _tables);
 
             bool isBioInfected = isBiohazardMode && BiohazardRound.IsInfected(Snap);
             bool isBioHuman = isBiohazardMode && !isBioInfected;
@@ -425,7 +425,7 @@ namespace SSJJ.Server.Bots
                     bool lowAmmo = Snap.MaxClip > 0 && Snap.CurrentClip <= Math.Max(3, Snap.MaxClip / 6) && Snap.CurrentCarryClip > 0;
                     if (lowAmmo && !hasLos && !Snap.IsStartReload)
                     {
-                        PlayerPredictionEngine.StepReload(Snap, wDef, reloadPressed: true, attackDown: false);
+                        PlayerPredictionEngine.StepReload(Snap, wDef, reloadPressed: true, attackDown: false, _tables);
                     }
 
                     float reqLock = _difficulty == "hard" ? 0.06f : (_difficulty == "easy" ? 0.40f : 0.28f);

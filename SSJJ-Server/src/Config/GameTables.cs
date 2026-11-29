@@ -15,6 +15,14 @@ namespace SSJJ.Server.Config
         public string InfoType { get; init; } = "";
         public bool IsThrowable => WeaponType == 3 || Name.Contains("grenade", StringComparison.OrdinalIgnoreCase) || Name.Contains("bomb", StringComparison.OrdinalIgnoreCase) || Name.Equals("c4", StringComparison.OrdinalIgnoreCase);
         public string AttackType { get; init; } = "Default";
+        public string ReloadType { get; init; } = "";
+        public bool HasShellByShellAnims { get; init; }
+        public bool IsShellByShellReload =>
+            ReloadType.Equals("ShotGun", StringComparison.OrdinalIgnoreCase)
+            || ReloadType.Equals("Spas12", StringComparison.OrdinalIgnoreCase)
+            || ReloadType.Equals("OneByOne", StringComparison.OrdinalIgnoreCase)
+            || HasShellByShellAnims
+            || (string.IsNullOrEmpty(ReloadType) && WeaponType == 6);
         public string SpecialAttackType { get; init; } = "";
         public bool HasDoubleAttack { get; init; }
         public bool HasMeleeSecondary => IsMelee || AttackType.StartsWith("RifleMelee", StringComparison.Ordinal) || InfoType.Contains("Melee", StringComparison.OrdinalIgnoreCase);
@@ -56,7 +64,7 @@ namespace SSJJ.Server.Config
             0 => 32f,
             2 => 55f,
             5 => 115f,
-            6 => 22f, // per pellet (x8 pellets)
+            6 => 22f, // per pellet (multiplied by FireBullets, e.g. 6 for xm1014/m3/spas12)
             10 => 35f,
             _ => Name.Contains("awm", StringComparison.OrdinalIgnoreCase) || Name.Contains("barrett", StringComparison.OrdinalIgnoreCase) ? 115f
                : Name.Contains("ak", StringComparison.OrdinalIgnoreCase) ? 38f
@@ -193,6 +201,10 @@ namespace SSJJ.Server.Config
                 int wt = Int(row, "WeaponType", 1);
                 bool isMelee = wt == 2 || Bool(row, "IsMelee");
                 string attackType = Str(row, "AttackType", "Default");
+                string reloadType = Str(row, "ReloadType", "Default");
+                bool hasShellByShellAnims = wt == 6
+                    && GetViewAnimationDuration(name, "TORSO_RELOAD") <= 0
+                    && GetViewAnimationDuration(name, "TORSO_START_RELOAD") > 0;
                 string maxSpeedType = Str(row, "MaxSpeedType", "Default");
                 string maxSpeedParam = Str(row, "MaxSpeedParam", "");
                 (int maxSpeed, int maxSpeedZoom) = ParseWeaponMaxSpeed(wt, maxSpeedType, maxSpeedParam);
@@ -204,6 +216,8 @@ namespace SSJJ.Server.Config
                     IsMelee = isMelee,
                     InfoType = Str(row, "InfoType", ""),
                     AttackType = attackType,
+                    ReloadType = reloadType,
+                    HasShellByShellAnims = hasShellByShellAnims,
                     SpecialAttackType = Str(row, "SpecialAttackType", ""),
                     HasDoubleAttack = Bool(row, "HasDoubleAttack"),
                     ScopeAttackIntervalMs = scopeParams.Count >= 1 ? scopeParams[0] : 0,
