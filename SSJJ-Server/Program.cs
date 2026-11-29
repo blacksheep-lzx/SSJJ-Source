@@ -751,6 +751,8 @@ namespace SSJJ.Server
                     var p = human.Player;
                     if (p.IsDead)
                     {
+                        p.BurstShotsRemaining = 0;
+                        p.BurstNextShotTime = 0;
                         p.CanChangeBag = canChangeBagAtSpawn && (modeCoord.Biohazard == null || !BiohazardRound.IsInfected(p));
                         G_Combat.AdvanceDeathClock(p, curMs);
                         officialPhysics.StepCorpse(p, (int)(dt * 1000f));
@@ -1459,6 +1461,42 @@ namespace SSJJ.Server
                 p.CanChangeBag = false;
                 didFire = true;
             }
+            else if (p.BurstShotsRemaining > 0 && wDef.IsBurstFire && p.SpecialMode && !p.IsStartReload && p.ReloadEndTime == 0)
+            {
+                if (p.CurrentClip <= 0)
+                {
+                    p.BurstShotsRemaining = 0;
+                    p.BurstNextShotTime = 0;
+                }
+                else if (p.ClientTime >= p.BurstNextShotTime)
+                {
+                    float dmgMul = skillSystem.GetEffectiveDamageMultiplier(p);
+                    if (modeCoord.Biohazard is { } bioMode && !BiohazardRound.IsInfected(p))
+                        dmgMul *= bioMode.GetHumanDamageMultiplier();
+                    wpn.TryFireEx(p, phys, primaryDown: true, secondaryDown: false, tables, officialPhysics, freeForAll, allEntities,
+                        out didFire, out _, positionHistory, shotTimeMs, dmgMul, attackIntervalScale: 1f, isBurstFollowup: true);
+                    if (didFire)
+                    {
+                        int burstStepMs = wDef.AttackType.Equals("BurstRifle", StringComparison.OrdinalIgnoreCase) ? 60 : 50;
+                        p.BurstShotsRemaining = Math.Max(0, p.BurstShotsRemaining - 1);
+                        if (p.CurrentClip <= 0 || p.BurstShotsRemaining == 0)
+                        {
+                            p.BurstShotsRemaining = 0;
+                            p.BurstNextShotTime = 0;
+                        }
+                        else
+                        {
+                            p.BurstNextShotTime = p.ClientTime + burstStepMs;
+                        }
+                        p.ShotsFired++;
+                    }
+                    else
+                    {
+                        p.BurstShotsRemaining = 0;
+                        p.BurstNextShotTime = 0;
+                    }
+                }
+            }
             else if ((isAttack || isMeleeSecondary) && !p.IsStartReload && p.ReloadEndTime == 0)
             {
                 if (modeCoord.IsFlyKnife)
@@ -1496,8 +1534,22 @@ namespace SSJJ.Server
                         {
                             p.CanChangeBag = false;
                         }
-                        G_Weapon.ApplyPostFireState(p, tables, wDef, wDef.Name, isMelee || isMeleeSecondary, isMeleeSecondary,
-                            (!isMelee && !isMeleeSecondary && effIntervalMs > 0) ? effIntervalMs : null, isMeleeCombo);
+                        bool burstActive = !isMelee && !isMeleeSecondary && wDef.IsBurstFire && p.SpecialMode;
+                        if (burstActive)
+                        {
+                            int burstStepMs = wDef.AttackType.Equals("BurstRifle", StringComparison.OrdinalIgnoreCase) ? 60 : 50;
+                            int burstAnimMs = tables.GetViewAnimationDuration(wDef.Name, "TORSO_SECONDARY_ATTACK");
+                            int burstCycleMs = Math.Max(burstAnimMs, burstStepMs * 2 + Math.Max(effIntervalMs, 80) + 200);
+                            p.BurstShotsRemaining = Math.Min(2, p.CurrentClip);
+                            p.BurstNextShotTime = p.BurstShotsRemaining > 0 ? p.ClientTime + burstStepMs : 0;
+                            G_Weapon.ApplyPostFireState(p, tables, wDef, wDef.Name, false, false, burstCycleMs, isMeleeCombo: false, isBurstFire: true);
+                            p.NextSecondaryAttackTimer = Math.Max(p.NextSecondaryAttackTimer, p.NextAttackTimer);
+                        }
+                        else
+                        {
+                            G_Weapon.ApplyPostFireState(p, tables, wDef, wDef.Name, isMelee || isMeleeSecondary, isMeleeSecondary,
+                                (!isMelee && !isMeleeSecondary && effIntervalMs > 0) ? effIntervalMs : null, isMeleeCombo);
+                        }
                     }
                 }
             }
@@ -1505,6 +1557,7 @@ namespace SSJJ.Server
             // Update ballistics spread, recoil punch, ShotsFired, and sniper/rifle zoom, while keeping
             // CombatAnimation's verified 1P/3P ViewAnim/LeftViewAnim/TorsoAnim states intact.
             PlayerPredictionEngine.StepSniperZoom(p, wDef, isAttack2, didFire);
+            PlayerPredictionEngine.StepBurstModeToggle(p, wDef, isAttack2);
             if (didFire)
             {
                 int savedView = p.ViewAnim;
@@ -1536,7 +1589,7 @@ namespace SSJJ.Server
                 p.NextAttackTimer = savedNextAtk;
                 p.NextSecondaryAttackTimer = savedNextSecAtk;
             }
-            else if (!isAttack && !isAttack2)
+            else if (!isAttack && !isAttack2 && p.BurstShotsRemaining == 0)
             {
                 PlayerPredictionEngine.StepWeaponIdleAndAccuracy(p, wDef, isAttackDown: false, fired: false, isSecondary: false);
             }

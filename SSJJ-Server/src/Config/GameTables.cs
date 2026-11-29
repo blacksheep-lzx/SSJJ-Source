@@ -25,6 +25,8 @@ namespace SSJJ.Server.Config
             || AttackType.StartsWith("PistolScope", StringComparison.OrdinalIgnoreCase)
             || ScopeCooldownMs > 0);
         public bool IsDualScope => WeaponType == 5 && !AttackType.Contains("Bow", StringComparison.OrdinalIgnoreCase);
+        public bool IsBurstFire => AttackType.Equals("BurstPistol", StringComparison.OrdinalIgnoreCase)
+            || AttackType.Equals("BurstRifle", StringComparison.OrdinalIgnoreCase);
         public string AnimationWeaponName { get; init; } = "";
         public int AttackIntervalMs { get; init; } = 120;
         public int MaxClip { get; init; } = 30;

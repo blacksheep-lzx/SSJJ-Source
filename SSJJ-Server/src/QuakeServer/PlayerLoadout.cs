@@ -9,6 +9,7 @@ public sealed record CarriedWeapon(string Name, string Skin, int Clip, int Reser
 {
     public int EntityId { get; init; }
     public bool RecoilDirection { get; init; }
+    public bool SpecialMode { get; init; }
 
     public static CarriedWeapon FromConfig(string name, string skin, WeaponDef definition, int storageId = 0) =>
         new(name, skin, definition.MaxClip, definition.MaxCarryClip, storageId);
@@ -61,7 +62,8 @@ public sealed class PlayerLoadout
             {
                 Clip = player.CurrentClip,
                 Reserve = player.CurrentCarryClip,
-                RecoilDirection = player.RecoilDirection
+                RecoilDirection = player.RecoilDirection,
+                SpecialMode = player.SpecialMode
             };
         }
     }
@@ -103,6 +105,9 @@ public sealed class PlayerLoadout
         player.DecreaseShotsFired = 0;
         player.DelayFire = false;
         player.RecoilDirection = weapon.RecoilDirection;
+        player.SpecialMode = weapon.SpecialMode;
+        player.BurstShotsRemaining = 0;
+        player.BurstNextShotTime = 0;
         player.RecoilRunUpMax = false;
         player.PunchYaw = 0f;
         player.PunchPitch = 0f;

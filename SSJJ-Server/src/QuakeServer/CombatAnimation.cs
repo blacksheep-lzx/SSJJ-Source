@@ -7,6 +7,10 @@ namespace SSJJ.Server.QuakeServer;
 
 internal static class CombatAnimation
 {
+    private static bool HasSpecialStandAnim(PlayerBasicInfo player, GameTables? tables) =>
+        player.SpecialMode && tables != null
+        && tables.GetViewAnimationDuration(player.CurrentWeaponName, nameof(TORSO_SPECIAL_STAND)) > 0;
+
     internal static void Advance(PlayerBasicInfo player, int frameMs, GameTables? tables = null)
     {
         int scaledStep = (int)(frameMs * player.ViewAnimSpeed);
@@ -26,7 +30,7 @@ internal static class CombatAnimation
             int nextState = ResolveNextViewAnimState(player, tables, out int nextDuration);
             player.ViewAnim = nextState;
             player.ViewAnimSpeed = 1f;
-            if (!player.SpecialMode)
+            if (!HasSpecialStandAnim(player, tables))
             {
                 player.LeftViewAnim = TORSO_STAND;
                 player.LeftViewAnimSpeed = 1f;
@@ -42,7 +46,7 @@ internal static class CombatAnimation
 
         if (player.ViewAnimRemainMs == 0 && player.ViewAnim is TORSO_WALK or TORSO_SPECIAL_WALK)
         {
-            player.ViewAnim = player.SpecialMode ? TORSO_SPECIAL_STAND : TORSO_STAND;
+            player.ViewAnim = HasSpecialStandAnim(player, tables) ? TORSO_SPECIAL_STAND : TORSO_STAND;
         }
 
         // PlayerTorsePredictionSystem only counts RemainTime down and leaves TorsoAnimInfo unchanged on Self;
@@ -62,7 +66,7 @@ internal static class CombatAnimation
 
     private static int ResolveNextViewAnimState(PlayerBasicInfo player, GameTables? tables, out int nextDuration)
     {
-        int idleState = player.SpecialMode ? TORSO_SPECIAL_STAND : TORSO_STAND;
+        int idleState = HasSpecialStandAnim(player, tables) ? TORSO_SPECIAL_STAND : TORSO_STAND;
         nextDuration = 0;
         switch (player.ViewAnim)
         {
@@ -165,11 +169,16 @@ internal static class CombatAnimation
         return d1 + Math.Max(0, d2);
     }
 
-    internal static void StartAttack(PlayerBasicInfo player, GameTables tables, WeaponDef weapon, bool secondary, bool isMeleeCombo = false)
+    internal static void StartAttack(PlayerBasicInfo player, GameTables tables, WeaponDef weapon, bool secondary, bool isMeleeCombo = false, bool isBurstFire = false)
     {
         int state;
         string action;
         if (secondary)
+        {
+            state = TORSO_SECONDARY_ATTACK;
+            action = nameof(TORSO_SECONDARY_ATTACK);
+        }
+        else if (isBurstFire && tables.GetViewAnimationDuration(weapon.Name, nameof(TORSO_SECONDARY_ATTACK)) > 0)
         {
             state = TORSO_SECONDARY_ATTACK;
             action = nameof(TORSO_SECONDARY_ATTACK);
@@ -236,6 +245,7 @@ internal static class CombatAnimation
 
         bool blockedViewAnim = player.ViewAnim is TORSO_SECONDARY_ATTACK or TORSO_KNIFE_ATTACK or TORSO_ATTACK_RAISE;
         if ((!requested && player.CurrentClip > 0) || weapon.IsMelee || weapon.IsThrowable
+            || player.BurstShotsRemaining > 0
             || player.CurrentCarryClip == 0 || player.CurrentClip >= player.MaxClip || player.IsStartReload || player.ReloadEndTime > 0
             || blockedViewAnim || (player.ViewAnim == TORSO_RAISE && player.ViewAnimRemainMs > 0)) return;
         int duration = tables.GetViewAnimationDuration(weapon.Name, nameof(TORSO_RELOAD));
@@ -258,7 +268,7 @@ internal static class CombatAnimation
         player.ViewAnim = TORSO_RAISE;
         player.ViewAnimSpeed = 1f;
         player.ViewAnimRemainMs = tables.GetViewAnimationDuration(weapon.Name, nameof(TORSO_RAISE));
-        if (!player.SpecialMode)
+        if (!HasSpecialStandAnim(player, tables))
         {
             player.LeftViewAnim = TORSO_STAND;
             player.LeftViewAnimSpeed = 1f;
@@ -268,7 +278,7 @@ internal static class CombatAnimation
 
     internal static void ReleaseTrigger(PlayerBasicInfo player, WeaponDef weapon)
     {
-        if (weapon.AttackType == "Pistol")
+        if (weapon.AttackType == "Pistol" || (weapon.AttackType == "BurstPistol" && !player.SpecialMode))
         {
             player.ShotsFired = 0;
         }

@@ -116,6 +116,8 @@ namespace SSJJ.Server.Snapshot
         public int WeaponPower2 { get; set; } = 0;
         public int WeaponMaxPower2 { get; set; } = 100;
         public bool SpecialMode { get; set; } = false;
+        public int BurstShotsRemaining { get; set; } = 0;
+        public int BurstNextShotTime { get; set; } = 0;
         public long NextSkillTimer { get; set; } = 0;
         public long ReloadEndTime { get; set; } = 0;
         public bool IsStartReload { get; set; } = false;

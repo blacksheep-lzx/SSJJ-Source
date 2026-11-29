@@ -323,7 +323,7 @@ namespace SSJJ.Server.QuakeServer
                 || player.ViewAnim is not (13 or 14 or 39 or 48))
                 return false;
 
-            int animation = player.SpecialMode
+            int animation = (player.SpecialMode && !weapon.IsBurstFire)
                 ? share.constant.AnimationConstant.TORSO_SPECIAL_SHOWGUN
                 : share.constant.AnimationConstant.TORSO_SHOWGUN;
             int duration = GetDefaultViewAnimDurationMs(weapon, animation);
@@ -332,6 +332,19 @@ namespace SSJJ.Server.QuakeServer
             player.ViewAnim = animation;
             player.ViewAnimRemainMs = duration;
             player.ViewAnimSpeed = 1f;
+            return true;
+        }
+
+        public static bool StepBurstModeToggle(PlayerBasicInfo p, WeaponDef wDef, bool secondaryPressed)
+        {
+            if (!wDef.IsBurstFire || !secondaryPressed || p.IsDead || p.IsStartReload || p.ReloadEndTime > 0
+                || p.BurstShotsRemaining > 0 || p.ClientTime <= p.NextSecondaryAttackTimer)
+            {
+                return false;
+            }
+
+            p.SpecialMode = !p.SpecialMode;
+            p.NextSecondaryAttackTimer = p.ClientTime + 300;
             return true;
         }
 

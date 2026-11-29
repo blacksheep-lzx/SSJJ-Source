@@ -165,7 +165,7 @@ namespace SSJJ.Server.Snapshot
             // Type 1: PlayerEntityData
             foreach (var p in players)
             {
-                var pe = BuildPlayerEntityData(p, cfg, serverTimeMs, selfPlayerId);
+                var pe = BuildPlayerEntityData(p, cfg, tables, serverTimeMs, selfPlayerId);
                 WriteEntity(ms, 1, SerializeProto(pe));
             }
 
@@ -326,14 +326,15 @@ namespace SSJJ.Server.Snapshot
             return bw;
         }
 
-        private static PlayerEntityData BuildPlayerEntityData(PlayerBasicInfo p, ServerConfig cfg, int serverTimeMs, int selfPlayerId)
+        private static PlayerEntityData BuildPlayerEntityData(PlayerBasicInfo p, ServerConfig cfg, GameTables tables, int serverTimeMs, int selfPlayerId)
         {
             int alpha = Math.Clamp((int)Math.Round(p.Alpha * 100f), 0, 100);
             int selfAlpha = Math.Clamp((int)Math.Round(p.SelfAlpha * 100f), 0, 100);
             int torsoAnim = p.TorsoAnim > 0 ? p.TorsoAnim : 13;
             if (p.Id != selfPlayerId && !p.IsDead && p.TorsoAnimRemainMs <= 0 && torsoAnim != 13 && torsoAnim != 39)
             {
-                torsoAnim = p.SpecialMode ? 39 : 13;
+                bool hasSpecialStand = p.SpecialMode && tables.GetViewAnimationDuration(p.CurrentWeaponName, "TORSO_SPECIAL_STAND") > 0;
+                torsoAnim = hasSpecialStand ? 39 : 13;
             }
             var pe = new PlayerEntityData
             {

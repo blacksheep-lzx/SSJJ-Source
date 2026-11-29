@@ -215,7 +215,7 @@ namespace SSJJ.Server.QuakeServer
             if (_runtime.TryGetValue(p.Id, out var rt))
             {
                 if (rt.BuffUntilSec > 0) baseSpeed *= rt.MoveSpeedScale;
-                if (p.SpecialMode) baseSpeed *= 1.06f;
+                if (p.SpecialMode && !wDef.IsBurstFire) baseSpeed *= 1.06f;
             }
             return baseSpeed;
         }
@@ -237,7 +237,7 @@ namespace SSJJ.Server.QuakeServer
             {
                 mult = Math.Max(mult, rt.DamageScale);
             }
-            if (p.SpecialMode) mult = Math.Max(mult, 1.12f);
+            if (p.SpecialMode && !_tables.GetWeapon(p.CurrentWeaponName).IsBurstFire) mult = Math.Max(mult, 1.12f);
             return mult;
         }
 

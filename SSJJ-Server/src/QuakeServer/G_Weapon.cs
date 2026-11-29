@@ -86,7 +86,8 @@ namespace SSJJ.Server.QuakeServer
             bool isMeleeOrSecondary,
             bool secondary,
             int? overrideIntervalMs = null,
-            bool isMeleeCombo = false)
+            bool isMeleeCombo = false,
+            bool isBurstFire = false)
         {
             if (isMeleeOrSecondary)
             {
@@ -102,8 +103,8 @@ namespace SSJJ.Server.QuakeServer
                 ?? (WeaponDefs.TryGetValue(wName, out var wd) ? (int)(wd.FireInterval * 1000f) : 100);
             shooter.NextAttackTimer = shooter.ClientTime + intervalMs;
             shooter.ShotsFired++;
-            shooter.DelayFire = tblDef?.AttackType != "Pistol";
-            if (tables != null && tblDef != null) CombatAnimation.StartAttack(shooter, tables, tblDef, secondary: false);
+            shooter.DelayFire = tblDef?.AttackType != "Pistol" && !(tblDef?.AttackType == "BurstPistol" && !shooter.SpecialMode);
+            if (tables != null && tblDef != null) CombatAnimation.StartAttack(shooter, tables, tblDef, secondary: false, isBurstFire: isBurstFire);
         }
 
         public bool TryFireEx(
@@ -120,21 +121,23 @@ namespace SSJJ.Server.QuakeServer
             PlayerPositionHistory? positionHistory = null,
             int? shotTimeMs = null,
             float damageMultiplier = 1f,
-            float attackIntervalScale = 1f)
+            float attackIntervalScale = 1f,
+            bool isBurstFollowup = false)
         {
             didFire = false;
             anyHit = false;
             bool hasNativeCooldownTimer = shooter.ClientTime > 0
                 && (shooter.NextAttackTimer > 0 || shooter.NextSecondaryAttackTimer > 0);
-            if ((!primaryDown && !secondaryDown) || (!hasNativeCooldownTimer && _fireCooldown > 0f)
+            if ((!isBurstFollowup && (!primaryDown && !secondaryDown))
+                || (!isBurstFollowup && !hasNativeCooldownTimer && _fireCooldown > 0f)
                 || shooter.IsDead || shooter.IsStartReload || shooter.ReloadEndTime > 0)
                 return false;
 
             string wName = string.IsNullOrWhiteSpace(shooter.CurrentWeaponName) ? "m4a1" : shooter.CurrentWeaponName;
             var tblDef = tables?.GetWeapon(wName);
 
-            bool isMelee = shooter.CurrentWeapon == 3 || IsMeleeName(wName, tblDef);
-            bool isRifleMeleeSecondary = !isMelee && secondaryDown && (tblDef?.HasMeleeSecondary ?? false);
+            bool isMelee = !isBurstFollowup && (shooter.CurrentWeapon == 3 || IsMeleeName(wName, tblDef));
+            bool isRifleMeleeSecondary = !isBurstFollowup && !isMelee && secondaryDown && (tblDef?.HasMeleeSecondary ?? false);
             bool isThrowable = shooter.CurrentWeapon == 4 || (tblDef?.IsThrowable ?? false);
             if (isThrowable || wName.Equals("c4", StringComparison.OrdinalIgnoreCase))
             {
@@ -142,7 +145,7 @@ namespace SSJJ.Server.QuakeServer
             }
 
             bool isMeleeCombo = isMelee && primaryDown && !secondaryDown && CombatAnimation.CanTriggerMeleeCombo(shooter, tables);
-            if (shooter.ClientTime > 0 && !isMeleeCombo)
+            if (!isBurstFollowup && shooter.ClientTime > 0 && !isMeleeCombo)
             {
                 if ((isMelee || isRifleMeleeSecondary) && secondaryDown)
                 {
@@ -162,7 +165,13 @@ namespace SSJJ.Server.QuakeServer
             }
 
             var ballistics = tblDef?.Ballistics;
-            if ((ballistics?.SingleShot == true || tblDef?.AttackType == "Pistol") && shooter.ShotsFired > 0) return false;
+            if (!isBurstFollowup
+                && (ballistics?.SingleShot == true || tblDef?.AttackType == "Pistol"
+                    || (tblDef?.AttackType == "BurstPistol" && !shooter.SpecialMode))
+                && shooter.ShotsFired > 0)
+            {
+                return false;
+            }
 
             float fireInterval = (tblDef != null ? Math.Max(0.04f, tblDef.AttackIntervalMs / 1000f)
                 : (WeaponDefs.TryGetValue(wName, out var wd) ? wd.FireInterval : 0.10f)) * Math.Clamp(attackIntervalScale, 0.35f, 2.0f);
