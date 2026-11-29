@@ -160,6 +160,7 @@ namespace SSJJ.Server
             var roundKills = new Dictionary<int, int>();
             var bestStreak = new Dictionary<int, int>();
             var streak = new Dictionary<int, int>();
+            bool firstBloodAwarded = false;
 
             ObserverInfoData BuildObserverInfo(PlayerBasicInfo target)
             {
@@ -290,6 +291,7 @@ namespace SSJJ.Server
                 roundDamage.Clear();
                 roundKills.Clear();
                 streak.Clear();
+                firstBloodAwarded = false;
                 foreach (var human in humans.Values) human.LifeDamageDealt.Clear();
             }
 
@@ -520,13 +522,30 @@ namespace SSJJ.Server
                     if (!matchAlreadyOver) victim.Deaths++;
                     officialPhysics.SetPlayerDead(victim.Id, true);
                 }
+                if (!matchAlreadyOver)
+                {
+                    streak.Remove(evt.VictimId);
+                }
                 if (killer != null)
                 {
+                    int currentStreak = 1;
+                    bool isFirstBlood = false;
                     if (!matchAlreadyOver)
                     {
                         killer.Kills++;
                         killer.Score += 100;
                         skillSystem.OnKillScored(killer);
+                        if (killer.Id != evt.VictimId)
+                        {
+                            roundKills[killer.Id] = roundKills.GetValueOrDefault(killer.Id) + 1;
+                            currentStreak = streak[killer.Id] = streak.GetValueOrDefault(killer.Id) + 1;
+                            bestStreak[killer.Id] = Math.Max(currentStreak, bestStreak.GetValueOrDefault(killer.Id));
+                            if (!firstBloodAwarded)
+                            {
+                                firstBloodAwarded = true;
+                                isFirstBlood = true;
+                            }
+                        }
                     }
                     if (cfg.Headless || cfg.MaxHumanPlayers > 1)
                     {
@@ -540,13 +559,14 @@ namespace SSJJ.Server
                         killer.Id, killer.PlayerName,
                         victim?.Id ?? evt.VictimId, victim?.PlayerName ?? $"Player_{evt.VictimId}",
                         evt.WeaponName, killer.CurrentWeaponSkinName,
-                        evt.IsHeadshot, killer.Kills,
-                        killer.Team, victim?.Team ?? 2);
+                        evt.IsHeadshot, currentStreak,
+                        killer.Team, victim?.Team ?? 2,
+                        totalKillNum: killer.Kills,
+                        firstBlood: isFirstBlood);
                 }
 
                 if (matchAlreadyOver) return;
 
-                streak.Remove(evt.VictimId);
                 assists.AwardForKill(killer?.Id ?? 0, evt.VictimId, allEntities, 0, credited =>
                 {
                     if (humans.TryGetValue(credited.Id, out var assistant) && assistant.Session != null)
@@ -554,12 +574,6 @@ namespace SSJJ.Server
                         tcp.NotifyAssist(assistant.Session);
                     }
                 });
-                if (killer != null && killer.Id != evt.VictimId)
-                {
-                    roundKills[killer.Id] = roundKills.GetValueOrDefault(killer.Id) + 1;
-                    int current = streak[killer.Id] = streak.GetValueOrDefault(killer.Id) + 1;
-                    bestStreak[killer.Id] = Math.Max(current, bestStreak.GetValueOrDefault(killer.Id));
-                }
 
                 modeCoord.OnEntityKilled(killer, victim, tcp, allEntities, evt.WeaponName);
 

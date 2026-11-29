@@ -906,28 +906,56 @@ namespace SSJJ.Server.Network
         }
 
         public void BroadcastKillNotice(int killerId, string killerName, int victimId, string victimName,
-            string weaponName, string weaponSkin, bool headshot, int killNum, int killerTeam, int victimTeam)
+            string weaponName, string weaponSkin, bool headshot, int curKillNum, int killerTeam, int victimTeam,
+            int totalKillNum = -1, bool? firstBlood = null)
         {
-            var msg = new KillPlayerInfoData
+            int resolvedTotal = totalKillNum >= 0 ? totalKillNum : curKillNum;
+            bool isFirstBlood = firstBlood ?? (resolvedTotal == 1);
+
+            KillPlayerInfoData MakeMsg(int effectiveKillerId)
             {
-                CurKillNum = killNum,
-                KillNum = killNum,
-                KillPlayerName = killerName,
-                KillTeam = killerTeam,
-                WeaponName = weaponName,
-                BeKillPlayerName = victimName,
-                BekillTeam = victimTeam,
-                Revenge = false,
-                Headshot = headshot,
-                KillPlayerId = killerId,
-                BeKillPlayerId = victimId,
-                FirstBlood = killNum == 1
-            };
-            if (!string.IsNullOrEmpty(weaponSkin))
-            {
-                msg.WeaponSkinName = weaponSkin;
+                var msg = new KillPlayerInfoData
+                {
+                    CurKillNum = curKillNum,
+                    KillNum = resolvedTotal,
+                    KillPlayerName = killerName,
+                    KillTeam = killerTeam,
+                    WeaponName = weaponName,
+                    BeKillPlayerName = victimName,
+                    BekillTeam = victimTeam,
+                    Revenge = false,
+                    Headshot = headshot,
+                    KillPlayerId = effectiveKillerId,
+                    BeKillPlayerId = victimId,
+                    FirstBlood = isFirstBlood
+                };
+                if (!string.IsNullOrEmpty(weaponSkin))
+                {
+                    msg.WeaponSkinName = weaponSkin;
+                }
+                return msg;
             }
-            SendProtoActive(6, msg);
+
+            byte[]? normalFrame = null;
+            byte[]? observerFrame = null;
+            foreach (var session in Sessions.Snapshot())
+            {
+                if (!session.IsSpawned) continue;
+                // 观战视角下不对观战者弹出被观战者的中央击杀徽章与击杀播报音，仅保留右上角击杀记录
+                bool isWatchingKiller = killerId > 0
+                    && session.PlayerId != killerId
+                    && Volatile.Read(ref session.ObserverTargetId) == killerId;
+                if (isWatchingKiller)
+                {
+                    observerFrame ??= BuildFrame(6, SerializeProto(MakeMsg(0)));
+                    session.Send(observerFrame);
+                }
+                else
+                {
+                    normalFrame ??= BuildFrame(6, SerializeProto(MakeMsg(killerId)));
+                    session.Send(normalFrame);
+                }
+            }
         }
 
         public void BroadcastScoreBoard(IEnumerable<PlayerBasicInfo> players)
