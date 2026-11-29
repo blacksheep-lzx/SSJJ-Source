@@ -244,8 +244,8 @@ def index_assets():
                         HASH_POOL[fn.lower()] = subdata
 
     if os.path.isfile(UNITY_MANIFEST) and CDN_PROXY_ENABLED:
-        PATCHED_MANIFEST_BYTES = open(UNITY_MANIFEST, 'rb').read()
-        print(f"[Gateway] Loaded local manifest verbatim ({len(PATCHED_MANIFEST_BYTES)} bytes); CDN proxy -> {CDN_PROXY.cdn_base}", flush=True)
+        PATCHED_MANIFEST_BYTES = CDN_PROXY.patch_manifest_bytes(open(UNITY_MANIFEST, 'rb').read(), HASH_POOL, log_fn=print)
+        print(f"[Gateway] Loaded local manifest ({len(PATCHED_MANIFEST_BYTES)} bytes); CDN proxy -> {CDN_PROXY.cdn_base}", flush=True)
     elif os.path.isfile(UNITY_MANIFEST):
         try:
             m_txt = open(UNITY_MANIFEST, 'r', encoding='utf-8', errors='replace').read()
@@ -697,11 +697,14 @@ class GatewayHandler(http.server.SimpleHTTPRequestHandler):
         if 'AssetBundles_' in p and p.endswith('.manifest'):
             cached_m = CDN_PROXY.resolve_manifest_file(os.path.basename(p), log_fn=log_req)
             if cached_m:
-                return self._serve(cached_m, 'text/xml')
+                raw_m = CDN_PROXY.patch_manifest_bytes(open(cached_m, 'rb').read(), HASH_POOL, log_fn=log_req)
+                return self._serve_bytes(raw_m, 'text/xml')
             if PATCHED_MANIFEST_BYTES is not None:
-                return self._serve_bytes(PATCHED_MANIFEST_BYTES, 'text/xml')
+                raw_m = CDN_PROXY.patch_manifest_bytes(PATCHED_MANIFEST_BYTES, HASH_POOL, log_fn=log_req)
+                return self._serve_bytes(raw_m, 'text/xml')
             if os.path.isfile(UNITY_MANIFEST):
-                return self._serve(UNITY_MANIFEST, 'text/xml')
+                raw_m = CDN_PROXY.patch_manifest_bytes(open(UNITY_MANIFEST, 'rb').read(), HASH_POOL, log_fn=log_req)
+                return self._serve_bytes(raw_m, 'text/xml')
 
         if 'Windows/' in p:
             name = p.split('Windows/', 1)[1]

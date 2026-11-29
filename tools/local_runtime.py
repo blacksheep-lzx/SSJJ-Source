@@ -7,9 +7,11 @@ _work/launch_lobby.py) so upstream rebases stay clean and minimal.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -18,6 +20,25 @@ import urllib.parse
 import urllib.request
 
 DEFAULT_UNITY_VERSION = "76376c1d1efcf9fdc47cba965130b916_20261022110940"
+
+# Official 21_64 hit-splash prefabs already bundled inside effect/common (mingzhong_*),
+# mapped to ResConfigFactory.GetSplashEventId(type, color) -> 139..146 plus legacy 95..97.
+_HIT_EFFECT_COMMON_MAPPING = (
+    ("139", "hitEffect_0_0", "mingzhong_l"),
+    ("140", "hitEffect_0_1", "mingzhong_h"),
+    ("141", "hitEffect_0_2", "mingzhong_lan"),
+    ("142", "hitEffect_0_3", "mingzhong_meihong"),
+    ("143", "hitEffect_1_0", "mingzhong_2_l"),
+    ("144", "hitEffect_1_1", "mingzhong_2_h"),
+    ("145", "hitEffect_1_2", "mingzhong_2_lan"),
+    ("146", "hitEffect_1_3", "mingzhong_2_meihong"),
+)
+_HIT_EFFECT_COMMON_FALLBACKS = (
+    ("95", "mingzhong_meihong"),
+    ("96", "mingzhong_2_meihong"),
+    ("97", "mingzhong_h"),
+)
+_EFFECT_COMMON_TAG_RE = re.compile(r'<AssetBundle\b[^>]*\bname="effect/common"[^>]*>', re.IGNORECASE)
 
 
 def repo_root(start: str | Path | None = None) -> Path:
@@ -162,7 +183,10 @@ class LocalCdnProxy:
         mirror_manifest = os.path.join(self.unity_mirror, f"AssetBundles_{self.unity_version}2019.manifest")
         self.unity_manifest = cached_manifest if os.path.isfile(cached_manifest) else mirror_manifest
         self.enabled = os.environ.get("SSJJ_CDN_PROXY", "1") != "0" and not os.path.isfile(mirror_manifest)
+        self.patched_bundles_dir = str(self.root / "extracted" / "patched_bundles")
+        self._patch_lock = threading.Lock()
         os.makedirs(self.cdn_cache_dir, exist_ok=True)
+        os.makedirs(self.patched_bundles_dir, exist_ok=True)
 
     def resolve_version_file_or_bytes(self, log_fn=None) -> tuple[str | None, bytes]:
         if os.path.isfile(self.cached_ver_path):
@@ -179,6 +203,171 @@ class LocalCdnProxy:
         if os.path.isfile(cached):
             return cached
         return self.fetch_windows_asset(manifest_bn, log_fn=log_fn)
+
+    def ensure_patched_effect_common(
+        self, src_md5: str, hash_pool: dict | None = None, log_fn=None
+    ) -> tuple[str, int, str] | None:
+        """Build/reuse a patched effect/common bundle that registers event_139..146 hit VFX.
+
+        Official 21_64 SceneBuffLoader hardcodes legacy bundle 'effect/halfloadeffect' which
+        was split into per-event bundles in newer manifests, leaving ParticleManager without
+        139..146. BattleLoadingManager always loads effect/common and parses its XMLs, and
+        effect/common already ships all 8 mingzhong_* prefabs/materials/textures.
+        """
+        src_md5 = src_md5.lower()
+        meta_path = os.path.join(self.patched_bundles_dir, f"effect_common_v1_{src_md5}.json")
+        with self._patch_lock:
+            if os.path.isfile(meta_path):
+                try:
+                    meta = json.loads(Path(meta_path).read_text(encoding="utf-8"))
+                    p_md5 = str(meta.get("patched_md5", "")).lower()
+                    p_path = str(meta.get("patched_path", ""))
+                    p_size = int(meta.get("patched_size", 0))
+                    if p_md5 and p_size > 0 and os.path.isfile(p_path) and os.path.getsize(p_path) == p_size:
+                        if hash_pool is not None:
+                            hash_pool[p_md5] = p_path
+                        return p_md5, p_size, p_path
+                except Exception:
+                    pass
+
+            src_path = (hash_pool or {}).get(src_md5)
+            if not src_path or not os.path.isfile(src_path):
+                src_path = self.lookup_local_windows_asset(f"effect/common_{src_md5}", src_md5, hash_pool or {})
+            if not src_path or not os.path.isfile(src_path):
+                src_path = self.fetch_windows_asset(f"effect/common_{src_md5}", hash_pool=hash_pool, log_fn=log_fn)
+            if not src_path or not os.path.isfile(src_path):
+                return None
+
+            try:
+                import UnityPy  # type: ignore
+            except Exception as exc:
+                if log_fn:
+                    log_fn(f"    [HIT_VFX_PATCH] skipped (UnityPy unavailable: {exc})")
+                return None
+
+            try:
+                env = UnityPy.load(src_path)
+                objs_by_pid = {obj.path_id: obj for obj in env.objects}
+                ab_obj = next(obj for obj in env.objects if obj.type.name == "AssetBundle")
+                ab_tt = ab_obj.read_typetree()
+                container = ab_tt["m_Container"]
+                by_key = {k.lower(): v for k, v in container}
+
+                prefab_info = {}
+                for _ev_id, _eff_name, mz_name in _HIT_EFFECT_COMMON_MAPPING:
+                    key = f"assets/res/assets/effect/common/hiteffect/{mz_name}/prefab/{mz_name}.prefab"
+                    if key not in by_key:
+                        if log_fn:
+                            log_fn(f"    [HIT_VFX_PATCH] missing {key} in effect/common")
+                        return None
+                    prefab_info[mz_name] = by_key[key]
+                    go_pid = by_key[key]["asset"]["m_PathID"]
+                    go = objs_by_pid[go_pid].read()
+                    for comp in go.m_Component:
+                        c_obj = objs_by_pid.get(comp.component.path_id)
+                        if c_obj and c_obj.type.name == "MonoBehaviour":
+                            tt = c_obj.read_typetree()
+                            if "autoPlay" in tt and "ssjjpaList" in tt:
+                                tt["autoPlay"] = 1
+                                c_obj.save_typetree(tt)
+
+                existing = {k.lower() for k, _ in container}
+                for ev_id, _eff_name, mz_name in _HIT_EFFECT_COMMON_MAPPING:
+                    alias = f"assets/res/assets/effect/common/particle/event_{ev_id}.prefab"
+                    if alias not in existing:
+                        container.append([alias, dict(prefab_info[mz_name])])
+                        existing.add(alias)
+                for ev_id, mz_name in _HIT_EFFECT_COMMON_FALLBACKS:
+                    alias = f"assets/res/assets/effect/common/particle/event_{ev_id}.prefab"
+                    if alias not in existing:
+                        container.append([alias, dict(prefab_info[mz_name])])
+                        existing.add(alias)
+                ab_obj.save_typetree(ab_tt)
+
+                effect_lines = [
+                    "<effectConfig>",
+                    '\t<EffectParticle name="invlidParticleEffect" url="/effect/common/invlidParticleEffect.uf3d"/>',
+                ]
+                particle_lines = [
+                    "<particleEffectConfig>",
+                    '\t<moveEntityEffect moveEntityName="INVALID" effectName="invlidParticleEffect"/>',
+                ]
+                for ev_id, eff_name, mz_name in _HIT_EFFECT_COMMON_MAPPING:
+                    effect_lines.append(
+                        f'\t<EffectParticle name="{eff_name}" url="/effect/common/hiteffect/{mz_name}.uf3d"/>'
+                    )
+                    particle_lines.append(f'\t<eventEffect eventId="{ev_id}" effectName="{eff_name}"/>')
+                effect_lines.append("</effectConfig>")
+                particle_lines.append("</particleEffectConfig>")
+                new_effect_xml = "\r\n".join(effect_lines)
+                new_particle_xml = "\r\n".join(particle_lines)
+
+                for k, v in env.container.items():
+                    kl = k.lower()
+                    if kl == "assets/res/assets/effect/common/effectconfig.xml":
+                        ta = v.read()
+                        ta.m_Script = new_effect_xml
+                        ta.save()
+                    elif kl == "assets/res/assets/effect/common/particleeffectconfig.xml":
+                        ta = v.read()
+                        ta.m_Script = new_particle_xml
+                        ta.save()
+
+                data = env.file.save(packer="lz4")
+                p_md5 = hashlib.md5(data).hexdigest()
+                p_size = len(data)
+                p_path = os.path.join(self.patched_bundles_dir, f"effect_common_{p_md5}.bundle")
+                tmp_path = f"{p_path}.{threading.get_ident()}.tmp"
+                with open(tmp_path, "wb") as f:
+                    f.write(data)
+                os.replace(tmp_path, p_path)
+
+                meta = {
+                    "src_md5": src_md5,
+                    "patched_md5": p_md5,
+                    "patched_size": p_size,
+                    "patched_path": p_path,
+                }
+                Path(meta_path).write_text(json.dumps(meta, indent=2), encoding="utf-8")
+                if hash_pool is not None:
+                    hash_pool[p_md5] = p_path
+                if log_fn:
+                    log_fn(f"    [HIT_VFX_PATCH] built effect/common {src_md5[:8]} -> {p_md5[:8]} ({p_size}B)")
+                return p_md5, p_size, p_path
+            except Exception as exc:
+                if log_fn:
+                    log_fn(f"    [HIT_VFX_PATCH] failed: {exc}")
+                return None
+
+    def patch_manifest_bytes(self, raw_bytes: bytes, hash_pool: dict | None = None, log_fn=None) -> bytes:
+        """Rewrite effect/common entry in served manifest XML to the hit-VFX patched bundle."""
+        if os.environ.get("SSJJ_PATCH_HIT_VFX", "1") == "0":
+            return raw_bytes
+        try:
+            text = raw_bytes.decode("utf-8", errors="replace")
+            m = _EFFECT_COMMON_TAG_RE.search(text)
+            if not m:
+                return raw_bytes
+            tag = m.group(0)
+            md5_m = re.search(r'\bmd5="([0-9a-fA-F]{32})"', tag)
+            if not md5_m:
+                return raw_bytes
+            src_md5 = md5_m.group(1).lower()
+            patched = self.ensure_patched_effect_common(src_md5, hash_pool=hash_pool, log_fn=log_fn)
+            if not patched:
+                return raw_bytes
+            p_md5, p_size, _ = patched
+            new_tag = re.sub(r'\bmd5="[0-9a-fA-F]{32}"', f'md5="{p_md5}"', tag)
+            new_tag = re.sub(r'\bcrc="\d+"', 'crc="0"', new_tag)
+            new_tag = re.sub(r'\bsize="\d+"', f'size="{p_size}"', new_tag)
+            if new_tag == tag:
+                return raw_bytes
+            patched_text = text[:m.start()] + new_tag + text[m.end():]
+            return patched_text.encode("utf-8")
+        except Exception as exc:
+            if log_fn:
+                log_fn(f"    [HIT_VFX_PATCH] manifest rewrite warn: {exc}")
+            return raw_bytes
 
     def lookup_local_windows_asset(self, rel_name: str, target_md5: str | None, hash_pool: dict) -> str | None:
         if target_md5 and self.local_preload:
