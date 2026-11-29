@@ -1,0 +1,273 @@
+{
+  "schema_version": 1,
+  "description": "SSJJ-Server 外置武器数值覆盖表（伤害/穿甲/穿墙/距离衰减/部位倍率）。优先级从低到高：代码默认 < by_weapon_type < by_pattern(按顺序) < by_weapon；同目录可放 weapon_balance.local.json（已 gitignore）或设环境变量 SSJJ_WEAPON_BALANCE 叠加覆盖，修改后重启服务端即可生效无需重编译。",
+  "combat_defaults": {
+    "armor_cost_ratio": 0.5,
+    "range_falloff_start_m": 5.0,
+    "range_falloff_min_scale": 0.35,
+    "gun_part_multipliers": {
+      "head": 4.0,
+      "chest": 1.0,
+      "stomach": 1.2,
+      "arm": 0.9,
+      "leg": 0.75
+    },
+    "melee_part_multipliers": {
+      "head": 1.8,
+      "chest": 1.0,
+      "stomach": 1.0,
+      "arm": 0.85,
+      "leg": 0.72,
+      "backstab": 1.35
+    }
+  },
+  "by_weapon_type": {
+    "0": {
+      "base_damage": 34,
+      "armor_penetration": 0.62,
+      "wall_penetration": 0.40,
+      "max_wall_thickness_cm": 28,
+      "range_falloff_per_meter": 0.985,
+      "note": "WeaponType=0 手枪默认（USP/P228/92式等）"
+    },
+    "1": {
+      "base_damage": 32,
+      "melee_heavy_damage": 105,
+      "armor_penetration": 0.72,
+      "wall_penetration": 0.62,
+      "max_wall_thickness_cm": 65,
+      "range_falloff_per_meter": 0.995,
+      "note": "WeaponType=1 步枪默认（M4A1/95式/AUG/SCAR等）"
+    },
+    "2": {
+      "base_damage": 46,
+      "melee_heavy_damage": 112,
+      "armor_penetration": 0.90,
+      "wall_penetration": 0.0,
+      "max_wall_thickness_cm": 0,
+      "note": "WeaponType=2 近战武器默认（匕首/拳套/板砖等轻型近战）"
+    },
+    "5": {
+      "base_damage": 115,
+      "armor_penetration": 0.95,
+      "wall_penetration": 0.75,
+      "max_wall_thickness_cm": 110,
+      "range_falloff_per_meter": 0.9985,
+      "note": "WeaponType=5 狙击步枪默认（AWM/MSR等轻中狙）"
+    },
+    "6": {
+      "base_damage": 20,
+      "armor_penetration": 0.55,
+      "wall_penetration": 0.28,
+      "max_wall_thickness_cm": 18,
+      "range_falloff_per_meter": 0.960,
+      "note": "WeaponType=6 霰弹枪默认（单颗弹丸伤害，乘以 Weapon.json FireBullets）"
+    },
+    "10": {
+      "base_damage": 35,
+      "armor_penetration": 0.76,
+      "wall_penetration": 0.68,
+      "max_wall_thickness_cm": 80,
+      "range_falloff_per_meter": 0.9955,
+      "note": "WeaponType=10 机枪默认（RPK/M249/加特林等）"
+    },
+    "12": {
+      "base_damage": 26,
+      "armor_penetration": 0.60,
+      "wall_penetration": 0.42,
+      "max_wall_thickness_cm": 32,
+      "range_falloff_per_meter": 0.988,
+      "note": "WeaponType=12 冲锋枪默认（MP5/P90/汤姆逊等）"
+    }
+  },
+  "by_pattern": [
+    {
+      "pattern": "",
+      "attack_type_contains": "Submachine",
+      "weapon_types": [1],
+      "base_damage": 26,
+      "armor_penetration": 0.60,
+      "wall_penetration": 0.42,
+      "max_wall_thickness_cm": 32,
+      "range_falloff_per_meter": 0.988,
+      "note": "归类在 WeaponType=1 下的冲锋枪系"
+    },
+    {
+      "pattern": "(glock|93r)",
+      "match": "regex",
+      "weapon_types": [0],
+      "base_damage": 26,
+      "armor_penetration": 0.55,
+      "wall_penetration": 0.36,
+      "max_wall_thickness_cm": 24,
+      "range_falloff_per_meter": 0.984,
+      "note": "三连发/轻型手枪系"
+    },
+    {
+      "pattern": "(deagle|colt1873|anaconda|python|revolver|raging|magnum)",
+      "match": "regex",
+      "weapon_types": [0],
+      "base_damage": 54,
+      "armor_penetration": 0.82,
+      "wall_penetration": 0.58,
+      "max_wall_thickness_cm": 55,
+      "range_falloff_per_meter": 0.992,
+      "note": "重型手枪系（沙漠之鹰/左轮/柯尔特1873）"
+    },
+    {
+      "pattern": "(ak|an94)",
+      "match": "regex",
+      "weapon_types": [1],
+      "base_damage": 37,
+      "armor_penetration": 0.78,
+      "wall_penetration": 0.64,
+      "max_wall_thickness_cm": 65,
+      "range_falloff_per_meter": 0.996,
+      "note": "AK / AN94 高伤步枪系"
+    },
+    {
+      "pattern": "(barrett|m107)",
+      "match": "regex",
+      "weapon_types": [5],
+      "base_damage": 145,
+      "armor_penetration": 0.98,
+      "wall_penetration": 0.85,
+      "max_wall_thickness_cm": 150,
+      "range_falloff_per_meter": 0.999,
+      "note": "巴雷特/M107 重狙系"
+    },
+    {
+      "pattern": "(axe|katana|sword|hammer|scythe|shovel|nbr_knife|kukri|jms)",
+      "match": "regex",
+      "weapon_types": [2],
+      "base_damage": 56,
+      "melee_heavy_damage": 125,
+      "armor_penetration": 0.90,
+      "note": "重型近战系（尼泊尔/手斧/铁锹/武士刀/锤等）"
+    }
+  ],
+  "by_weapon": {
+    "m4a1": {
+      "base_damage": 32,
+      "armor_penetration": 0.72,
+      "wall_penetration": 0.62,
+      "max_wall_thickness_cm": 65,
+      "range_falloff_per_meter": 0.995,
+      "note": "M4A1 | 4399参考: 威力=69.28 穿透=68.6 射速=85.29"
+    },
+    "m4a1_glory": {
+      "base_damage": 32,
+      "armor_penetration": 0.72,
+      "wall_penetration": 0.65,
+      "max_wall_thickness_cm": 65,
+      "range_falloff_per_meter": 0.995,
+      "note": "M4A1荣耀 | 4399参考: 威力=69.58 穿透=69.8 射速=85.29"
+    },
+    "ak47": {
+      "base_damage": 37,
+      "armor_penetration": 0.78,
+      "wall_penetration": 0.64,
+      "max_wall_thickness_cm": 65,
+      "range_falloff_per_meter": 0.996,
+      "note": "AK47 | 4399参考: 威力=70.17 穿透=69.0 射速=84.57"
+    },
+    "an94": {
+      "base_damage": 37,
+      "armor_penetration": 0.78,
+      "wall_penetration": 0.62,
+      "max_wall_thickness_cm": 65,
+      "range_falloff_per_meter": 0.996,
+      "note": "AN94 | 4399参考: 威力=70.47 穿透=68.6 射速=86.86"
+    },
+    "qbz95": {
+      "base_damage": 32,
+      "armor_penetration": 0.72,
+      "wall_penetration": 0.62,
+      "max_wall_thickness_cm": 65,
+      "range_falloff_per_meter": 0.995,
+      "note": "95式 | 4399参考: 威力=68.39 穿透=68.1 射速=85.29"
+    },
+    "awp": {
+      "base_damage": 115,
+      "armor_penetration": 0.95,
+      "wall_penetration": 0.75,
+      "max_wall_thickness_cm": 110,
+      "range_falloff_per_meter": 0.9985,
+      "note": "AWM | 4399参考: 威力=93.97 穿透=80.2 射速=33.33"
+    },
+    "m99_barrett": {
+      "base_damage": 145,
+      "armor_penetration": 0.98,
+      "wall_penetration": 0.85,
+      "max_wall_thickness_cm": 150,
+      "range_falloff_per_meter": 0.999,
+      "note": "巴雷特M99 | 4399参考: 威力=98.0 穿透=95.0 射速=23.81"
+    },
+    "mp5": {
+      "base_damage": 26,
+      "armor_penetration": 0.60,
+      "wall_penetration": 0.42,
+      "max_wall_thickness_cm": 32,
+      "range_falloff_per_meter": 0.988,
+      "note": "MP5 | 4399参考: 威力=65.21 穿透=59.4 射速=87.43"
+    },
+    "xm1014": {
+      "base_damage": 20,
+      "armor_penetration": 0.55,
+      "wall_penetration": 0.28,
+      "max_wall_thickness_cm": 18,
+      "range_falloff_per_meter": 0.960,
+      "note": "XM1014 | 4399参考: 威力=69.28 穿透=61.2 射速=52.86（单弹丸伤害）"
+    },
+    "rpk": {
+      "base_damage": 35,
+      "armor_penetration": 0.76,
+      "wall_penetration": 0.68,
+      "max_wall_thickness_cm": 80,
+      "range_falloff_per_meter": 0.9955,
+      "note": "RPK | 4399参考: 威力=69.08 穿透=67.0 射速=84.57"
+    },
+    "deagle": {
+      "base_damage": 54,
+      "armor_penetration": 0.82,
+      "wall_penetration": 0.58,
+      "max_wall_thickness_cm": 55,
+      "range_falloff_per_meter": 0.992,
+      "note": "沙漠之鹰 | 4399参考: 威力=73.8 穿透=68.8 射速=67.86"
+    },
+    "usp45": {
+      "base_damage": 34,
+      "armor_penetration": 0.62,
+      "wall_penetration": 0.40,
+      "max_wall_thickness_cm": 28,
+      "range_falloff_per_meter": 0.985,
+      "note": "USP | 4399参考: 威力=66.79 穿透=60.4 射速=78.57"
+    },
+    "glock": {
+      "base_damage": 26,
+      "armor_penetration": 0.55,
+      "wall_penetration": 0.36,
+      "max_wall_thickness_cm": 24,
+      "range_falloff_per_meter": 0.984,
+      "note": "GLOCK | 4399参考: 威力=64.61 穿透=59.5 射速=79.29"
+    },
+    "gloves": {
+      "base_damage": 46,
+      "melee_heavy_damage": 112,
+      "armor_penetration": 0.90,
+      "note": "拳套（轻型近战）"
+    },
+    "dagger": {
+      "base_damage": 46,
+      "melee_heavy_damage": 112,
+      "armor_penetration": 0.90,
+      "note": "军用匕首（轻型近战）"
+    },
+    "nbr_knife": {
+      "base_damage": 56,
+      "melee_heavy_damage": 125,
+      "armor_penetration": 0.90,
+      "note": "尼泊尔军刀 | 4399参考: 威力=86.0 射速=43.0 范围=63.64"
+    }
+  }
+}

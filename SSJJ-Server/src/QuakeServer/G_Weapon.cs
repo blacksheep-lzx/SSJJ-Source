@@ -380,10 +380,18 @@ namespace SSJJ.Server.QuakeServer
                 {
                     float rangeMeters = minHitDistance / 100f;
                     float falloffPerMeter = tblDef?.RangeFalloffPerMeter ?? 0.996f;
-                    float distScale = Math.Clamp(MathF.Pow(falloffPerMeter, Math.Max(0f, rangeMeters - 5f)), 0.35f, 1.0f);
+                    float falloffStartM = tblDef?.RangeFalloffStartM ?? 5.0f;
+                    float falloffMinScale = tblDef?.RangeFalloffMinScale ?? 0.35f;
+                    float distScale = Math.Clamp(MathF.Pow(falloffPerMeter, Math.Max(0f, rangeMeters - falloffStartM)), falloffMinScale, 1.0f);
                     int scaledDmg = Math.Max(1, (int)MathF.Round(baseDmg * bestDamageScale * distScale * Math.Max(0.1f, damageMultiplier)));
                     float armorPen = tblDef?.ArmorPenetration ?? 0.65f;
-                    G_Combat.ApplyDamage(bestHitTarget, shooter, scaledDmg, hitPart, wName, ignoreArmor: false, armorPenetration: armorPen);
+                    float? partMul = tblDef?.GetGunPartMultiplier(hitPart);
+                    float armorCostRatio = tblDef?.CombatDefaults.ArmorCostRatio ?? 0.5f;
+                    G_Combat.ApplyDamage(bestHitTarget, shooter, scaledDmg, hitPart, wName,
+                        ignoreArmor: false,
+                        armorPenetration: armorPen,
+                        partMultiplierOverride: partMul,
+                        armorCostRatio: armorCostRatio);
                     anyHit = true;
                 }
             }
@@ -516,21 +524,23 @@ namespace SSJJ.Server.QuakeServer
             if (best != null)
             {
                 // 近战部位倍率：头 1.8x（普通轻击打头有甲~75不秒，重击/重型近战可秒）、胸腹 1.0x、臂 0.85x、腿脚 0.72x（打脚轻击需 3~4 刀）
-                float meleePartMul = bestPart switch
-                {
-                    1 => 1.80f,
-                    2 or 3 => 1.0f,
-                    4 or 5 => 0.85f,
-                    6 or 7 => 0.72f,
-                    _ => 1.0f
-                };
+                float meleePartMul = tblDef != null
+                    ? tblDef.GetMeleePartMultiplier(bestPart)
+                    : bestPart switch
+                    {
+                        1 => 1.80f,
+                        2 or 3 => 1.0f,
+                        4 or 5 => 0.85f,
+                        6 or 7 => 0.72f,
+                        _ => 1.0f
+                    };
 
-                // 背刺加成（水平方向同向攻击，1.35x）
+                // 背刺加成（水平方向同向攻击，默认 1.35x）
                 float targetYawRad = best.ViewYaw * MathF.PI / 180f;
                 float tFwdX = MathF.Cos(targetYawRad);
                 float tFwdY = MathF.Sin(targetYawRad);
                 float atkDot = MathF.Cos(yawRad) * tFwdX + MathF.Sin(yawRad) * tFwdY;
-                float backstabMul = atkDot > 0.5f ? 1.35f : 1.0f;
+                float backstabMul = atkDot > 0.5f ? (tblDef?.MeleeBackstabMultiplier ?? 1.35f) : 1.0f;
 
                 // 有头盔/防弹衣时对头胸腹应用轻微护甲折减（0.90 穿透，贴合官方轻击打头不秒、重击胸头一刀毙命）
                 float armorMul = (bestPart is 1 or 2 or 3 && best.Zhuangjia > 0)

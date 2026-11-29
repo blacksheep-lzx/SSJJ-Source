@@ -40,7 +40,9 @@ namespace SSJJ.Server.QuakeServer
             int hitPart,
             string weaponName,
             bool ignoreArmor = false,
-            float armorPenetration = 0.65f)
+            float armorPenetration = 0.65f,
+            float? partMultiplierOverride = null,
+            float armorCostRatio = 0.5f)
         {
             if (target == null || target.IsDead) return;
             if (GodModeEnabled && target.Id == 1) return;
@@ -48,7 +50,7 @@ namespace SSJJ.Server.QuakeServer
             if (InterceptDamage?.Invoke(target, attacker, weaponName) == true) return;
 
             // 对齐 CS/CF/SSJJ 经典部位倍率（HitBoxGroupUtilty: 1=头, 2=胸/颈, 3=腹, 4/5=臂, 6/7=腿/脚）
-            float multiplier = hitPart switch
+            float multiplier = partMultiplierOverride ?? hitPart switch
             {
                 1 => 4.0f,
                 2 => 1.0f,
@@ -70,16 +72,18 @@ namespace SSJJ.Server.QuakeServer
             }
 
             // 3. 防弹衣/头盔护甲吸收计算（1=头盔, 2/3=胸腹防弹衣; 四肢不耗护甲）
-            // 对齐 CS/CF/SSJJ 护甲穿透：穿透比例 = armorPenetration，护甲耐久消耗 = 吸收量 * 0.5
+            // 对齐 CS/CF/SSJJ 护甲穿透：穿透比例 = armorPenetration，护甲耐久消耗 = 吸收量 * armorCostRatio
             int armorSave = 0;
             bool armoredPart = hitPart is 1 or 2 or 3;
             if (!ignoreArmor && armoredPart && target.Zhuangjia > 0 && remainingDamage > 0)
             {
-                float clampedPen = Math.Clamp(armorPenetration, 0.25f, 1.0f);
+                float clampedPen = Math.Clamp(armorPenetration, 0.05f, 1.0f);
                 int desiredHpDamage = Math.Max(1, (int)MathF.Round(remainingDamage * clampedPen));
                 int desiredAbsorb = Math.Max(0, remainingDamage - desiredHpDamage);
-                int armorCost = Math.Max(1, (int)MathF.Ceiling(desiredAbsorb * 0.5f));
-                if (armorCost > target.Zhuangjia)
+                int armorCost = desiredAbsorb > 0 && armorCostRatio > 0f
+                    ? Math.Max(1, (int)MathF.Ceiling(desiredAbsorb * armorCostRatio))
+                    : 0;
+                if (armorCost > target.Zhuangjia && armorCost > 0)
                 {
                     // 剩余护甲不足以吸收全额时按比例折算
                     desiredAbsorb = (int)MathF.Round(desiredAbsorb * ((float)target.Zhuangjia / armorCost));

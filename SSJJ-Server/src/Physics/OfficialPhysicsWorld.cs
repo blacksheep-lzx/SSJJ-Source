@@ -861,7 +861,7 @@ namespace SSJJ.Server.Physics
         {
             if (thicknessCm <= 0f) return 1f;
             if (maxThicknessCm <= 0f || thicknessCm > maxThicknessCm) return 0f;
-            return Math.Clamp(penPower * (1f - thicknessCm / (maxThicknessCm * 1.25f)), 0.15f, 0.85f);
+            return Math.Clamp(penPower * (1f - thicknessCm / (maxThicknessCm * 1.25f)), 0.10f, 1.0f);
         }
 
         public bool SampleGround(float x, float y, float z, out float groundZ)

@@ -81,7 +81,41 @@ namespace SSJJ.Server.Config
             || Name.Contains("kukri", StringComparison.OrdinalIgnoreCase)
             || Name.Contains("jms", StringComparison.OrdinalIgnoreCase));
 
-        public float BaseDamage => WeaponType switch
+        private static readonly ResolvedCombatDefaults DefaultCombatDefaults = new();
+        internal WeaponBalancePatch? BalanceOverride { get; set; }
+        internal ResolvedCombatDefaults CombatDefaults { get; set; } = DefaultCombatDefaults;
+
+        public float BaseDamage => BalanceOverride?.BaseDamage ?? DefaultBaseDamage;
+        public float MeleeHeavyDamage => BalanceOverride?.MeleeHeavyDamage ?? DefaultMeleeHeavyDamage;
+        public float ArmorPenetration => BalanceOverride?.ArmorPenetration ?? DefaultArmorPenetration;
+        public float WallPenetrationPower => BalanceOverride?.WallPenetration ?? DefaultWallPenetrationPower;
+        public float MaxWallThicknessCm => BalanceOverride?.MaxWallThicknessCm ?? DefaultMaxWallThicknessCm;
+        public float RangeFalloffPerMeter => BalanceOverride?.RangeFalloffPerMeter ?? DefaultRangeFalloffPerMeter;
+        public float RangeFalloffStartM => BalanceOverride?.RangeFalloffStartM ?? CombatDefaults.RangeFalloffStartM;
+        public float RangeFalloffMinScale => BalanceOverride?.RangeFalloffMinScale ?? CombatDefaults.RangeFalloffMinScale;
+        public float MeleeBackstabMultiplier => BalanceOverride?.BackstabMultiplier ?? CombatDefaults.MeleeBackstabMultiplier;
+
+        public float GetGunPartMultiplier(int hitPart) => hitPart switch
+        {
+            1 => BalanceOverride?.HeadshotMultiplier ?? CombatDefaults.GunHeadMultiplier,
+            2 => BalanceOverride?.ChestMultiplier ?? CombatDefaults.GunChestMultiplier,
+            3 => BalanceOverride?.StomachMultiplier ?? CombatDefaults.GunStomachMultiplier,
+            4 or 5 => BalanceOverride?.ArmMultiplier ?? CombatDefaults.GunArmMultiplier,
+            6 or 7 => BalanceOverride?.LegMultiplier ?? CombatDefaults.GunLegMultiplier,
+            _ => 1.0f
+        };
+
+        public float GetMeleePartMultiplier(int hitPart) => hitPart switch
+        {
+            1 => BalanceOverride?.HeadshotMultiplier ?? CombatDefaults.MeleeHeadMultiplier,
+            2 => BalanceOverride?.ChestMultiplier ?? CombatDefaults.MeleeChestMultiplier,
+            3 => BalanceOverride?.StomachMultiplier ?? CombatDefaults.MeleeStomachMultiplier,
+            4 or 5 => BalanceOverride?.ArmMultiplier ?? CombatDefaults.MeleeArmMultiplier,
+            6 or 7 => BalanceOverride?.LegMultiplier ?? CombatDefaults.MeleeLegMultiplier,
+            _ => 1.0f
+        };
+
+        public float DefaultBaseDamage => WeaponType switch
         {
             0 => IsHeavyPistol ? 54f
                : (IsBurstFire || Name.Contains("glock", StringComparison.OrdinalIgnoreCase) || Name.Contains("93r", StringComparison.OrdinalIgnoreCase) ? 26f : 34f),
@@ -96,11 +130,11 @@ namespace SSJJ.Server.Config
                : 32f
         };
 
-        public float MeleeHeavyDamage => IsMelee
+        public float DefaultMeleeHeavyDamage => IsMelee
             ? (IsHeavyMelee ? 125f : 112f)
             : 105f; // 步枪刺刀右键重击
 
-        public float ArmorPenetration => WeaponType switch
+        public float DefaultArmorPenetration => WeaponType switch
         {
             2 => 0.90f,
             5 => Name.Contains("barrett", StringComparison.OrdinalIgnoreCase) || Name.Contains("m107", StringComparison.OrdinalIgnoreCase) ? 0.98f : 0.95f,
@@ -114,7 +148,7 @@ namespace SSJJ.Server.Config
             _ => 0.70f
         };
 
-        public float WallPenetrationPower => WeaponType switch
+        public float DefaultWallPenetrationPower => WeaponType switch
         {
             5 => Name.Contains("barrett", StringComparison.OrdinalIgnoreCase) || Name.Contains("m107", StringComparison.OrdinalIgnoreCase) ? 0.85f : 0.75f,
             10 => 0.68f,
@@ -125,7 +159,7 @@ namespace SSJJ.Server.Config
             _ => 0.50f
         };
 
-        public float MaxWallThicknessCm => WeaponType switch
+        public float DefaultMaxWallThicknessCm => WeaponType switch
         {
             5 => Name.Contains("barrett", StringComparison.OrdinalIgnoreCase) || Name.Contains("m107", StringComparison.OrdinalIgnoreCase) ? 150f : 110f,
             10 => 80f,
@@ -136,7 +170,7 @@ namespace SSJJ.Server.Config
             _ => 0f
         };
 
-        public float RangeFalloffPerMeter => WeaponType switch
+        public float DefaultRangeFalloffPerMeter => WeaponType switch
         {
             5 => 0.9985f,
             10 => 0.9955f,
@@ -186,6 +220,7 @@ namespace SSJJ.Server.Config
         public int WeaponCount => _weapons.Count;
         public int SkillCount => _skills.Count;
         public int SkinCount => _skins.Count;
+        public WeaponBalanceTable BalanceTable { get; private set; } = new();
 
         public void Load(string projectRoot)
         {
@@ -203,7 +238,27 @@ namespace SSJJ.Server.Config
             LoadPredicableConfig(Path.Combine(tablesDir, "predicableConfig.xml"));
             LoadSkills(Path.Combine(tablesDir, "WeaponSkill.json"));
             LoadSkins(Path.Combine(tablesDir, "WeaponSkinInfo.json"));
+            ApplyWeaponBalanceOverrides(dataDir);
             Console.WriteLine($"[SSJJ-Server][TABLES] Loaded {_weapons.Count} weapons, {_skills.Count} skills, {_skins.Count} skins from {tablesDir}");
+        }
+
+        public void ApplyWeaponBalanceOverrides(string dataDir, string? extraOverridePath = null)
+        {
+            BalanceTable = WeaponBalanceTable.Load(dataDir, extraOverridePath);
+            int appliedCount = 0;
+            foreach (var weapon in _weapons.Values)
+            {
+                weapon.CombatDefaults = BalanceTable.CombatDefaults;
+                weapon.BalanceOverride = BalanceTable.ResolveFor(weapon);
+                if (weapon.BalanceOverride != null) appliedCount++;
+            }
+
+            if (BalanceTable.LoadedFiles.Count > 0)
+            {
+                string sources = string.Join(" + ", BalanceTable.LoadedFiles.ConvertAll(Path.GetFileName));
+                Console.WriteLine(
+                    $"[SSJJ-Server][BALANCE] Loaded {sources} (types={BalanceTable.WeaponTypeRuleCount}, patterns={BalanceTable.PatternRuleCount}, weapons={BalanceTable.ExactWeaponRuleCount}; applied={appliedCount}/{_weapons.Count})");
+            }
         }
 
         private static T LoadAnimationDurations<T>(string dataDir, string filename) where T : class, new()
