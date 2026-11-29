@@ -61,49 +61,77 @@ namespace SSJJ.Server.Config
         public string ThirdAnimationType { get; init; } = "";
         public bool IsGold { get; init; }
 
+        public bool IsHeavyPistol => WeaponType == 0 && (
+            Name.Contains("deagle", StringComparison.OrdinalIgnoreCase)
+            || Name.Contains("colt1873", StringComparison.OrdinalIgnoreCase)
+            || Name.Contains("anaconda", StringComparison.OrdinalIgnoreCase)
+            || Name.Contains("python", StringComparison.OrdinalIgnoreCase)
+            || Name.Contains("revolver", StringComparison.OrdinalIgnoreCase)
+            || Name.Contains("raging", StringComparison.OrdinalIgnoreCase)
+            || Name.Contains("magnum", StringComparison.OrdinalIgnoreCase));
+
+        public bool IsHeavyMelee => IsMelee && (
+            Name.Contains("axe", StringComparison.OrdinalIgnoreCase)
+            || Name.Contains("katana", StringComparison.OrdinalIgnoreCase)
+            || Name.Contains("sword", StringComparison.OrdinalIgnoreCase)
+            || Name.Contains("hammer", StringComparison.OrdinalIgnoreCase)
+            || Name.Contains("scythe", StringComparison.OrdinalIgnoreCase)
+            || Name.Contains("shovel", StringComparison.OrdinalIgnoreCase)
+            || Name.Contains("nbr_knife", StringComparison.OrdinalIgnoreCase)
+            || Name.Contains("kukri", StringComparison.OrdinalIgnoreCase)
+            || Name.Contains("jms", StringComparison.OrdinalIgnoreCase));
+
         public float BaseDamage => WeaponType switch
         {
-            0 => 32f,
-            2 => 55f,
-            5 => 115f,
-            6 => 22f, // per pellet (multiplied by FireBullets, e.g. 6 for xm1014/m3/spas12)
+            0 => IsHeavyPistol ? 54f
+               : (IsBurstFire || Name.Contains("glock", StringComparison.OrdinalIgnoreCase) || Name.Contains("93r", StringComparison.OrdinalIgnoreCase) ? 26f : 34f),
+            2 => IsHeavyMelee ? 56f : 46f,
+            5 => Name.Contains("barrett", StringComparison.OrdinalIgnoreCase) || Name.Contains("m107", StringComparison.OrdinalIgnoreCase) ? 145f : 115f,
+            6 => 20f, // per pellet (multiplied by FireBullets, e.g. 6 for xm1014/m3/spas12)
             10 => 35f,
             12 => 26f, // submachine guns (WT=12)
-            _ => Name.Contains("awm", StringComparison.OrdinalIgnoreCase) || Name.Contains("barrett", StringComparison.OrdinalIgnoreCase) ? 115f
-               : Name.Contains("ak", StringComparison.OrdinalIgnoreCase) ? 38f
-               : 34f
+            _ => Name.Contains("barrett", StringComparison.OrdinalIgnoreCase) || Name.Contains("m107", StringComparison.OrdinalIgnoreCase) ? 145f
+               : Name.Contains("awm", StringComparison.OrdinalIgnoreCase) || Name.Contains("awp", StringComparison.OrdinalIgnoreCase) ? 115f
+               : Name.Contains("ak", StringComparison.OrdinalIgnoreCase) || Name.Contains("an94", StringComparison.OrdinalIgnoreCase) ? 37f
+               : 32f
         };
+
+        public float MeleeHeavyDamage => IsMelee
+            ? (IsHeavyMelee ? 125f : 112f)
+            : 105f; // 步枪刺刀右键重击
 
         public float ArmorPenetration => WeaponType switch
         {
-            2 => 1.0f,
-            5 => Name.Contains("barrett", StringComparison.OrdinalIgnoreCase) ? 0.95f : 0.85f,
-            10 => 0.78f,
-            12 => 0.52f,
-            1 => AttackType.Contains("Submachine", StringComparison.OrdinalIgnoreCase) ? 0.52f : 0.72f,
-            0 => Name.Contains("deagle", StringComparison.OrdinalIgnoreCase) ? 0.70f : 0.55f,
-            6 => 0.42f,
-            _ => 0.65f
+            2 => 0.90f,
+            5 => Name.Contains("barrett", StringComparison.OrdinalIgnoreCase) || Name.Contains("m107", StringComparison.OrdinalIgnoreCase) ? 0.98f : 0.95f,
+            10 => 0.76f,
+            12 => 0.60f,
+            1 => AttackType.Contains("Submachine", StringComparison.OrdinalIgnoreCase) ? 0.60f
+               : (Name.Contains("ak", StringComparison.OrdinalIgnoreCase) || Name.Contains("an94", StringComparison.OrdinalIgnoreCase) ? 0.78f : 0.72f),
+            0 => IsHeavyPistol ? 0.82f
+               : (IsBurstFire || Name.Contains("glock", StringComparison.OrdinalIgnoreCase) ? 0.55f : 0.62f),
+            6 => 0.55f,
+            _ => 0.70f
         };
 
         public float WallPenetrationPower => WeaponType switch
         {
-            5 => Name.Contains("barrett", StringComparison.OrdinalIgnoreCase) ? 0.85f : 0.75f,
+            5 => Name.Contains("barrett", StringComparison.OrdinalIgnoreCase) || Name.Contains("m107", StringComparison.OrdinalIgnoreCase) ? 0.85f : 0.75f,
             10 => 0.68f,
             12 => 0.42f,
             1 => AttackType.Contains("Submachine", StringComparison.OrdinalIgnoreCase) ? 0.42f : 0.62f,
-            0 => Name.Contains("deagle", StringComparison.OrdinalIgnoreCase) ? 0.58f : 0.40f,
+            0 => IsHeavyPistol ? 0.58f : 0.40f,
             6 => 0.28f,
             _ => 0.50f
         };
 
         public float MaxWallThicknessCm => WeaponType switch
         {
-            5 => Name.Contains("barrett", StringComparison.OrdinalIgnoreCase) ? 150f : 110f,
+            5 => Name.Contains("barrett", StringComparison.OrdinalIgnoreCase) || Name.Contains("m107", StringComparison.OrdinalIgnoreCase) ? 150f : 110f,
             10 => 80f,
             12 => 32f,
             1 => AttackType.Contains("Submachine", StringComparison.OrdinalIgnoreCase) ? 32f : 65f,
-            0 => Name.Contains("deagle", StringComparison.OrdinalIgnoreCase) ? 55f : 28f,
+            0 => IsHeavyPistol ? 55f : 28f,
             6 => 18f,
             _ => 0f
         };
@@ -112,9 +140,10 @@ namespace SSJJ.Server.Config
         {
             5 => 0.9985f,
             10 => 0.9955f,
-            12 => 0.986f,
-            1 => AttackType.Contains("Submachine", StringComparison.OrdinalIgnoreCase) ? 0.986f : 0.9945f,
-            0 => 0.988f,
+            12 => 0.988f,
+            1 => AttackType.Contains("Submachine", StringComparison.OrdinalIgnoreCase) ? 0.988f
+               : (Name.Contains("ak", StringComparison.OrdinalIgnoreCase) ? 0.996f : 0.995f),
+            0 => IsHeavyPistol ? 0.992f : 0.985f,
             6 => 0.960f,
             _ => 0.994f
         };

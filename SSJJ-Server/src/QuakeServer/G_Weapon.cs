@@ -409,19 +409,27 @@ namespace SSJJ.Server.QuakeServer
             float stabSec = tblDef != null ? Math.Max(0.55f, tblDef.StabStabMs / 1000f) : 0.85f;
             _fireCooldown = isSecondaryHeavy ? stabSec : slashSec;
 
-            // 尊重表配近战/刺刀攻击距离（中心到中心判定叠加 ~32cm 目标体半径）
+            // 对齐官方 FireUtility.Fire(knife: true) + AbstractKnifeFireAction (Mins=(-40,-40,-45), Maxs=(40,40,45))
+            // 使用 3D 眼高起点 + 3D 俯仰射线（含站在/蹲在敌人头顶向下挥刀），同时保留近战盒体扫掠容错
             float meleeRange = tblDef != null
-                ? Math.Clamp((tblDef.MeleeShotDistance > 0f ? tblDef.MeleeShotDistance : tblDef.ShotDistance) + 32f, 110f, 270f)
-                : 160f;
-            int rawDmg = isSecondaryHeavy ? 120 : 55; // 刀战契约：左键两刀死(55*2=110)，右键一击毙命(120)
+                ? Math.Clamp(tblDef.MeleeShotDistance > 0f ? tblDef.MeleeShotDistance : tblDef.ShotDistance, 90f, 240f)
+                : 130f;
+            float baseMeleeDmg = isSecondaryHeavy
+                ? (tblDef?.MeleeHeavyDamage ?? 112f)
+                : (tblDef?.BaseDamage ?? 46f);
 
             float muzzleX = shooter.PosX;
             float muzzleY = shooter.PosY;
             float muzzleZ = shooter.PosZ + shooter.ViewHeight;
 
-            float yawRad = shooter.ViewYaw * (float)Math.PI / 180f;
-            float fwdX = (float)Math.Cos(yawRad);
-            float fwdY = (float)Math.Sin(yawRad);
+            float yawRad = shooter.ViewYaw * MathF.PI / 180f;
+            float pitchRad = shooter.ViewPitch * MathF.PI / 180f;
+            float cosPitch = MathF.Cos(pitchRad);
+            float fwdX = MathF.Cos(yawRad) * cosPitch;
+            float fwdY = MathF.Sin(yawRad) * cosPitch;
+            float fwdZ = MathF.Sin(pitchRad);
+            var rayOrigin = new Vector3f(muzzleX, muzzleY, muzzleZ);
+            var forward = new Vector3f(fwdX, fwdY, fwdZ).Normalized();
 
             OnWeaponFired?.Invoke(new WeaponFireEventData
             {
@@ -434,54 +442,137 @@ namespace SSJJ.Server.QuakeServer
                 DirPitch = shooter.ViewPitch
             });
 
+            // 盒体半宽/半高（匹配官方 ±40 / ±45 cm 扫掠容错，射线延长 +45 cm 覆盖扫掠前端）
+            const float sweepHalfXY = 32f;
+            const float sweepHalfZ = 42f;
+            float rayReach = meleeRange + 45f;
+
             PlayerBasicInfo? best = null;
-            float bestDist = meleeRange;
+            float bestDist = float.MaxValue;
+            int bestPart = 2;
+
             foreach (var target in targets)
             {
                 if (target.Id == shooter.Id || target.IsDead) continue;
                 if (!freeForAll && target.Team == shooter.Team) continue;
 
-                float dx = target.PosX - shooter.PosX;
-                float dy = target.PosY - shooter.PosY;
-                float dz = Math.Abs((target.PosZ + 90f) - (shooter.PosZ + 90f));
-                float dist2D = (float)Math.Sqrt(dx * dx + dy * dy);
-                if (dist2D > bestDist || dz > 160f) continue;
+                var targetState = PlayerTargetState.Capture(target);
+                bool hitTarget = false;
+                float candDist = float.MaxValue;
+                Vector3f candPt = default;
+                int candPart = 2;
 
-                if (dist2D > 1f)
+                // Pass 1: 精确 3D 17 骨骼 Hitbox 射线判定（自然识别头/胸/腹/臂/腿及头顶向下攻击）
+                if (PlayerHitboxSystem.RaycastTarget(rayOrigin, forward, rayReach, targetState,
+                    out float hbDist, out Vector3f hbPt, out _, out int hbPart))
                 {
-                    float cosAng = (dx * fwdX + dy * fwdY) / dist2D;
-                    if (cosAng < 0.45f) continue; // 前方约 126 度扇形
+                    hitTarget = true;
+                    candDist = hbDist;
+                    candPt = hbPt;
+                    candPart = hbPart;
+                }
+                else
+                {
+                    // Pass 2: 3D 扫掠盒体 AABB 兜底（匹配客户端 Mins/Maxs 近战挥砍容错，支持斜上/斜下/头顶）
+                    float minX = target.PosX - 45f - sweepHalfXY;
+                    float maxX = target.PosX + 45f + sweepHalfXY;
+                    float minY = target.PosY - 45f - sweepHalfXY;
+                    float maxY = target.PosY + 45f + sweepHalfXY;
+                    float minZ = target.PosZ + targetState.MinZ - sweepHalfZ;
+                    float maxZ = target.PosZ + targetState.MaxZ + sweepHalfZ;
+
+                    if (IntersectRayAabb(rayOrigin, forward, minX, maxX, minY, maxY, minZ, maxZ, meleeRange, out float boxT))
+                    {
+                        hitTarget = true;
+                        candDist = boxT;
+                        candPt = rayOrigin + forward * boxT;
+                        // 沿射线推进到实际躯干轴线附近采样高度，避免在膨胀包围盒前端过早判成胸/头
+                        float projT = Vector3f.Dot(
+                            new Vector3f(target.PosX - rayOrigin.X, target.PosY - rayOrigin.Y, target.PosZ + (targetState.MaxZ * 0.5f) - rayOrigin.Z),
+                            forward);
+                        float sampleT = Math.Clamp(projT, boxT, Math.Min(meleeRange, boxT + 65f));
+                        float sampleZ = (rayOrigin + forward * sampleT).Z;
+                        float relZ = Math.Clamp(sampleZ - target.PosZ, targetState.MinZ, targetState.MaxZ);
+                        float headCut = target.DuckState == 0 ? 82f : 138f;
+                        float chestCut = target.DuckState == 0 ? 55f : 102f;
+                        float stomachCut = target.DuckState == 0 ? 35f : 72f;
+                        candPart = relZ >= headCut ? 1 : (relZ >= chestCut ? 2 : (relZ >= stomachCut ? 3 : 6));
+                    }
                 }
 
+                if (!hitTarget || candDist >= bestDist) continue;
+
                 if (physicsWorld != null && physicsWorld.IsReady &&
-                    !physicsWorld.TraceRayClear(muzzleX, muzzleY, muzzleZ, target.PosX, target.PosY, target.PosZ + 110f, out _))
+                    !physicsWorld.TraceRayClear(muzzleX, muzzleY, muzzleZ, candPt.X, candPt.Y, candPt.Z, out _))
                 {
                     continue;
                 }
 
-                bestDist = dist2D;
+                bestDist = candDist;
                 best = target;
+                bestPart = candPart;
             }
 
             if (best != null)
             {
-                // 近战背部攻击 (1.5x) 与视平线爆头 (2.0x)
-                float targetYawRad = best.ViewYaw * (float)Math.PI / 180f;
-                float tFwdX = (float)Math.Cos(targetYawRad);
-                float tFwdY = (float)Math.Sin(targetYawRad);
-                float atkDot = fwdX * tFwdX + fwdY * tFwdY;
-                float aimZAtTarget = muzzleZ + bestDist * MathF.Tan(Math.Clamp(shooter.ViewPitch, -80f, 80f) * (MathF.PI / 180f));
-                float headThresholdZ = best.PosZ + (best.DuckState == 0 ? 85f : 142f);
-                int part = aimZAtTarget >= headThresholdZ ? 1 : 2;
-                int finalMeleeDmg = rawDmg;
-                if (atkDot > 0.5f) finalMeleeDmg = (int)(finalMeleeDmg * 1.5f);
-                if (part == 1) finalMeleeDmg = (int)(finalMeleeDmg * 2.0f);
+                // 近战部位倍率：头 1.8x（普通轻击打头有甲~75不秒，重击/重型近战可秒）、胸腹 1.0x、臂 0.85x、腿脚 0.72x（打脚轻击需 3~4 刀）
+                float meleePartMul = bestPart switch
+                {
+                    1 => 1.80f,
+                    2 or 3 => 1.0f,
+                    4 or 5 => 0.85f,
+                    6 or 7 => 0.72f,
+                    _ => 1.0f
+                };
 
-                // 近战无视护甲削减，确保左键两刀 / 右键一刀手感
-                G_Combat.ApplyDamage(best, shooter, finalMeleeDmg, part, shooter.CurrentWeaponName, ignoreArmor: true);
+                // 背刺加成（水平方向同向攻击，1.35x）
+                float targetYawRad = best.ViewYaw * MathF.PI / 180f;
+                float tFwdX = MathF.Cos(targetYawRad);
+                float tFwdY = MathF.Sin(targetYawRad);
+                float atkDot = MathF.Cos(yawRad) * tFwdX + MathF.Sin(yawRad) * tFwdY;
+                float backstabMul = atkDot > 0.5f ? 1.35f : 1.0f;
+
+                // 有头盔/防弹衣时对头胸腹应用轻微护甲折减（0.90 穿透，贴合官方轻击打头不秒、重击胸头一刀毙命）
+                float armorMul = (bestPart is 1 or 2 or 3 && best.Zhuangjia > 0)
+                    ? (tblDef?.ArmorPenetration ?? 0.90f)
+                    : 1.0f;
+
+                int finalMeleeDmg = Math.Max(1, (int)MathF.Round(baseMeleeDmg * meleePartMul * backstabMul * armorMul));
+
+                // 已在上方精确结算近战部位倍率与护甲折减，传入 ignoreArmor: true 避免 G_Combat 再套枪械 4.0x 爆头倍率
+                G_Combat.ApplyDamage(best, shooter, finalMeleeDmg, bestPart, shooter.CurrentWeaponName, ignoreArmor: true);
                 return true;
             }
             return false;
+        }
+
+        private static bool IntersectRayAabb(
+            Vector3f orig, Vector3f dir,
+            float minX, float maxX, float minY, float maxY, float minZ, float maxZ,
+            float maxT, out float tEnter)
+        {
+            tEnter = 0f;
+            float tMin = 0f;
+            float tMax = maxT;
+
+            static bool Slab(float o, float d, float lo, float hi, ref float t0, ref float t1)
+            {
+                if (MathF.Abs(d) < 1e-6f) return o >= lo && o <= hi;
+                float inv = 1f / d;
+                float a = (lo - o) * inv;
+                float b = (hi - o) * inv;
+                if (a > b) (a, b) = (b, a);
+                if (a > t0) t0 = a;
+                if (b < t1) t1 = b;
+                return t0 <= t1;
+            }
+
+            if (!Slab(orig.X, dir.X, minX, maxX, ref tMin, ref tMax)) return false;
+            if (!Slab(orig.Y, dir.Y, minY, maxY, ref tMin, ref tMax)) return false;
+            if (!Slab(orig.Z, dir.Z, minZ, maxZ, ref tMin, ref tMax)) return false;
+
+            tEnter = Math.Max(0f, tMin);
+            return tMax >= 0f && tEnter <= maxT;
         }
     }
 }

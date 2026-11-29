@@ -47,18 +47,18 @@ namespace SSJJ.Server.QuakeServer
             if (target.InvincibleTime > 0) return;
             if (InterceptDamage?.Invoke(target, attacker, weaponName) == true) return;
 
-            // Project damage multipliers keyed by the original client HitBoxGroupUtilty hit groups.
+            // 对齐 CS/CF/SSJJ 经典部位倍率（HitBoxGroupUtilty: 1=头, 2=胸/颈, 3=腹, 4/5=臂, 6/7=腿/脚）
             float multiplier = hitPart switch
             {
-                1 => 2.5f,
+                1 => 4.0f,
                 2 => 1.0f,
-                3 => 1.1f,
-                4 or 5 => 0.8f,
-                6 or 7 => 0.7f,
+                3 => 1.2f,
+                4 or 5 => 0.9f,
+                6 or 7 => 0.75f,
                 _ => 1.0f
             };
 
-            int finalDamage = ignoreArmor ? Math.Max(1, rawDamage) : Math.Max(1, (int)(rawDamage * multiplier));
+            int finalDamage = ignoreArmor ? Math.Max(1, rawDamage) : Math.Max(1, (int)MathF.Round(rawDamage * multiplier));
 
             // 2. 技能护盾 (Hudun) 优先吸收
             int remainingDamage = finalDamage;
@@ -69,18 +69,24 @@ namespace SSJJ.Server.QuakeServer
                 remainingDamage -= absorbed;
             }
 
-            // 3. 防弹衣/头盔护甲吸收计算 (1=Head头盔, 2/3=胸腹防弹衣; 四肢不耗护甲)
+            // 3. 防弹衣/头盔护甲吸收计算（1=头盔, 2/3=胸腹防弹衣; 四肢不耗护甲）
+            // 对齐 CS/CF/SSJJ 护甲穿透：穿透比例 = armorPenetration，护甲耐久消耗 = 吸收量 * 0.5
             int armorSave = 0;
             bool armoredPart = hitPart is 1 or 2 or 3;
             if (!ignoreArmor && armoredPart && target.Zhuangjia > 0 && remainingDamage > 0)
             {
-                float clampedPen = Math.Clamp(armorPenetration, 0.1f, 1.0f);
-                float absorbRatio = hitPart == 1
-                    ? Math.Clamp((1f - clampedPen) * 0.85f, 0.10f, 0.45f)
-                    : Math.Clamp(1f - clampedPen * 0.65f, 0.20f, ARMOR_PROTECTION_RATIO + 0.15f);
-                armorSave = (int)Math.Ceiling(remainingDamage * absorbRatio);
-                if (armorSave > target.Zhuangjia) armorSave = target.Zhuangjia;
-                target.Zhuangjia -= armorSave;
+                float clampedPen = Math.Clamp(armorPenetration, 0.25f, 1.0f);
+                int desiredHpDamage = Math.Max(1, (int)MathF.Round(remainingDamage * clampedPen));
+                int desiredAbsorb = Math.Max(0, remainingDamage - desiredHpDamage);
+                int armorCost = Math.Max(1, (int)MathF.Ceiling(desiredAbsorb * 0.5f));
+                if (armorCost > target.Zhuangjia)
+                {
+                    // 剩余护甲不足以吸收全额时按比例折算
+                    desiredAbsorb = (int)MathF.Round(desiredAbsorb * ((float)target.Zhuangjia / armorCost));
+                    armorCost = target.Zhuangjia;
+                }
+                armorSave = Math.Min(remainingDamage - 1, desiredAbsorb);
+                target.Zhuangjia = Math.Max(0, target.Zhuangjia - armorCost);
             }
             int hpDeduction = Math.Max(0, remainingDamage - armorSave);
 
