@@ -102,7 +102,9 @@ namespace SSJJ.Server.QuakeServer
                 ?? (WeaponDefs.TryGetValue(wName, out var wd) ? (int)(wd.FireInterval * 1000f) : 100);
             shooter.NextAttackTimer = shooter.ClientTime + intervalMs;
             shooter.ShotsFired++;
-            shooter.DelayFire = tblDef?.AttackType != "Pistol" && !(tblDef?.AttackType == "BurstPistol" && !shooter.SpecialMode);
+            shooter.DelayFire = tblDef?.AttackType != "Pistol"
+                && tblDef?.IsColt1873 != true
+                && !(tblDef?.AttackType == "BurstPistol" && !shooter.SpecialMode);
             if (tables != null && tblDef != null) CombatAnimation.StartAttack(shooter, tables, tblDef, secondary: false);
         }
 
@@ -163,9 +165,15 @@ namespace SSJJ.Server.QuakeServer
                 return true;
             }
 
+            if (!isBurstFollowup && !shooter.IsBot && tblDef?.IsColt1873 == true && (!primaryDown || !secondaryDown))
+            {
+                return false;
+            }
+
             var ballistics = tblDef?.Ballistics;
             if (!isBurstFollowup
                 && (ballistics?.SingleShot == true || tblDef?.AttackType == "Pistol"
+                    || tblDef?.IsColt1873 == true
                     || (tblDef?.AttackType == "BurstPistol" && !shooter.SpecialMode))
                 && shooter.ShotsFired > 0)
             {

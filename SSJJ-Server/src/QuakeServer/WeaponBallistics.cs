@@ -39,7 +39,8 @@ internal sealed class WeaponBallistics(
             effAccType = "None";
 
         return new WeaponBallistics(effAccType, accuracy, divisor, offset, maxInaccuracy,
-            effSpreadType, spread, verticalScale, recoil, attackType == "Pistol");
+            effSpreadType, spread, verticalScale, recoil,
+            attackType is "Pistol" or "PistolColt1873");
     }
 
     private static bool TryReadParameters(string value, int count, out float[] parameters)

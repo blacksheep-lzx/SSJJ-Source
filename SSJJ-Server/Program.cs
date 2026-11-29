@@ -1498,7 +1498,7 @@ namespace SSJJ.Server
                     }
                 }
             }
-            else if ((isAttack || isMeleeSecondary) && !p.IsStartReload && p.ReloadEndTime == 0)
+            else if (((wDef.IsColt1873 ? (isAttack && isAttack2) : isAttack) || isMeleeSecondary) && !p.IsStartReload && p.ReloadEndTime == 0)
             {
                 if (modeCoord.IsFlyKnife)
                 {
@@ -1590,7 +1590,7 @@ namespace SSJJ.Server
                 p.NextAttackTimer = savedNextAtk;
                 p.NextSecondaryAttackTimer = savedNextSecAtk;
             }
-            else if (!isAttack && !isAttack2 && p.BurstShotsRemaining == 0)
+            else if (!isAttack && (!isAttack2 || wDef.IsColt1873) && p.BurstShotsRemaining == 0)
             {
                 PlayerPredictionEngine.StepWeaponIdleAndAccuracy(p, wDef, isAttackDown: false, fired: false, isSecondary: false);
             }

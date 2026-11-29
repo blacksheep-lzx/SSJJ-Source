@@ -273,7 +273,7 @@ internal static class CombatAnimation
 
     internal static void ReleaseTrigger(PlayerBasicInfo player, WeaponDef weapon)
     {
-        if (weapon.AttackType == "Pistol" || (weapon.AttackType == "BurstPistol" && !player.SpecialMode))
+        if (weapon.AttackType == "Pistol" || weapon.IsColt1873 || (weapon.AttackType == "BurstPistol" && !player.SpecialMode))
         {
             player.ShotsFired = 0;
         }
