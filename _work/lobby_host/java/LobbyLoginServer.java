@@ -480,7 +480,37 @@ public class LobbyLoginServer {
 
     static volatile Process activeBattleProc = null;
 
+    static String[] resolveCareerAndSkin(ProfileManager.Profile profile, int bagIdx, int team) {
+        int roleId = profile.defaultAvatar;
+        if (profile.bags != null && !profile.bags.isEmpty()) {
+            int clamped = Math.max(0, Math.min(profile.bags.size() - 1, bagIdx));
+            ProfileManager.BagSlot bag = profile.bags.get(clamped);
+            if (bag != null) {
+                int bagRoleId = team == 2 ? bag.roleCTID : bag.roleTID;
+                if (bagRoleId > 0) roleId = bagRoleId;
+            }
+        }
+        String career = Objects.toString(catalogEntry(avatarCatalog, roleId).get("carrer"), "");
+        if (career.isEmpty()) career = profile.defaultCareer != null ? profile.defaultCareer : "baofeng";
+        String careerSkin = "";
+        var appearance = profile.avatarAppearances.get(roleId);
+        if (appearance != null && appearance.storageSkinId() > 0) {
+            var skinStorage = storageCatalogItem(appearance.storageSkinId());
+            int avatarId = intField(skinStorage, "tid", 0);
+            if (intField(skinStorage, "type", 0) == 8) {
+                var skin = catalogEntry(skinCatalog, avatarId);
+                avatarId = (int)numberArgument(skin.get("originCharId"));
+            }
+            careerSkin = Objects.toString(catalogEntry(avatarCatalog, avatarId).get("carrer"), "");
+        }
+        return new String[] { career, careerSkin };
+    }
+
     static void launchBattleClient(String career, int bag, int sceneId, int raceType, int team, int allyBots, int enemyBots, int maxHumans, int tcpPort, int udpPort) {
+        launchBattleClient(career, "", bag, sceneId, raceType, team, allyBots, enemyBots, maxHumans, tcpPort, udpPort);
+    }
+
+    static void launchBattleClient(String career, String careerSkin, int bag, int sceneId, int raceType, int team, int allyBots, int enemyBots, int maxHumans, int tcpPort, int udpPort) {
         try {
             if (activeBattleProc != null && activeBattleProc.isAlive()) {
                 System.out.println("[LobbyServer] Battle launcher already running; ignoring duplicate startGame.");
@@ -489,10 +519,9 @@ public class LobbyLoginServer {
             Path root = projectRoot();
             Path script = root.resolve("_work").resolve("launch_battle_from_lobby.py");
             if (!Files.isRegularFile(script)) throw new FileNotFoundException(script.toString());
-            activeBattleProc = new ProcessBuilder(
+            var cmd = new ArrayList<String>(List.of(
                 "python", script.toString(),
                 "--profile", ProfileManager.getProfileFile().getAbsolutePath(),
-                "--career", career,
                 "--bag", String.valueOf(bag),
                 "--scene-id", String.valueOf(sceneId),
                 "--race-type", String.valueOf(raceType),
@@ -502,12 +531,22 @@ public class LobbyLoginServer {
                 "--max-human-players", String.valueOf(Math.max(1, maxHumans)),
                 "--tcp-port", String.valueOf(tcpPort),
                 "--udp-port", String.valueOf(udpPort)
-            ).directory(root.toFile())
+            ));
+            if (career != null && !career.isEmpty()) {
+                cmd.add("--career");
+                cmd.add(career);
+            }
+            if (careerSkin != null && !careerSkin.isEmpty()) {
+                cmd.add("--career-skin");
+                cmd.add(careerSkin);
+            }
+            activeBattleProc = new ProcessBuilder(cmd).directory(root.toFile())
                 .redirectErrorStream(true)
                 .redirectOutput(ProcessBuilder.Redirect.appendTo(root.resolve("Game-SSJJ-logs/room-battle.log").toFile()))
                 .start();
-            System.out.println("[LobbyServer] Spawned " + script + " (career=" + career + ", bag=" + bag
-                + ", scene=" + sceneId + ", race=" + raceType + ", team=" + team
+            System.out.println("[LobbyServer] Spawned " + script + " (career=" + career
+                + (careerSkin != null && !careerSkin.isEmpty() ? ", skin=" + careerSkin : "")
+                + ", bag=" + bag + ", scene=" + sceneId + ", race=" + raceType + ", team=" + team
                 + ", ally=" + allyBots + ", enemy=" + enemyBots + ", humans=" + maxHumans
                 + ", tcp=" + tcpPort + ", udp=" + udpPort + ")");
         } catch (Exception e) {
@@ -1691,9 +1730,10 @@ public class LobbyLoginServer {
                         room.broadcast("callBackRefreshUserEndGame", List.of(charIds));
                     } else {
                         ProfileManager.Profile latestProfile = ProfileManager.load(session.profileFile, null);
-                        session.career = latestProfile.defaultCareer;
+                        String[] resolvedRole = resolveCareerAndSkin(latestProfile, latestProfile.selectedBagIndex, session.team);
+                        session.career = resolvedRole[0];
                         session.selectedBagIndex = latestProfile.selectedBagIndex;
-                        launchBattleClient(latestProfile.defaultCareer, latestProfile.selectedBagIndex,
+                        launchBattleClient(resolvedRole[0], resolvedRole[1], latestProfile.selectedBagIndex,
                             room.sceneId, room.raceType, session.team, allyBots, enemyBots, 1, room.tcpPort, room.udpPort);
                         send(out, "callBackRefreshUserEndGame", List.of(charIds));
                     }
@@ -1732,9 +1772,10 @@ public class LobbyLoginServer {
                     send(out, "callBackGetMatchState", List.of(0));
                 } else if ("startRaceMatch".equals(fn)) {
                     ProfileManager.Profile latestProfile = ProfileManager.load(session.profileFile, null);
-                    session.career = latestProfile.defaultCareer;
+                    String[] resolvedRole = resolveCareerAndSkin(latestProfile, latestProfile.selectedBagIndex, latestProfile.team);
+                    session.career = resolvedRole[0];
                     session.selectedBagIndex = latestProfile.selectedBagIndex;
-                    launchBattleClient(latestProfile.defaultCareer, latestProfile.selectedBagIndex, 12, 2003, latestProfile.team, 4, 5, 1, 27100, 27101);
+                    launchBattleClient(resolvedRole[0], resolvedRole[1], latestProfile.selectedBagIndex, 12, 2003, latestProfile.team, 4, 5, 1, 27100, 27101);
                     send(out, "onStartRaceMatch", List.of(1));
                 } else if ("equip".equals(fn)) {
                     int bagIdx = 0;

@@ -320,7 +320,7 @@ namespace SSJJ.Server.Snapshot
                 MaxPower = livePlayer != null ? livePlayer.WeaponMaxPower : 100,
                 Power2 = livePlayer != null ? livePlayer.WeaponPower2 : 0,
                 MaxPower2 = livePlayer != null ? livePlayer.WeaponMaxPower2 : 100,
-                SpecialMode = livePlayer != null && livePlayer.SpecialMode,
+                SpecialMode = livePlayer?.SpecialMode ?? carried?.SpecialMode ?? false,
                 NextSkillTimer = livePlayer != null ? livePlayer.NextSkillTimer : 0,
                 IsStartReload = livePlayer != null && (livePlayer.IsStartReload || livePlayer.ReloadEndTime > 0),
                 ReloadEndTime = livePlayer != null ? livePlayer.ReloadEndTime : 0

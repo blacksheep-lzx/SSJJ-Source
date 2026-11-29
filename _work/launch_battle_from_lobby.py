@@ -200,7 +200,7 @@ def bag_weapons(profile: dict, bag: dict) -> dict:
     }
 
 
-def career_for_bag(profile: dict, bag: dict, roles_path: Path, team_override: int | None = None) -> str:
+def career_and_skin_for_bag(profile: dict, bag: dict, roles_path: Path, team_override: int | None = None) -> tuple[str, str]:
     roles = read_json(roles_path, "role dictionary")
     if not isinstance(roles, list):
         raise RuntimeError(f"Role dictionary must be a list: {roles_path}")
@@ -210,7 +210,23 @@ def career_for_bag(profile: dict, bag: dict, roles_path: Path, team_override: in
     role = next((row for row in roles if int(row.get("id", -1)) == role_id), None)
     if role is None or not role.get("carrer"):
         raise RuntimeError(f"No battle career mapping for role {role_id}")
-    return str(role["carrer"])
+    career = str(role["carrer"])
+    career_skin = ""
+    appearances = profile.get("avatarAppearances")
+    if isinstance(appearances, list):
+        entry = next((a for a in appearances if isinstance(a, dict) and int(a.get("roleId", -1)) == role_id), None)
+        if entry:
+            skin_sid = int(entry.get("storageSkinId") or 0)
+            if skin_sid > 0:
+                skin_tid = skin_sid % 10_000_000 if skin_sid >= 10_000_000 else skin_sid
+                skin_role = next((row for row in roles if int(row.get("id", -1)) == skin_tid), None)
+                if skin_role and skin_role.get("carrer"):
+                    career_skin = str(skin_role["carrer"])
+    return career, career_skin
+
+
+def career_for_bag(profile: dict, bag: dict, roles_path: Path, team_override: int | None = None) -> str:
+    return career_and_skin_for_bag(profile, bag, roles_path, team_override)[0]
 
 
 def show_error_box(message: str) -> None:
@@ -278,7 +294,8 @@ def prepare_config(profile_path: Path, config_path: Path, template_path: Path | 
                    scene_id: int | None = None, race_type: int | None = None,
                    team_override: int | None = None, ally_bots: int | None = None,
                    enemy_bots: int | None = None, max_human_players: int | None = None,
-                   tcp_port: int | None = None, udp_port: int | None = None) -> dict:
+                   tcp_port: int | None = None, udp_port: int | None = None,
+                   career_skin_override: str | None = None) -> dict:
     profile = read_json(profile_path, "lobby profile")
     bags = profile.get("bags")
     if not isinstance(bags, list) or len(bags) < 5:
@@ -310,13 +327,16 @@ def prepare_config(profile_path: Path, config_path: Path, template_path: Path | 
 
     battle_bags = [bag_weapons(profile, bag) for bag in bags[:5]]
     selected_bag = bags[active_bag]
-    career = career_override or career_for_bag(profile, selected_bag, ROLES_PATH, team_override)
+    bag_career, bag_career_skin = career_and_skin_for_bag(profile, selected_bag, ROLES_PATH, team_override)
+    career = career_override or bag_career
+    career_skin = career_skin_override if career_skin_override is not None else bag_career_skin
     team_val = int(profile.get("team", 1) if team_override is None else team_override)
     config["map"] = map_key
     config["mode"] = mode_key
     config["race_type"] = effective_race_type
     config["career"] = career
-    config["hand"] = "woman" if ("woman" in career.lower() or "pandora" in career.lower() or "queen" in career.lower() or "rose" in career.lower()) else "man"
+    config["career_skin"] = career_skin or ""
+    config["hand"] = "woman" if ("woman" in career.lower() or "pandora" in career.lower() or "queen" in career.lower() or "rose" in career.lower() or "luoli" in career.lower()) else "man"
     config["player_team"] = 2 if team_val == 2 else 1
     config["god_mode"] = False
     if profile.get("playerName"):
@@ -370,7 +390,7 @@ def launch_multiplayer(config: dict, control: Path, room_id: int, seats: list[li
         if profile_file:
             seat_profile = Path(profile_file[0])
             seat_config = prepare_config(seat_profile, LAUNCH_CONFIG, team_override=int(team))
-            member.update({key: seat_config[key] for key in ("active_bag", "bags", "career", "hand")})
+            member.update({key: seat_config[key] for key in ("active_bag", "bags", "career", "career_skin", "hand")})
         roster[int(cid)] = member
     if len(roster) != len(seats) or not (1 if server_only else 2) <= len(roster) <= 16:
         raise RuntimeError("联机房的大厅角色 ID 重复或席位数量超出范围")
@@ -474,11 +494,13 @@ def launch(profile_path: Path = PROFILE_PATH, config_path: Path = LAUNCH_CONFIG,
            enemy_bots: int | None = None, max_human_players: int | None = None,
            tcp_port: int | None = None, udp_port: int | None = None,
            room_id: int | None = None, seats: list[list[str]] | None = None,
-           control: Path | None = None, server_only: bool = False) -> dict:
+           control: Path | None = None, server_only: bool = False,
+           career_skin_override: str | None = None) -> dict:
     config = prepare_config(
         profile_path, config_path, template_path,
         career_override, bag_override, scene_id, race_type,
         team_override, ally_bots, enemy_bots, max_human_players, tcp_port, udp_port,
+        career_skin_override=career_skin_override,
     )
     if seats and start_game:
         if room_id is None or control is None:
@@ -556,6 +578,7 @@ def main() -> int:
     parser.add_argument("--config-path", type=Path, default=LAUNCH_CONFIG)
     parser.add_argument("--config-template", type=Path)
     parser.add_argument("--career")
+    parser.add_argument("--career-skin")
     parser.add_argument("--bag", type=int, help="zero-based bag index; defaults to profile selection")
     parser.add_argument("--scene-id", type=int)
     parser.add_argument("--race-type", type=int)
@@ -578,6 +601,7 @@ def main() -> int:
             args.scene_id, args.race_type, args.team,
             args.ally_bots, args.enemy_bots, args.max_human_players,
             args.tcp_port, args.udp_port, args.room_id, args.seat, args.room_control, args.server_only,
+            career_skin_override=args.career_skin,
         )
         return 0
     except Exception as exc:
