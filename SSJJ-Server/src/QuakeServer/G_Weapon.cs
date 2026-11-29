@@ -86,8 +86,7 @@ namespace SSJJ.Server.QuakeServer
             bool isMeleeOrSecondary,
             bool secondary,
             int? overrideIntervalMs = null,
-            bool isMeleeCombo = false,
-            bool isBurstFire = false)
+            bool isMeleeCombo = false)
         {
             if (isMeleeOrSecondary)
             {
@@ -104,7 +103,7 @@ namespace SSJJ.Server.QuakeServer
             shooter.NextAttackTimer = shooter.ClientTime + intervalMs;
             shooter.ShotsFired++;
             shooter.DelayFire = tblDef?.AttackType != "Pistol" && !(tblDef?.AttackType == "BurstPistol" && !shooter.SpecialMode);
-            if (tables != null && tblDef != null) CombatAnimation.StartAttack(shooter, tables, tblDef, secondary: false, isBurstFire: isBurstFire);
+            if (tables != null && tblDef != null) CombatAnimation.StartAttack(shooter, tables, tblDef, secondary: false);
         }
 
         public bool TryFireEx(

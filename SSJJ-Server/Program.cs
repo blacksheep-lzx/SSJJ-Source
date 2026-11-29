@@ -1489,6 +1489,7 @@ namespace SSJJ.Server
                             p.BurstNextShotTime = p.ClientTime + burstStepMs;
                         }
                         p.ShotsFired++;
+                        CombatAnimation.StartAttack(p, tables, wDef, secondary: false);
                     }
                     else
                     {
@@ -1542,7 +1543,7 @@ namespace SSJJ.Server
                             int burstCycleMs = Math.Max(burstAnimMs, burstStepMs * 2 + Math.Max(effIntervalMs, 80) + 200);
                             p.BurstShotsRemaining = Math.Min(2, p.CurrentClip);
                             p.BurstNextShotTime = p.BurstShotsRemaining > 0 ? p.ClientTime + burstStepMs : 0;
-                            G_Weapon.ApplyPostFireState(p, tables, wDef, wDef.Name, false, false, burstCycleMs, isMeleeCombo: false, isBurstFire: true);
+                            G_Weapon.ApplyPostFireState(p, tables, wDef, wDef.Name, false, false, burstCycleMs, isMeleeCombo: false);
                             p.NextSecondaryAttackTimer = Math.Max(p.NextSecondaryAttackTimer, p.NextAttackTimer);
                         }
                         else

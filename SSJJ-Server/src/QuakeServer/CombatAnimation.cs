@@ -169,16 +169,11 @@ internal static class CombatAnimation
         return d1 + Math.Max(0, d2);
     }
 
-    internal static void StartAttack(PlayerBasicInfo player, GameTables tables, WeaponDef weapon, bool secondary, bool isMeleeCombo = false, bool isBurstFire = false)
+    internal static void StartAttack(PlayerBasicInfo player, GameTables tables, WeaponDef weapon, bool secondary, bool isMeleeCombo = false)
     {
         int state;
         string action;
         if (secondary)
-        {
-            state = TORSO_SECONDARY_ATTACK;
-            action = nameof(TORSO_SECONDARY_ATTACK);
-        }
-        else if (isBurstFire && tables.GetViewAnimationDuration(weapon.Name, nameof(TORSO_SECONDARY_ATTACK)) > 0)
         {
             state = TORSO_SECONDARY_ATTACK;
             action = nameof(TORSO_SECONDARY_ATTACK);
