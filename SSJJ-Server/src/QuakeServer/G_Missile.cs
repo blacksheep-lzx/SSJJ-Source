@@ -55,13 +55,14 @@ public sealed class G_Missile
         float cosPitch = MathF.Cos(pitch);
         float sinPitch = MathF.Sin(pitch);
 
-        var forward = new Vector3f(cosYaw * cosPitch, sinYaw * cosPitch, -sinPitch);
-        // Z-up 右手系：+X 前、+Y 左、-Y 右、+Z 上
+        // SSJJ 约定（见 ComputeUserCommandSystem / YawPitchUtility / AngleUtils）：+ViewPitch 为抬头（+Z），-ViewPitch 为低头（-Z）
+        var forward = new Vector3f(cosYaw * cosPitch, sinYaw * cosPitch, sinPitch);
+        // Z-up 右手系：+X 前、+Y 左、-Y 右、+Z 上（up = right × forward）
         var right = new Vector3f(sinYaw, -cosYaw, 0f);
-        var up = new Vector3f(cosYaw * sinPitch, sinYaw * sinPitch, cosPitch);
+        var up = new Vector3f(-cosYaw * sinPitch, -sinYaw * sinPitch, cosPitch);
 
-        var eye = new Vector3f(thrower.PosX, thrower.PosY, thrower.PosZ + thrower.ViewHeight - 6f);
-        var desiredPos = eye + forward * 38f + right * 12f - up * 6f;
+        var eye = new Vector3f(thrower.PosX, thrower.PosY, thrower.PosZ + thrower.ViewHeight);
+        var desiredPos = eye + forward * 42f + right * 10f - up * 4f;
         var position = desiredPos;
         if (physicsWorld?.IsReady == true
             && physicsWorld.TraceRayWithNormal(eye.X, eye.Y, eye.Z, desiredPos.X, desiredPos.Y, desiredPos.Z,
@@ -82,16 +83,16 @@ public sealed class G_Missile
         }
         else
         {
-            // 对齐 CS/SSJJ 厘米尺度投掷：平视自带约 10° 仰角，随视角俯仰调节力度，并叠加玩家移动速度
-            float throwPitchDeg = thrower.ViewPitch - (90f - MathF.Abs(thrower.ViewPitch)) * (10f / 90f);
+            // 对齐 CS/SSJJ 厘米尺度投掷：+pitch 为仰角，平视自带约 +10° 仰角，随视角抬头/低头调节力度并叠加玩家移速
+            float throwPitchDeg = Math.Clamp(thrower.ViewPitch + (90f - MathF.Abs(thrower.ViewPitch)) * (10f / 90f), -89f, 89f);
             float throwPitchRad = throwPitchDeg * MathF.PI / 180f;
-            float throwSpeed = Math.Clamp((90f - throwPitchDeg) * 14.5f, 850f, 1550f);
+            float throwSpeed = Math.Clamp((90f + throwPitchDeg) * 14.5f, 850f, 1550f);
             float cosTP = MathF.Cos(throwPitchRad);
             float sinTP = MathF.Sin(throwPitchRad);
             velocity = new Vector3f(
                 cosYaw * cosTP * throwSpeed + thrower.VelX * 0.65f,
                 sinYaw * cosTP * throwSpeed + thrower.VelY * 0.65f,
-                -sinTP * throwSpeed + thrower.VelZ * 0.65f);
+                sinTP * throwSpeed + thrower.VelZ * 0.65f);
         }
         var flight = new SceneWeaponDrop
         {
@@ -236,7 +237,7 @@ public sealed class G_Missile
         flight.Y = missile.Position.Y;
         flight.Z = missile.Position.Z;
         flight.Yaw = MathF.Atan2(missile.Velocity.Y, missile.Velocity.X) * 180f / MathF.PI;
-        flight.Pitch = -MathF.Atan2(missile.Velocity.Z, missile.Velocity.Length2D()) * 180f / MathF.PI;
+        flight.Pitch = MathF.Atan2(missile.Velocity.Z, missile.Velocity.Length2D()) * 180f / MathF.PI;
     }
 
     private void Detonate(Missile missile, Impact? impact, IReadOnlyList<PlayerBasicInfo> players, OfficialPhysicsWorld? physicsWorld, bool freeForAll)

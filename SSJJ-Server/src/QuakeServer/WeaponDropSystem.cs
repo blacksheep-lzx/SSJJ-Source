@@ -87,43 +87,45 @@ public sealed class WeaponDropSystem(GameTables tables)
         float sinYaw = MathF.Sin(yawRad);
         float cosPitch = MathF.Cos(pitchRad);
         float sinPitch = MathF.Sin(pitchRad);
-        var forward = new Vector3f(cosYaw * cosPitch, sinYaw * cosPitch, -sinPitch);
+        // SSJJ 约定：+ViewPitch 为抬头（+Z），-ViewPitch 为低头（-Z）
+        var forward = new Vector3f(cosYaw * cosPitch, sinYaw * cosPitch, sinPitch);
+        var up = new Vector3f(-cosYaw * sinPitch, -sinYaw * sinPitch, cosPitch);
 
         Vector3f startPos;
         Vector3f velocity;
         float spinYaw;
         if (isThrow)
         {
-            // 按 G 丢枪：从玩家胸前沿视角方向前移 34cm 出手（带墙体防穿模），叠加俯仰抛投初速与玩家移速
-            float releaseHeight = Math.Clamp(player.ViewHeight - 55f, 20f, 100f);
-            var origin = new Vector3f(player.PosX, player.PosY, player.PosZ + releaseHeight);
-            var desired = origin + forward * 34f;
+            // 按 G 丢枪：从第一人称视口内手上高度（眼高沿视线前移 48cm、略偏下 14cm）出手（带墙体防穿模）
+            var eye = new Vector3f(player.PosX, player.PosY, player.PosZ + player.ViewHeight);
+            var desired = eye + forward * 48f - up * 14f;
             startPos = desired;
             if (physicsWorld?.IsReady == true
-                && physicsWorld.TraceRayWithNormal(origin.X, origin.Y, origin.Z, desired.X, desired.Y, desired.Z,
+                && physicsWorld.TraceRayWithNormal(eye.X, eye.Y, eye.Z, desired.X, desired.Y, desired.Z,
                     out _, out float hx, out float hy, out float hz, out float nx, out float ny, out float nz))
             {
                 var nrm = new Vector3f(nx, ny, nz).Normalized();
                 startPos = new Vector3f(hx, hy, hz) + nrm * SurfaceClearance;
             }
-            float throwPitchDeg = player.ViewPitch - (90f - MathF.Abs(player.ViewPitch)) * (8f / 90f);
+            float throwPitchDeg = Math.Clamp(player.ViewPitch + (90f - MathF.Abs(player.ViewPitch)) * (8f / 90f), -85f, 85f);
             float throwPitchRad = throwPitchDeg * MathF.PI / 180f;
-            float throwSpeed = Math.Clamp((90f - throwPitchDeg) * 7.2f, 420f, 760f);
+            float throwSpeed = Math.Clamp((90f + throwPitchDeg) * 6.0f, 380f, 760f);
             velocity = new Vector3f(
                 cosYaw * MathF.Cos(throwPitchRad) * throwSpeed + player.VelX * 0.5f,
                 sinYaw * MathF.Cos(throwPitchRad) * throwSpeed + player.VelY * 0.5f,
-                -MathF.Sin(throwPitchRad) * throwSpeed + 120f + player.VelZ * 0.5f);
-            spinYaw = 180f;
+                MathF.Sin(throwPitchRad) * throwSpeed + 90f + player.VelZ * 0.5f);
+            // 客户端 SceneWeaponPlaybackSystem 会将 Yaw/Pitch/Roll 除以 Deg2Rad（×57.2958），故丢枪旋转角必须使用弧度制
+            spinYaw = 2.4f;
         }
         else
         {
             // 阵亡掉枪：从胸口位置带轻微惯性自然落地
-            startPos = new Vector3f(player.PosX, player.PosY, player.PosZ + 70f);
+            startPos = new Vector3f(player.PosX, player.PosY, player.PosZ + Math.Clamp(player.ViewHeight - 40f, 50f, 110f));
             velocity = new Vector3f(
                 player.VelX * 0.35f + cosYaw * 120f,
                 player.VelY * 0.35f + sinYaw * 120f,
                 Math.Max(0f, player.VelZ * 0.35f) + 180f);
-            spinYaw = 120f;
+            spinYaw = 1.5f;
         }
 
         var scene = new SceneWeaponDrop
@@ -135,7 +137,7 @@ public sealed class WeaponDropSystem(GameTables tables)
             X = startPos.X,
             Y = startPos.Y,
             Z = startPos.Z,
-            Yaw = player.ViewYaw,
+            Yaw = yawRad,
             Pitch = 0f
         };
         _drops.Add(new Drop(scene, weapon, slot, player, startPos, velocity, spinYaw));
@@ -218,8 +220,9 @@ public sealed class WeaponDropSystem(GameTables tables)
             drop.Scene.Z = drop.Position.Z;
             if (!drop.IsResting)
             {
-                drop.Scene.Yaw = (drop.Scene.Yaw + drop.SpinYawSpeed * dt) % 360f;
-                drop.Scene.Pitch = Math.Clamp(-MathF.Atan2(drop.Velocity.Z, Math.Max(1f, drop.Velocity.Length2D())) * 180f / MathF.PI, -45f, 45f);
+                // 弧度制连续递增且不跨 2π 回绕，避免客户端 SceneWeaponPlaybackSystem 的 LerpAngle(360°环绕) / Deg2Rad 鬼畜闪烁
+                drop.Scene.Yaw += drop.SpinYawSpeed * dt;
+                drop.Scene.Pitch = 0f;
             }
         }
     }
