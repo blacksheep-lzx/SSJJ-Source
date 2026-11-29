@@ -343,7 +343,8 @@ namespace SSJJ.Server.Snapshot
             var pe = new PlayerEntityData
             {
                 Id = p.Id,
-                EType = 1,
+                // EntityType.EtPlayer = 0（协议包类型字节仍为 1）；客户端 FootstepsPlaybackSystem & WeTraceEx 仅对 EType == 0 生效
+                EType = 0,
                 X = p.PosX,
                 Y = p.PosY,
                 Z = p.PosZ,
@@ -439,6 +440,10 @@ namespace SSJJ.Server.Snapshot
             if (p.AccessoryList != null)
             {
                 foreach (int acc in p.AccessoryList) pe.AccessoryList.Add(acc.ToString());
+            }
+            if (p.PendingEvents.Count > 0)
+            {
+                for (int i = 0; i < p.PendingEvents.Count; i++) pe.Events.Add(p.PendingEvents[i]);
             }
 
             return pe;

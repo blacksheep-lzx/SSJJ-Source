@@ -658,6 +658,8 @@ namespace SSJJ.Server.Bots
                 {
                     Snap.InvincibleTime = 0;
                     bool useSecondary = botHeavyMelee;
+                    // 驱动客户端 EventsPlaySystem 播放第三人称 3D 开火/挥刀音效与枪口火焰
+                    Snap.QueueEvent(useSecondary ? 11 : 1);
                     string torsoAction = useSecondary ? "TORSO_SECONDARY_ATTACK" : "TORSO_ATTACK";
                     int minDurMs = useSecondary ? 850 : (isMelee ? 400 : 240);
                     int viewAnimMs = PlayerPredictionEngine.GetDefaultViewAnimDurationMs(wDef,

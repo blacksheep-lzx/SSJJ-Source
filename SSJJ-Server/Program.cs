@@ -971,6 +971,19 @@ namespace SSJJ.Server
                                 tickSession.Latency.RecordSent(snapSeq, sentAtMs);
                             }
                         }
+
+                        // 单次消费事件（如开火/挥刀音效）在向所有在线会话广播完毕后清空，避免下一帧 30Hz 快照重复触发
+                        for (int eIdx = 0; eIdx < allEntities.Count; eIdx++)
+                        {
+                            allEntities[eIdx].PendingEvents.Clear();
+                        }
+                    }
+                    else
+                    {
+                        for (int eIdx = 0; eIdx < allEntities.Count; eIdx++)
+                        {
+                            allEntities[eIdx].PendingEvents.Clear();
+                        }
                     }
                 }
 
@@ -1683,6 +1696,10 @@ namespace SSJJ.Server
             if (didFire)
             {
                 p.InvincibleTime = 0;
+                if (!wDef.IsThrowable)
+                {
+                    p.QueueEvent(isMeleeSecondary ? 11 : 1);
+                }
                 int savedView = p.ViewAnim;
                 int savedViewRem = p.ViewAnimRemainMs;
                 float savedViewSpd = p.ViewAnimSpeed;

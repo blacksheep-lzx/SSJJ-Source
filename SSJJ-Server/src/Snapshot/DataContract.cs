@@ -151,6 +151,13 @@ namespace SSJJ.Server.Snapshot
         public float OtherHeadEnlarge { get; set; } = 0f;
         public int ControlEntityId { get; set; } = 0;
         public List<int> AccessoryList { get; set; } = new List<int>();
+        // 单帧消费的实体事件列表（对应 PlayerEntityData.Events，如 1=EV_FIRE_WEAPON, 11=EV_SECONDARY_FIRE_WEAPON）
+        public List<int> PendingEvents { get; } = new List<int>();
+
+        public void QueueEvent(int eventId)
+        {
+            if (PendingEvents.Count < 8) PendingEvents.Add(eventId);
+        }
     }
 
     /// <summary>
