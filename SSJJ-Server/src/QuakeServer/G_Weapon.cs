@@ -313,8 +313,10 @@ namespace SSJJ.Server.QuakeServer
             float stabSec = tblDef != null ? Math.Max(0.55f, tblDef.StabStabMs / 1000f) : 0.85f;
             _fireCooldown = isSecondaryHeavy ? stabSec : slashSec;
 
-            // 近战严格近身判定：上限 220cm (约2.2m)
-            float meleeRange = tblDef != null ? Math.Clamp(tblDef.ShotDistance, 160f, 240f) : 210f;
+            // 尊重表配近战/刺刀攻击距离（中心到中心判定叠加 ~32cm 目标体半径）
+            float meleeRange = tblDef != null
+                ? Math.Clamp((tblDef.MeleeShotDistance > 0f ? tblDef.MeleeShotDistance : tblDef.ShotDistance) + 32f, 110f, 270f)
+                : 160f;
             int rawDmg = isSecondaryHeavy ? 120 : 55; // 刀战契约：左键两刀死(55*2=110)，右键一击毙命(120)
 
             float muzzleX = shooter.PosX;

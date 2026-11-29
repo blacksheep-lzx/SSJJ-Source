@@ -16,16 +16,28 @@ internal sealed class WeaponBallistics(
         string spreadType, string spreadArgs, float verticalScale, string recoilType, string recoilArgs)
     {
         if (string.IsNullOrWhiteSpace(recoilArgs)) return null;
-        string effAccType = accuracyType is ("Normal" or "Submachine" or "Pistol" or "None") ? accuracyType : "None";
+        string effAccType = accuracyType is ("Normal" or "Submachine" or "Pistol" or "BurstPistol" or "None") ? accuracyType : "None";
         int recoilLength = recoilType switch
         {
             "Rifle" => 28,
             "Sniper" or "SinglePistol" => 1,
-            _ => recoilArgs.Split(',').Length is 28 or 1 ? recoilArgs.Split(',').Length : 0
+            "Special" => 29,
+            "M60" => 35,
+            "Ak47Unique" => 56,
+            _ => recoilArgs.Split(',').Length is (28 or 1 or 29 or 35 or 56) ? recoilArgs.Split(',').Length : 0
         };
         if (recoilLength == 0 || !TryReadParameters(recoilArgs, recoilLength, out var recoil)) return null;
 
-        int spreadLength = spreadType switch { "Rifle" => 2, "Pistol" => 4, "Pistol1" or "Fixed" => 1, "Sniper" => 6, _ => 0 };
+        int spreadLength = spreadType switch
+        {
+            "Rifle" => 2,
+            "Pistol" => 4,
+            "Pistol1" or "Fixed" or "NotSpecialRifle" => 1,
+            "Sniper" => 6,
+            "SpecialPistol" => 8,
+            "SpecialRifle" => 4,
+            _ => 0
+        };
         string effSpreadType = spreadType;
         float[] spread;
         if (spreadLength == 0 || !TryReadParameters(spreadArgs, spreadLength, out spread))
@@ -36,6 +48,9 @@ internal sealed class WeaponBallistics(
 
         float[] accuracy = [];
         if (effAccType == "Pistol" && (!TryReadParameters(accuracyArgs, 3, out accuracy) || accuracy[2] > accuracy[1]))
+            effAccType = "None";
+        else if (effAccType == "BurstPistol"
+            && (!TryReadParameters(accuracyArgs, 6, out accuracy) || accuracy[2] > accuracy[1] || accuracy[5] > accuracy[4]))
             effAccType = "None";
 
         return new WeaponBallistics(effAccType, accuracy, divisor, offset, maxInaccuracy,
@@ -64,7 +79,9 @@ internal sealed class WeaponBallistics(
         return spreadType switch
         {
             "Rifle" => spread[player.OnGround ? 1 : 0] * player.WeaponAccuracy,
+            "SpecialRifle" => spread[((player.SpecialMode || player.Fov != 90) ? 2 : 0) + (player.OnGround ? 1 : 0)] * player.WeaponAccuracy,
             "Pistol" => spread[!player.OnGround ? 0 : speed > 13f ? 1 : crouched ? 2 : 3] * (1f - player.WeaponAccuracy),
+            "SpecialPistol" => spread[(player.SpecialMode ? 4 : 0) + (!player.OnGround ? 0 : speed > 13f ? 1 : crouched ? 2 : 3)] * (1f - player.WeaponAccuracy),
             "Sniper" => spread[!player.OnGround ? 0 : speed > 350f ? 1 : speed > 25f ? 2 : crouched ? 3 : 4]
                 + (player.Fov == 90 ? spread[5] : 0f),
             _ => spread[0]
@@ -87,6 +104,12 @@ internal sealed class WeaponBallistics(
             float elapsed = (player.ClientTime - player.NextAttackTimer + attackIntervalMs) / 1000f;
             player.WeaponAccuracy = Math.Clamp(player.WeaponAccuracy - accuracy[0] * (0.3f - elapsed), accuracy[2], accuracy[1]);
         }
+        else if (accuracyType == "BurstPistol")
+        {
+            int o = player.SpecialMode ? 3 : 0;
+            float elapsed = (player.ClientTime - player.NextAttackTimer + attackIntervalMs) / 1000f;
+            player.WeaponAccuracy = Math.Clamp(player.WeaponAccuracy - accuracy[o] * (0.3f - elapsed), accuracy[o + 2], accuracy[o + 1]);
+        }
         else if (divisor > 0f && accuracyType is "Normal" or "Submachine")
         {
             float power = shots * shots;
@@ -104,7 +127,22 @@ internal sealed class WeaponBallistics(
         }
 
         bool running = player.Velocity2D > 300f;
-        int stance = running || player.RecoilRunUpMax ? 0 : !player.OnGround ? 7 : player.DuckState == 0 ? 14 : 21;
+        int stance;
+        if (recoil.Length == 29)
+        {
+            // Special(29): index 0 is burst/special prefix; indices 1..28 hold the 4x7 stance block.
+            stance = 1 + (running || player.RecoilRunUpMax ? 0 : !player.OnGround ? 7 : player.DuckState == 0 ? 14 : 21);
+        }
+        else if (recoil.Length == 35 && (player.Fov != 90 || player.SpecialMode))
+        {
+            // M60(35): 5th stance block at indices 28..34 for special/scoped fire.
+            stance = 28;
+        }
+        else
+        {
+            int blockOffset = (recoil.Length == 56 && player.SpecialMode) ? 28 : 0;
+            stance = blockOffset + (running || player.RecoilRunUpMax ? 0 : !player.OnGround ? 7 : player.DuckState == 0 ? 14 : 21);
+        }
         int shotFactor = player.ShotsFired == 1 ? 0 : player.ShotsFired;
         player.PunchPitch += recoil[stance] + shotFactor * recoil[stance + 2];
         if (player.PunchPitch > recoil[stance + 4] + attackIntervalMs * 0.01d)

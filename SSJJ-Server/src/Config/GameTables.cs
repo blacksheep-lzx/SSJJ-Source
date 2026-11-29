@@ -48,6 +48,7 @@ namespace SSJJ.Server.Config
         public int FireBullets { get; init; } = 1;
         public int ClipPerShot { get; init; } = 1;
         public float ShotDistance { get; init; } = 20000f;
+        public float MeleeShotDistance { get; init; } = 140f;
         public float DefaultAccuracy { get; init; } = 0.2f;
         internal WeaponBallistics? Ballistics { get; set; }
         public int SlashSlashMs { get; init; } = 400;
@@ -66,6 +67,7 @@ namespace SSJJ.Server.Config
             5 => 115f,
             6 => 22f, // per pellet (multiplied by FireBullets, e.g. 6 for xm1014/m3/spas12)
             10 => 35f,
+            12 => 26f, // submachine guns (WT=12)
             _ => Name.Contains("awm", StringComparison.OrdinalIgnoreCase) || Name.Contains("barrett", StringComparison.OrdinalIgnoreCase) ? 115f
                : Name.Contains("ak", StringComparison.OrdinalIgnoreCase) ? 38f
                : 34f
@@ -76,6 +78,7 @@ namespace SSJJ.Server.Config
             2 => 1.0f,
             5 => Name.Contains("barrett", StringComparison.OrdinalIgnoreCase) ? 0.95f : 0.85f,
             10 => 0.78f,
+            12 => 0.52f,
             1 => AttackType.Contains("Submachine", StringComparison.OrdinalIgnoreCase) ? 0.52f : 0.72f,
             0 => Name.Contains("deagle", StringComparison.OrdinalIgnoreCase) ? 0.70f : 0.55f,
             6 => 0.42f,
@@ -86,6 +89,7 @@ namespace SSJJ.Server.Config
         {
             5 => Name.Contains("barrett", StringComparison.OrdinalIgnoreCase) ? 0.85f : 0.75f,
             10 => 0.68f,
+            12 => 0.42f,
             1 => AttackType.Contains("Submachine", StringComparison.OrdinalIgnoreCase) ? 0.42f : 0.62f,
             0 => Name.Contains("deagle", StringComparison.OrdinalIgnoreCase) ? 0.58f : 0.40f,
             6 => 0.28f,
@@ -96,6 +100,7 @@ namespace SSJJ.Server.Config
         {
             5 => Name.Contains("barrett", StringComparison.OrdinalIgnoreCase) ? 150f : 110f,
             10 => 80f,
+            12 => 32f,
             1 => AttackType.Contains("Submachine", StringComparison.OrdinalIgnoreCase) ? 32f : 65f,
             0 => Name.Contains("deagle", StringComparison.OrdinalIgnoreCase) ? 55f : 28f,
             6 => 18f,
@@ -106,6 +111,7 @@ namespace SSJJ.Server.Config
         {
             5 => 0.9985f,
             10 => 0.9955f,
+            12 => 0.986f,
             1 => AttackType.Contains("Submachine", StringComparison.OrdinalIgnoreCase) ? 0.986f : 0.9945f,
             0 => 0.988f,
             6 => 0.960f,
@@ -208,6 +214,7 @@ namespace SSJJ.Server.Config
                 string maxSpeedType = Str(row, "MaxSpeedType", "Default");
                 string maxSpeedParam = Str(row, "MaxSpeedParam", "");
                 (int maxSpeed, int maxSpeedZoom) = ParseWeaponMaxSpeed(wt, maxSpeedType, maxSpeedParam);
+                (float shotDist, float meleeShotDist) = ParseShotDistances(Str(row, "ShotDistParam", ""), isMelee);
                 var scopeParams = ParseIntList(Str(row, "RifleScopeParams"));
                 _weapons[name] = new WeaponDef
                 {
@@ -231,7 +238,8 @@ namespace SSJJ.Server.Config
                     MaxSpeedZoom = maxSpeedZoom,
                     FireBullets = Math.Max(1, Int(row, "FireBullets", 1)),
                     ClipPerShot = Math.Max(0, Int(row, "ClipPerShot", isMelee ? 0 : 1)),
-                    ShotDistance = Math.Max(120f, Float(row, "ShotDistParam", isMelee ? 280f : 20000f)),
+                    ShotDistance = shotDist,
+                    MeleeShotDistance = meleeShotDist,
                     DefaultAccuracy = Float(row, "DefaultAccuracy", 0.2f),
                     Ballistics = isMelee ? null : WeaponBallistics.FromTable(
                         attackType, Str(row, "AccuracyType"), Str(row, "AccuracyParam"),
@@ -456,5 +464,31 @@ namespace SSJJ.Server.Config
 
         private static bool Bool(JsonElement row, string key) =>
             Str(row, key).Equals("true", StringComparison.OrdinalIgnoreCase);
+
+        private static (float ShotDist, float MeleeDist) ParseShotDistances(string raw, bool isMelee)
+        {
+            if (string.IsNullOrWhiteSpace(raw))
+                return isMelee ? (140f, 140f) : (20000f, 140f);
+
+            var parts = raw.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            if (parts.Length >= 2
+                && float.TryParse(parts[0], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float d0)
+                && float.TryParse(parts[1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float d1))
+            {
+                // RifleMelee 双值格式如 "122,20000"：第一段为近战/刺刀距离，第二段为枪械射程
+                return (Math.Max(120f, d1), Math.Clamp(d0, 80f, 260f));
+            }
+            if (parts.Length >= 1
+                && float.TryParse(parts[0], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float single))
+            {
+                if (isMelee)
+                {
+                    float melee = Math.Clamp(single, 80f, 260f);
+                    return (melee, melee);
+                }
+                return (Math.Max(120f, single), 140f);
+            }
+            return isMelee ? (140f, 140f) : (20000f, 140f);
+        }
     }
 }
