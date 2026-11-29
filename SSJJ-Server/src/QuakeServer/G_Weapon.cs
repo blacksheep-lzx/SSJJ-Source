@@ -282,6 +282,11 @@ namespace SSJJ.Server.QuakeServer
             int maxClip = tblDef != null && tblDef.MaxClip > 0 ? tblDef.MaxClip
                 : (WeaponDefs.TryGetValue(wName, out var wd3) ? wd3.MaxClip : 30);
             int pellets = tblDef != null ? Math.Max(1, tblDef.FireBullets) : 1;
+            // 对齐官方 PistolAccuracyLogic.BeforeFire：手枪精度在开火前基于上一枪 NextAttackTimer 结算（停顿 >=0.3s 恢复至 MaxAccuracy）
+            if (ballistics?.IsPistolAccuracy == true)
+            {
+                ballistics.UpdateAccuracy(shooter, tblDef?.AttackIntervalMs ?? 225);
+            }
             float spread = ballistics?.Spread(shooter) ?? (tblDef?.WeaponType == 5
                 ? ((shooter.Velocity2D > 10 || !shooter.OnGround) ? 0.085f : (shooter.Fov < 90 ? 0.0005f : 0.025f))
                 : (tblDef?.WeaponType == 6 ? 0.055f : Math.Clamp(shooter.WeaponAccuracy * 0.08f, 0.004f, 0.07f)));

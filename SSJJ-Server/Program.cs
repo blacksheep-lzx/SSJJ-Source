@@ -1736,7 +1736,7 @@ namespace SSJJ.Server
                 bool savedDelayFire = p.DelayFire;
 
                 p.ShotsFired = Math.Max(0, savedShots - 1);
-                PlayerPredictionEngine.StepWeaponIdleAndAccuracy(p, wDef, isAttack, fired: true, isSecondary: isMeleeSecondary);
+                PlayerPredictionEngine.StepWeaponIdleAndAccuracy(p, wDef, isAttack, fired: true, isSecondary: isMeleeSecondary, skipPistolAccuracy: true);
 
                 p.ShotsFired = savedShots;
                 p.DelayFire = savedDelayFire;

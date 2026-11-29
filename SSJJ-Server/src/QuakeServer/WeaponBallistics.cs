@@ -10,6 +10,7 @@ internal sealed class WeaponBallistics(
     string spreadType, float[] spread, float verticalScale, float[] recoil, bool singleShot)
 {
     internal bool SingleShot => singleShot;
+    internal bool IsPistolAccuracy => accuracyType is "Pistol" or "BurstPistol";
 
     internal static WeaponBallistics? FromTable(
         string attackType, string accuracyType, string accuracyArgs, float divisor, float offset, float maxInaccuracy,

@@ -422,7 +422,7 @@ namespace SSJJ.Server.QuakeServer
         /// <summary>
         /// 1:1 对齐 RifleIdleAction / AbstractFrameAction 射速/散布/后坐力计数回落
         /// </summary>
-        public static void StepWeaponIdleAndAccuracy(PlayerBasicInfo p, WeaponDef wDef, bool isAttackDown, bool fired, bool isSecondary)
+        public static void StepWeaponIdleAndAccuracy(PlayerBasicInfo p, WeaponDef wDef, bool isAttackDown, bool fired, bool isSecondary, bool skipPistolAccuracy = false)
         {
             if (fired)
             {
@@ -430,7 +430,10 @@ namespace SSJJ.Server.QuakeServer
                 p.ShotsFired++;
                 p.DelayFire = wDef.Ballistics?.SingleShot != true;
                 var ballistics = isSecondary ? null : wDef.Ballistics;
-                ballistics?.UpdateAccuracy(p, atkMs);
+                if (ballistics != null && !(skipPistolAccuracy && ballistics.IsPistolAccuracy))
+                {
+                    ballistics.UpdateAccuracy(p, atkMs);
+                }
                 if (wDef.IsMelee)
                 {
                     int meleeCd = isSecondary ? Math.Max(300, wDef.StabStabMs) : Math.Max(150, wDef.SlashSlashMs);
