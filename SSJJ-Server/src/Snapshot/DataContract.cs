@@ -49,6 +49,8 @@ namespace SSJJ.Server.Snapshot
         public int PlayerStateFlag { get; set; } = 0;
         public float Airaccelerate { get; set; } = 10f;
         public bool LimitSpeedInJumpRule { get; set; } = true;
+        public int BeingHitTime { get; set; } = 0;
+        public bool BeingHit => BeingHitTime > 0;
         public float BeingHitFriction { get; set; } = 16f;
         public int LegsAnim { get; set; } = 7;
         public int TorsoAnim { get; set; } = 13;

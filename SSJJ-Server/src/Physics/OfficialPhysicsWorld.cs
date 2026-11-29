@@ -515,8 +515,27 @@ namespace SSJJ.Server.Physics
             if (_adapters.TryGetValue(id, out var adapter))
             {
                 adapter.Dead = dead;
+                if (dead) adapter.BeingHitTime = 0;
             }
         }
+
+        public void SyncPlayerBeingHit(int id, int beingHitTimeMs)
+        {
+            if (_adapters.TryGetValue(id, out var adapter))
+            {
+                if (beingHitTimeMs > adapter.BeingHitTime)
+                {
+                    adapter.BeingHitTime = beingHitTimeMs;
+                }
+                else if (beingHitTimeMs <= 0)
+                {
+                    adapter.BeingHitTime = 0;
+                }
+            }
+        }
+
+        public int GetPlayerBeingHitTime(int id) =>
+            _adapters.TryGetValue(id, out var adapter) ? adapter.BeingHitTime : 0;
 
         public bool TryGetState(int id, out float x, out float y, out float z, out double viewHeight, out int duckState, out bool onGround, out int velocity2D)
         {
@@ -612,6 +631,7 @@ namespace SSJJ.Server.Physics
             player.PlayerStateFlag = flags;
             player.Airaccelerate = airAccelerate;
             player.LimitSpeedInJumpRule = limitSpeed;
+            player.BeingHitTime = GetPlayerBeingHitTime(player.Id);
             return true;
         }
 

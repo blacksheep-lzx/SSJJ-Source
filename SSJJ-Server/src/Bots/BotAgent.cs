@@ -589,6 +589,7 @@ namespace SSJJ.Server.Bots
                     CameraYaw = Snap.ViewYaw,
                     CameraPitch = Snap.ViewPitch
                 };
+                _officialPhysics.SyncPlayerBeingHit(Id, Snap.BeingHitTime);
                 _officialPhysics.StepPlayer(Id, pyCmd, maxSpd);
                 if (_officialPhysics.TryGetFullState(
                     Id,
@@ -610,12 +611,14 @@ namespace SSJJ.Server.Bots
                     Snap.GroundEntityNum = gNum;
                     Snap.Velocity2D = v2d;
                     Snap.Stamina = stamina;
+                    Snap.BeingHitTime = _officialPhysics.GetPlayerBeingHitTime(Id);
                     Snap.Moving = v2d > 10;
                     PlayerPredictionEngine.UpdateLegsAnimAndSpeedTime(Snap, og, ds, v2d, false, isBwd, frameMs);
                 }
             }
             else
             {
+                if (Snap.BeingHitTime > 0) Snap.BeingHitTime = Math.Max(0, Snap.BeingHitTime - frameMs);
                 G_Active.ClientThink(Physics, Snap, cmd, dt);
             }
 

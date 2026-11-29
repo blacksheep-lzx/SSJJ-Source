@@ -287,10 +287,12 @@ internal static class CombatAnimation
             || blockedViewAnim || (player.ViewAnim == TORSO_RAISE && player.ViewAnimRemainMs > 0)) return;
         int duration = tables.GetViewAnimationDuration(weapon.Name, nameof(TORSO_RELOAD));
         if (duration <= 0) return;
+        int pullDuration = tables.GetViewAnimationDuration(weapon.Name, nameof(TORSO_PULL_CHARGER));
+        int totalDuration = duration + Math.Max(0, pullDuration);
         player.Fov = 90;
         player.CanChangeBag = false;
         player.IsStartReload = true;
-        player.ReloadEndTime = player.ClientTime + duration;
+        player.ReloadEndTime = player.ClientTime + totalDuration;
         player.NextAttackTimer = player.NextSecondaryAttackTimer = player.ReloadEndTime;
         SetAction(player, tables, weapon, TORSO_RELOAD, nameof(TORSO_RELOAD), TORSO_RELOAD, nameof(TORSO_RELOAD));
     }

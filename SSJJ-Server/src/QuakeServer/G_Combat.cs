@@ -84,6 +84,10 @@ namespace SSJJ.Server.QuakeServer
 
             int healthDamage = Math.Min(target.Hp, hpDeduction);
             target.Hp -= hpDeduction;
+            if (target.Hp > 0 && finalDamage > 0)
+            {
+                target.BeingHitTime = Math.Max(target.BeingHitTime, 250);
+            }
 
             // 3. 产生受击确认事件 (驱动客户端准星红叉与命中音效)
             var hitEvt = new HitEventData
@@ -126,6 +130,7 @@ namespace SSJJ.Server.QuakeServer
             player.VelX = player.VelY = player.VelZ = player.Velocity2D = 0f;
             player.IsStartReload = false;
             player.ReloadEndTime = 0;
+            player.BeingHitTime = 0;
             player.ViewAnim = player.LeftViewAnim = TORSO_STAND;
             player.ViewAnimRemainMs = 0;
 
@@ -187,6 +192,7 @@ namespace SSJJ.Server.QuakeServer
             player.ViewAnimRemainMs = 0;
             player.IsStartReload = false;
             player.ReloadEndTime = 0;
+            player.BeingHitTime = 0;
             player.NextAttackTimer = player.NextSecondaryAttackTimer = 0;
             player.ShotsFired = player.DecreaseShotsFired = 0;
             player.DelayFire = false;

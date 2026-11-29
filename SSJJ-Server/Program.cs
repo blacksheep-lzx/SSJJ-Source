@@ -1426,6 +1426,7 @@ namespace SSJJ.Server
                 };
                 if (rawFrameMs > 0)
                 {
+                    officialPhysics.SyncPlayerBeingHit(p.Id, p.BeingHitTime);
                     officialPhysics.StepPlayer(p.Id, pyCmd, maxSpd);
                 }
                 if (officialPhysics.CopyPlayerState(p))
@@ -1435,6 +1436,7 @@ namespace SSJJ.Server
             }
             else
             {
+                if (p.BeingHitTime > 0) p.BeingHitTime = Math.Max(0, p.BeingHitTime - rawFrameMs);
                 var qCmd = new UserCmd
                 {
                     ForwardMove = cmd.MoveForward,
