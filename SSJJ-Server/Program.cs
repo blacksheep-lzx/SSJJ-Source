@@ -94,6 +94,20 @@ namespace SSJJ.Server
 
             var botDirector = new BotDirector(cfg, tables, bsp, officialPhysics);
             botDirector.SpawnAll();
+            using var botTelemetry = new BotTelemetry(cfg.BotTelemetryPath);
+            if (botTelemetry.Enabled)
+            {
+                botTelemetry.Write(new
+                {
+                    ev = "start",
+                    map = cfg.MapId,
+                    race_type = raceType,
+                    difficulty = cfg.BotDifficulty,
+                    bot_mode = cfg.BotMode,
+                    seed = cfg.Seed,
+                    bots = botDirector.Agents.Count
+                });
+            }
 
             var skillSystem = new SkillAndVfxSystem(tables, officialPhysics);
             var allEntities = new List<PlayerBasicInfo>();
@@ -481,6 +495,10 @@ namespace SSJJ.Server
 
             G_Combat.OnHitConfirmed += evt =>
             {
+                if (botTelemetry.Enabled && botDirector.FindBot(evt.AttackerId) != null)
+                {
+                    botTelemetry.RecordHit(G_Combat.CurrentServerTimeMs, evt.AttackerId, evt.VictimId, evt.HealthDamage, evt.IsHeadshot);
+                }
                 if (evt.AttackerId > 0 && evt.AttackerId != evt.VictimId && evt.Damage > 0)
                 {
                     assists.RecordHit(evt.AttackerId, evt.VictimId);
@@ -512,6 +530,10 @@ namespace SSJJ.Server
 
             G_Combat.OnKillOccurred += evt =>
             {
+                if (botTelemetry.Enabled && botDirector.FindBot(evt.KillerId) != null)
+                {
+                    botTelemetry.RecordKill(G_Combat.CurrentServerTimeMs, evt.KillerId, evt.VictimId);
+                }
                 var killer = allEntities.Find(p => p.Id == evt.KillerId);
                 var victim = allEntities.Find(p => p.Id == evt.VictimId);
                 bool matchAlreadyOver = modeCoord.MatchOver;
@@ -902,7 +924,13 @@ namespace SSJJ.Server
                         }
                         float[]? obj = modeCoord.GetBotObjectiveFor(bot);
                         int respawnInvMs = modeCoord.HasSpawnProtection ? G_Combat.SpawnInvincibleMs : 0;
+                        long botTickStart = botTelemetry.Enabled ? System.Diagnostics.Stopwatch.GetTimestamp() : 0L;
                         bot.Tick(dt, allEntities, modeCoord.AllowRespawn && !modeCoord.MatchOver, obj, curMs, isBioMode, missileSys.IsLineBlockedBySmoke, respawnInvMs);
+                        if (botTelemetry.Enabled)
+                        {
+                            botTelemetry.RecordTick(botTickStart);
+                            botTelemetry.Observe(bot, curMs);
+                        }
                         officialPhysics.SetPlayerDead(bot.Id, bot.Snap.IsDead);
                     }
 

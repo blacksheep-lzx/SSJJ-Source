@@ -13,6 +13,12 @@ namespace SSJJ.Server.QuakeServer
     public class G_Weapon
     {
         private static readonly Random _rng = new Random();
+        private readonly Random? _shotRandom;
+
+        public G_Weapon(Random? shotRandom = null)
+        {
+            _shotRandom = shotRandom;
+        }
 
         public static readonly Dictionary<string, Snapshot.WeaponDef> WeaponDefs = new Dictionary<string, Snapshot.WeaponDef>(StringComparer.OrdinalIgnoreCase)
         {
@@ -187,7 +193,8 @@ namespace SSJJ.Server.QuakeServer
             int? shotTimeMs = null,
             float damageMultiplier = 1f,
             float attackIntervalScale = 1f,
-            bool isBurstFollowup = false)
+            bool isBurstFollowup = false,
+            bool requireDirectSight = false)
         {
             didFire = false;
             anyHit = false;
@@ -329,12 +336,13 @@ namespace SSJJ.Server.QuakeServer
                 DirPitch = shooter.ViewPitch
             });
 
+            var rng = _shotRandom ?? _rng;
             for (int p = 0; p < pellets; p++)
             {
                 Vector3f forward = ballistics?.ShotDirection(shooter, p, spread) ?? new Vector3f(
-                    baseFwdX + (float)(_rng.NextDouble() * 2.0 - 1.0) * spread,
-                    baseFwdY + (float)(_rng.NextDouble() * 2.0 - 1.0) * spread,
-                    baseFwdZ + (float)(_rng.NextDouble() * 2.0 - 1.0) * spread).Normalized();
+                    baseFwdX + (float)(rng.NextDouble() * 2.0 - 1.0) * spread,
+                    baseFwdY + (float)(rng.NextDouble() * 2.0 - 1.0) * spread,
+                    baseFwdZ + (float)(rng.NextDouble() * 2.0 - 1.0) * spread).Normalized();
 
                 PlayerBasicInfo? bestHitTarget = null;
                 float minHitDistance = maxRange;
@@ -366,12 +374,22 @@ namespace SSJJ.Server.QuakeServer
                     float wallScale = 1f;
                     if (physicsWorld != null && physicsWorld.IsReady)
                     {
-                        float maxWall = tblDef?.MaxWallThicknessCm ?? 60f;
-                        float penPow = tblDef?.WallPenetrationPower ?? 0.65f;
-                        if (!physicsWorld.TraceWallbang(muzzleX, muzzleY, muzzleZ, hitPt.X, hitPt.Y, hitPt.Z,
-                            maxWall, penPow, out wallScale))
+                        if (requireDirectSight)
                         {
-                            continue;
+                            if (!physicsWorld.TraceRayClear(muzzleX, muzzleY, muzzleZ, hitPt.X, hitPt.Y, hitPt.Z, out _))
+                            {
+                                continue;
+                            }
+                        }
+                        else
+                        {
+                            float maxWall = tblDef?.MaxWallThicknessCm ?? 60f;
+                            float penPow = tblDef?.WallPenetrationPower ?? 0.65f;
+                            if (!physicsWorld.TraceWallbang(muzzleX, muzzleY, muzzleZ, hitPt.X, hitPt.Y, hitPt.Z,
+                                maxWall, penPow, out wallScale))
+                            {
+                                continue;
+                            }
                         }
                     }
 

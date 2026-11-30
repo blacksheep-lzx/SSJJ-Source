@@ -117,6 +117,7 @@ namespace SSJJ.Server.Config
         [JsonPropertyName("bot_mode")] public string BotMode { get; set; } = "combat";
         [JsonPropertyName("bot_difficulty")] public string BotDifficulty { get; set; } = "normal";
         [JsonIgnore] public string BotConfigSource { get; set; } = "default";
+        [JsonIgnore] public string? BotTelemetryPath { get; set; }
         // 命中特效配置（对应客户端 BootConfigData.EffectIsOpen / PvpEffectType / PvpEffectColor / PveEffectType / PveEffectColor）
         // 默认开启（现代 21_64 客户端已移除旧版 event_95/96 血雾，依赖 139..146 命中特效）
         [JsonPropertyName("effect_is_open")] public bool EffectIsOpen { get; set; } = true;
@@ -511,6 +512,10 @@ namespace SSJJ.Server.Config
                         if (++i >= args.Length) { error = "--bot-difficulty requires value (easy|normal|hard)"; return cfg; }
                         cliBotDifficulty = NormalizeBotDifficulty(args[i]);
                         if (cliBotDifficulty == null) { error = $"Invalid --bot-difficulty '{args[i]}' (expected: easy|normal|hard)"; return cfg; }
+                        break;
+                    case "--bot-telemetry":
+                        if (++i >= args.Length) { error = "--bot-telemetry requires path"; return cfg; }
+                        cfg.BotTelemetryPath = args[i];
                         break;
                     case "--team":
                         if (++i >= args.Length || !int.TryParse(args[i], out int tm)) { error = "--team requires 1 or 2"; return cfg; }

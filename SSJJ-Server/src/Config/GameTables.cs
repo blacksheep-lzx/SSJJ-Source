@@ -36,6 +36,7 @@ namespace SSJJ.Server.Config
         public bool IsBurstFire => AttackType.Equals("BurstPistol", StringComparison.OrdinalIgnoreCase)
             || AttackType.Equals("BurstRifle", StringComparison.OrdinalIgnoreCase);
         public bool IsColt1873 => AttackType.Equals("PistolColt1873", StringComparison.OrdinalIgnoreCase);
+        internal bool UsesPistolTrigger => AttackType is "Pistol" or "PistolMelee" or "PistolMelee2" or "DoublePistol" or "BurstPistol";
         public string AnimationWeaponName { get; init; } = "";
         public int AttackIntervalMs { get; init; } = 120;
         public int MaxClip { get; init; } = 30;
@@ -217,6 +218,7 @@ namespace SSJJ.Server.Config
         private Dictionary<string, Dictionary<string, int>> _viewAnimations = new();
         private Dictionary<string, Dictionary<string, Dictionary<string, int>>> _torsoAnimations = new();
         private Dictionary<string, string> _careerAnimationModels = new();
+        private Dictionary<string, List<string>> _botTeamCareers = new();
 
         public int WeaponCount => _weapons.Count;
         public int SkillCount => _skills.Count;
@@ -229,6 +231,7 @@ namespace SSJJ.Server.Config
             _viewAnimations = LoadAnimationDurations<Dictionary<string, Dictionary<string, int>>>(dataDir, "weapon_anim_durations.json");
             _torsoAnimations = LoadAnimationDurations<Dictionary<string, Dictionary<string, Dictionary<string, int>>>>(dataDir, "torso_anim_durations.json");
             _careerAnimationModels = LoadAnimationDurations<Dictionary<string, string>>(dataDir, "career_anim_models.json");
+            _botTeamCareers = LoadAnimationDurations<Dictionary<string, List<string>>>(dataDir, "bot_team_careers.json");
             string tablesDir = Path.Combine(projectRoot, "Game source", "06_singleplayer", "tables_json");
             if (!Directory.Exists(tablesDir))
             {
@@ -494,6 +497,26 @@ namespace SSJJ.Server.Config
 
         public WeaponSkinDef? GetSkin(string? name) =>
             !string.IsNullOrEmpty(name) && _skins.TryGetValue(name, out var s) ? s : null;
+
+        internal bool HasWeaponDefinition(string? name) =>
+            !string.IsNullOrEmpty(name) && _weapons.ContainsKey(name);
+
+        public IReadOnlyList<string> GetBotTeamCareerRoster(int team)
+        {
+            string key = team == 2 ? "2" : "1";
+            if (_botTeamCareers.TryGetValue(key, out var list) && list != null)
+            {
+                return list;
+            }
+            return Array.Empty<string>();
+        }
+
+        public bool IsFemaleCareer(string? career)
+        {
+            if (string.IsNullOrWhiteSpace(career)) return false;
+            return _careerAnimationModels.TryGetValue(career.Trim(), out string? model)
+                && string.Equals(model, "woman", StringComparison.OrdinalIgnoreCase);
+        }
 
         public WeaponDef GetWeapon(string? name)
         {

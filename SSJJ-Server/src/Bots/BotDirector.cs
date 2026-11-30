@@ -47,6 +47,8 @@ namespace SSJJ.Server.Bots
             string meleeWpn = string.IsNullOrWhiteSpace(activeBag.Melee) ? "dagger" : activeBag.Melee;
 
             int botIdx = 0;
+            int team1RosterIndex = 0;
+            int team2RosterIndex = 0;
 
             void AddBot(int team, string label, int num)
             {
@@ -62,10 +64,12 @@ namespace SSJJ.Server.Bots
                     z = gz + 2f;
                 }
 
-                string allyCareer = ResolveSafeBotCareer(_cfg.Career, team);
-                string enemyCareer = ResolveSafeBotCareer(_cfg.BotCareer, team);
-                string career = ffa ? (botIdx % 2 == 0 ? allyCareer : enemyCareer)
-                    : (team == _cfg.PlayerTeam ? allyCareer : enemyCareer);
+                int lineupTeam = team is 1 or 2 ? team : ((id & 1) == 0 ? 1 : 2);
+                string preferredCareer = ffa
+                    ? (botIdx % 2 == 0 ? _cfg.Career : _cfg.BotCareer)
+                    : (team == _cfg.PlayerTeam ? _cfg.Career : _cfg.BotCareer);
+                int rosterIndex = lineupTeam == 1 ? team1RosterIndex++ : team2RosterIndex++;
+                string career = ResolveTeamRosterCareer(preferredCareer, lineupTeam, rosterIndex);
 
                 string weapon = meleeOnly ? meleeWpn
                     : (raceType == 74 ? "dagger" : (num % 3 == 0 ? "ak47" : "m4a1"));
@@ -88,7 +92,8 @@ namespace SSJJ.Server.Bots
                     isMeleeOnly: meleeOnly,
                     quality: _cfg.BotDifficulty == "hard" ? 3 : (_cfg.BotDifficulty == "easy" ? 0 : 1),
                     difficulty: _cfg.BotDifficulty,
-                    botMode: _cfg.BotMode);
+                    botMode: _cfg.BotMode,
+                    seed: _cfg.Seed);
 
                 _officialPhysics.RegisterEntity(id, team, career, true, x, y, z);
                 _agents.Add(agent);
@@ -124,7 +129,9 @@ namespace SSJJ.Server.Bots
                         freeForAll: false,
                         isMeleeOnly: true,
                         difficulty: _cfg.BotDifficulty,
-                        botMode: _cfg.BotMode);
+                        botMode: _cfg.BotMode,
+                        seed: _cfg.Seed,
+                        encounterBehavior: true);
                     agent.Snap.Hp = mHp;
                     agent.Snap.MaxHp = mHp;
                     _officialPhysics.RegisterEntity(id, 2, mCareer, true, x, y, z);
@@ -271,6 +278,38 @@ namespace SSJJ.Server.Bots
                 return "feihuwoman";
             }
             return trimmed;
+        }
+
+        private string ResolveTeamRosterCareer(string? preferredCareer, int lineupTeam, int rosterIndex)
+        {
+            IReadOnlyList<string> roster = _tables.GetBotTeamCareerRoster(lineupTeam);
+            if (roster.Count == 0)
+            {
+                return ResolveSafeBotCareer(preferredCareer, lineupTeam);
+            }
+            string safe = ResolveSafeBotCareer(preferredCareer, lineupTeam);
+            int startIdx = -1;
+            if (_tables.IsFemaleCareer(safe))
+            {
+                for (int i = 0; i < roster.Count; i++)
+                {
+                    if (string.Equals(roster[i], safe, StringComparison.OrdinalIgnoreCase))
+                    {
+                        startIdx = i;
+                        break;
+                    }
+                }
+            }
+            if (startIdx < 0) startIdx = 0;
+            for (int j = 0; j < roster.Count; j++)
+            {
+                string candidate = roster[(startIdx + Math.Max(0, rosterIndex) + j) % roster.Count];
+                if (_tables.IsFemaleCareer(candidate))
+                {
+                    return candidate;
+                }
+            }
+            return lineupTeam != 1 ? "pandora_ct" : "pandora_t";
         }
 
         public BotAgent? FindBot(int id)

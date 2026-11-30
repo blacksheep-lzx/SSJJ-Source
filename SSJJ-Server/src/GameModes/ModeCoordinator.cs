@@ -81,6 +81,7 @@ namespace SSJJ.Server.GameModes
         private float _defuseProgressSec;
         private float _botPlantProgressSec;
         private float _botDefuseProgressSec;
+        private int _botPlantActorId;
         private float _c4BroadcastAcc;
         private float _c4DropCooldownSec;
         private int _c4DropperId;
@@ -875,14 +876,30 @@ namespace SSJJ.Server.GameModes
             // 单帧最多仅取最近 1 名有效安/拆包 Bot 推进进度，避免多 Bot 叠加速度
             if (bestPlanter != null)
             {
+                if (_botPlantActorId != bestPlanter.Id)
+                {
+                    if (_botPlantActorId != 0)
+                    {
+                        bots.FindBot(_botPlantActorId)?.RestoreAfterC4(playRaise: true);
+                    }
+                    _botPlantActorId = bestPlanter.Id;
+                    _botPlantProgressSec = 0f;
+                    bestPlanter.BeginC4Planting();
+                }
                 _botPlantProgressSec += dt;
                 if (_botPlantProgressSec >= 3.0f)
                 {
+                    _botPlantActorId = 0;
                     PlantC4At(bestPlanter.Snap, tcp);
                 }
             }
             else
             {
+                if (_botPlantActorId != 0)
+                {
+                    bots.FindBot(_botPlantActorId)?.RestoreAfterC4(playRaise: true);
+                    _botPlantActorId = 0;
+                }
                 _botPlantProgressSec = 0f;
             }
 
@@ -1004,6 +1021,7 @@ namespace SSJJ.Server.GameModes
             _defuseProgressSec = 0f;
             _botPlantProgressSec = 0f;
             _botDefuseProgressSec = 0f;
+            _botPlantActorId = 0;
             _plantActorId = 0;
             _defuseActorId = 0;
             _plantActorName = "";
@@ -1098,6 +1116,14 @@ namespace SSJJ.Server.GameModes
 
         private void RestorePrimaryAfterC4(PlayerBasicInfo player)
         {
+            if (player.IsBot)
+            {
+                var botAgent = _bots?.FindBot(player.Id);
+                if (botAgent != null && botAgent.RestoreAfterC4(playRaise: true))
+                {
+                    return;
+                }
+            }
             var bags = player.IsBot ? _cfg.Bags : _cfg.GetHumanBags(player.CharacterId);
             int bagIdx = Math.Clamp(player.CurrentBagId - 1, 0, bags.Count - 1);
             var bag = bags[bagIdx];

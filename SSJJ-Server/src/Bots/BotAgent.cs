@@ -9,13 +9,15 @@ using SSJJ.Server.Snapshot;
 namespace SSJJ.Server.Bots
 {
     /// <summary>
-    /// 服务端权威人机 AI（严格区分近战贴脸挥砍与枪械视线压制，接入 OfficialPhysicsWorld 与 BSP LOS 检查）
+    /// 服务端权威人机 AI（融合 S1 拟人决策大脑 PlayerBotBrain、掩体换弹、巡逻寻路，
+    /// 以及本地 static/peaceful 模式、闪光/烟雾视线、近战延迟挥砍与受击减速同步）
     /// </summary>
     public sealed class BotAgent
     {
         // Distances used by bot decisions only. Damage and ballistics use WeaponDef.
         private const float CloseEngagementDistance = 650f;
         private const float MaxEngagementDistance = 6500f;
+
         // Keep the normal torso aim point; use the lower native eye height
         // when the opponent crouches so the sight ray stays inside the hull.
         private static float BodyAimZ(PlayerBasicInfo player) => player.PosZ + Math.Min(120f, player.ViewHeight);
@@ -33,6 +35,7 @@ namespace SSJJ.Server.Bots
         private readonly bool _freeForAll;
         private readonly string _difficulty;
         private readonly string _botMode;
+        private readonly bool _encounterBehavior;
         private readonly float _spawnX;
         private readonly float _spawnY;
         private readonly float _spawnZ;
@@ -41,6 +44,12 @@ namespace SSJJ.Server.Bots
         public string BotMode => _botMode;
         public bool IsStatic => _botMode == "static";
         public bool IsPeaceful => _botMode == "peaceful";
+
+        internal int ContactId => (_brain?.Target?.Id).GetValueOrDefault();
+        internal int ContactAgeMs => _brain != null && ContactId != 0 ? Snap.ClientTime - _brain.SeenAt : 0;
+        internal int BurstNumber => _brain?.BurstNumber ?? 0;
+        internal bool ShotThisTick { get; private set; }
+        internal int RecoveryCount { get; private set; }
 
         private float _targetLockTime;
         private int _visibleTargetId;
@@ -58,7 +67,24 @@ namespace SSJJ.Server.Bots
         private List<int> _navPath = new List<int>();
         private int _navPathIdx;
         private float _navRecalcTimer;
+
         private readonly Random _rng;
+        private readonly PlayerBotBrain? _brain;
+        private readonly Func<Vector3f, Vector3f, bool> _lineOfSight;
+        private Func<float, float, float, float, float, float, bool>? _isSmokeBlocked;
+        private Vector3f? _patrolGoal;
+        private int _newGoalAt;
+        private int _lastProgressAt;
+        private Vector3f _lastProgress;
+        private Vector3f? _cover;
+        private Vector3f _pathGoal;
+        private float _steeringFromYaw;
+        private float _steeringToYaw;
+        private int _steeringUntil;
+        private int _nextCoverCheck;
+        private readonly float _rifleDistance;
+        private (string Name, string Skin, int Slot, int Index, int Clip)? _emptyGun;
+        private (string Name, string Skin, int Slot, int Index, int Clip, int Carry, int MaxClip, float Accuracy)? _c4SavedWeapon;
 
         public BotAgent(
             int id,
@@ -74,11 +100,13 @@ namespace SSJJ.Server.Bots
             GameTables tables,
             OfficialPhysicsWorld? officialPhysics,
             BspNavGraph? navGraph,
-            bool freeForAll,
-            bool isMeleeOnly,
+            bool freeForAll = false,
+            bool isMeleeOnly = false,
             int quality = 1,
             string difficulty = "normal",
-            string botMode = "combat")
+            string botMode = "combat",
+            int seed = 12345,
+            bool encounterBehavior = false)
         {
             Id = id;
             Team = team;
@@ -89,6 +117,7 @@ namespace SSJJ.Server.Bots
             _freeForAll = freeForAll;
             _difficulty = ServerConfig.NormalizeBotDifficulty(difficulty) ?? "normal";
             _botMode = ServerConfig.NormalizeBotMode(botMode) ?? "combat";
+            _encounterBehavior = encounterBehavior;
             _spawnX = x;
             _spawnY = y;
             _spawnZ = z;
@@ -96,7 +125,16 @@ namespace SSJJ.Server.Bots
             _lastCheckX = x;
             _lastCheckY = y;
             _wallFollowSign = (id & 1) == 0 ? 1f : -1f;
-            _rng = new Random(id * 997 + 13);
+
+            int botSeed = unchecked(seed ^ (id * 265443576));
+            _rng = new Random(botSeed);
+            if (!encounterBehavior)
+            {
+                _brain = new PlayerBotBrain(id, _rng, BotProfile.For(_difficulty));
+                _brain.Reset(0);
+                _rifleDistance = 1400 + _rng.Next(801);
+            }
+            _lineOfSight = HasDirectSight;
 
             var wDef = tables.GetWeapon(weapon);
             int slot = (isMeleeOnly || (wDef?.IsMelee ?? false)) ? 3 : 1;
@@ -144,12 +182,15 @@ namespace SSJJ.Server.Bots
                 ViewPitch = 0f,
                 IsOnGround = true
             };
-            Weapon = new G_Weapon();
+            Weapon = new G_Weapon(encounterBehavior ? null : new Random(botSeed ^ 0x1E79158D));
         }
 
         public void SwitchToMeleeForCelebration(string meleeWeapon = "dagger")
         {
             if (IsStatic || Snap.IsDead || Snap.CurrentWeapon == 3) return;
+            _brain?.Reset(Snap.ClientTime);
+            _emptyGun = null;
+            _c4SavedWeapon = null;
             Weapon.ResetPendingMelee();
             var def = _tables.GetWeapon(meleeWeapon);
             Snap.CurrentWeapon = 3;
@@ -164,6 +205,7 @@ namespace SSJJ.Server.Bots
             Snap.Fov = Snap.LastFov = 90;
             Snap.ResumeZoom = false;
             Snap.InvincibleTime = 0;
+            Snap.BlindRemainSec = 0f;
             Snap.ViewAnim = 16;
             Snap.LeftViewAnim = 13;
             Snap.ViewAnimRemainMs = 500;
@@ -171,8 +213,71 @@ namespace SSJJ.Server.Bots
             Snap.TorsoAnimRemainMs = 500;
         }
 
+        public void BeginC4Planting()
+        {
+            Weapon.ResetPendingMelee();
+            if (!_c4SavedWeapon.HasValue)
+            {
+                _c4SavedWeapon = (
+                    Snap.CurrentWeaponName,
+                    Snap.CurrentWeaponSkinName,
+                    Snap.CurrentWeapon,
+                    Snap.CurrentWeaponIndex,
+                    Snap.CurrentClip,
+                    Snap.CurrentCarryClip,
+                    Snap.MaxClip,
+                    Snap.WeaponAccuracy);
+            }
+            var weapon = _tables.GetWeapon("c4");
+            Snap.CurrentWeapon = 5;
+            Snap.CurrentWeaponIndex = 5;
+            Snap.CurrentWeaponName = "c4";
+            Snap.CurrentWeaponSkinName = "";
+            Snap.MaxClip = weapon.MaxClip;
+            Snap.CurrentClip = weapon.MaxClip;
+            Snap.CurrentCarryClip = weapon.MaxCarryClip;
+            Snap.WeaponAccuracy = weapon.DefaultAccuracy;
+            int plantViewMs = Math.Max(0, _tables.GetViewAnimationDuration("c4", "TORSO_ATTACK"));
+            Snap.NextAttackTimer = Snap.NextSecondaryAttackTimer = Snap.ClientTime + plantViewMs;
+            CombatAnimation.StartAttack(Snap, _tables, weapon, secondary: false);
+            Snap.FireAnimEndTime = (Snap.ClientTime + Snap.ViewAnimRemainMs) / 1000f;
+        }
+
+        public bool RestoreAfterC4(bool playRaise = true)
+        {
+            if (!_c4SavedWeapon.HasValue) return false;
+
+            var saved = _c4SavedWeapon.Value;
+            _c4SavedWeapon = null;
+            Weapon.ResetPendingMelee();
+
+            (Snap.CurrentWeaponName, Snap.CurrentWeaponSkinName, Snap.CurrentWeapon, Snap.CurrentWeaponIndex,
+                Snap.CurrentClip, Snap.CurrentCarryClip, Snap.MaxClip, Snap.WeaponAccuracy) = saved;
+            Snap.IsStartReload = false;
+            Snap.ReloadEndTime = 0L;
+            Snap.NextAttackTimer = Snap.NextSecondaryAttackTimer = Snap.ClientTime;
+            Snap.PunchYaw = Snap.PunchPitch = Snap.DecayTime = 0;
+
+            if (playRaise)
+            {
+                var wDef = _tables.GetWeapon(Snap.CurrentWeaponName);
+                int raiseMs = Math.Max(350, PlayerPredictionEngine.GetDefaultViewAnimDurationMs(wDef, 16));
+                Snap.ViewAnim = Snap.LeftViewAnim = 16;
+                Snap.ViewAnimRemainMs = raiseMs;
+                Snap.ViewAnimSpeed = Snap.LeftViewAnimSpeed = 1f;
+                Snap.TorsoAnim = 16;
+                Snap.TorsoAnimStartTime = G_Combat.CurrentServerTimeMs;
+                Snap.TorsoAnimRemainMs = Math.Max(raiseMs, _tables.GetTorsoAnimationDuration(Snap.Career, wDef, "TORSO_RAISE"));
+                Snap.NextAttackTimer = Snap.NextSecondaryAttackTimer = Snap.ClientTime + raiseMs;
+            }
+            return true;
+        }
+
         public void Respawn(float? x = null, float? y = null, float? z = null, float? yaw = null, int invincibleMs = 0)
         {
+            RestoreAfterC4(playRaise: false);
+            _c4SavedWeapon = null;
+
             float sx = x ?? _spawnX;
             float sy = y ?? _spawnY;
             float sz = z ?? _spawnZ;
@@ -208,6 +313,14 @@ namespace SSJJ.Server.Bots
             Snap.PunchYaw = Snap.PunchPitch = Snap.DecayTime = 0;
             Snap.Fov = Snap.LastFov = 90;
             Snap.ResumeZoom = false;
+
+            if (_emptyGun.HasValue && Snap.CurrentWeaponName == "dagger")
+            {
+                (Snap.CurrentWeaponName, Snap.CurrentWeaponSkinName, Snap.CurrentWeapon, Snap.CurrentWeaponIndex, Snap.MaxClip) = _emptyGun.Value;
+                Snap.WeaponAccuracy = _tables.GetWeapon(Snap.CurrentWeaponName).DefaultAccuracy;
+            }
+            _emptyGun = null;
+
             if (Snap.MaxClip > 0)
             {
                 Snap.CurrentClip = Snap.MaxClip;
@@ -215,21 +328,46 @@ namespace SSJJ.Server.Bots
             }
             Snap.FireAnimEndTime = 0f;
             Weapon.ResetPendingMelee();
+            _brain?.Reset(Snap.ClientTime);
+            _cover = null;
+            _patrolGoal = null;
+            _newGoalAt = 0;
+            _lastProgressAt = 0;
+            _nextCoverCheck = 0;
+            _steeringUntil = 0;
+            _steerHoldTimer = 0f;
+            _navPath.Clear();
+            _navPathIdx = 0;
+            _navRecalcTimer = 0f;
             _targetLockTime = 0f;
             _visibleTargetId = 0;
             _burstTimer = 0f;
             _burstCooldown = 0f;
         }
 
-        public void Tick(float dt, List<PlayerBasicInfo> allEntities, bool allowRespawn, float[]? objectivePoint = null, int serverTimeMs = 0, bool isBiohazardMode = false, Func<float, float, float, float, float, float, bool>? isSmokeBlocked = null, int respawnInvincibleMs = 0)
+        public void Tick(
+            float dt,
+            List<PlayerBasicInfo> allEntities,
+            bool allowRespawn,
+            float[]? objectivePoint = null,
+            int serverTimeMs = 0,
+            bool isBiohazardMode = false,
+            Func<float, float, float, float, float, float, bool>? isSmokeBlocked = null,
+            int respawnInvincibleMs = 0)
         {
             int frameMs = Math.Max(1, (int)(dt * 1000f));
+            ShotThisTick = false;
+            _isSmokeBlocked = isSmokeBlocked;
             Snap.ClientTime += frameMs;
             if (Snap.BlindRemainSec > 0f) Snap.BlindRemainSec = Math.Max(0f, Snap.BlindRemainSec - dt);
             if (Snap.InvincibleTime > 0) Snap.InvincibleTime = Math.Max(0, Snap.InvincibleTime - frameMs);
 
             if (Snap.IsDead)
             {
+                if (ContactId != 0)
+                {
+                    _brain?.Reset(Snap.ClientTime);
+                }
                 if (serverTimeMs > 0) G_Combat.AdvanceDeathClock(Snap, serverTimeMs);
                 else Snap.DeadTimerMs += frameMs;
                 _officialPhysics?.StepCorpse(Snap, frameMs);
@@ -242,13 +380,17 @@ namespace SSJJ.Server.Bots
 
             Weapon.Tick(dt);
             Weapon.TickPendingMelee(frameMs, Snap, _officialPhysics, allEntities);
+            CombatAnimation.Advance(Snap, frameMs, _tables);
             PlayerPredictionEngine.StepPunchAndDecay(Snap, frameMs);
 
             var wDef = _tables.GetWeapon(Snap.CurrentWeaponName);
-            UserCmd cmd = new UserCmd();
+            bool isBioInfected = isBiohazardMode && BiohazardRound.IsInfected(Snap);
+            bool isBioHuman = isBiohazardMode && !isBioInfected;
+            bool isMelee = isBioInfected || Snap.CurrentWeapon == 3 || wDef.IsMelee;
+
+            UserCmd cmd = default;
             bool botFired = false;
             bool botHeavyMelee = false;
-            bool isMelee = false;
 
             if (IsStatic)
             {
@@ -265,12 +407,528 @@ namespace SSJJ.Server.Bots
             }
             else
             {
-            // 1. 寻找最近敌方目标（优先有视线 LOS 的目标，避免隔墙锁死）
+                PlayerPredictionEngine.StepReload(Snap, wDef, reloadPressed: false, attackDown: false, _tables);
+                PlayerPredictionEngine.StepSniperZoom(Snap, wDef, secondaryPressed: false, fired: false);
+
+                cmd = _brain != null
+                    ? DecidePlayerBot(_brain, wDef, dt, allEntities, objectivePoint, isMelee, isBioHuman, out botFired, out botHeavyMelee)
+                    : DecideEncounter(dt, allEntities, objectivePoint, wDef, isBioInfected, isBioHuman, isMelee, out botFired, out botHeavyMelee);
+            }
+
+            ShotThisTick = botFired;
+            cmd.Yaw = Snap.ViewYaw;
+            cmd.Pitch = Snap.ViewPitch;
+            Snap.MovePitch = Snap.ViewPitch;
+            bool isFwd = cmd.ForwardMove > 0.1f;
+            bool isBwd = cmd.ForwardMove < -0.1f;
+            bool isLeft = cmd.RightMove < -0.1f;
+            bool isRight = cmd.RightMove > 0.1f;
+            PlayerPredictionEngine.UpdateMoveYaw(Snap, Snap.ViewYaw, isFwd, isBwd, isLeft, isRight);
+
+            float travelYaw = cmd.Yaw + MathF.Atan2(-cmd.RightMove, cmd.ForwardMove) * (180f / MathF.PI);
+            if (!IsStatic &&
+                cmd.ForwardMove * cmd.ForwardMove + cmd.RightMove * cmd.RightMove > 0.25f &&
+                Snap.OnGround && !cmd.Jump &&
+                !IsRayClear2D(Snap.PosX, Snap.PosY, Snap.PosZ + 52f, travelYaw, 75f) &&
+                IsRayClear2D(Snap.PosX, Snap.PosY, Snap.PosZ + 125f, travelYaw, 120f) &&
+                IsRayClear2D(Snap.PosX, Snap.PosY, Snap.PosZ + 170f, travelYaw, 100f))
+            {
+                cmd.Jump = true;
+            }
+
+            if (_officialPhysics != null && _officialPhysics.IsReady)
+            {
+                var moveWeapon = Snap.CurrentWeaponName == wDef.Name ? wDef : _tables.GetWeapon(Snap.CurrentWeaponName);
+                int maxSpd = moveWeapon.GetMoveSpeed(Snap.Fov);
+                var pyCmd = new ServerPyCmd
+                {
+                    Sequence = ++Snap.CmdSequence,
+                    FrameInterval = frameMs,
+                    MoveForward = 1014f * cmd.ForwardMove,
+                    MoveRight = 1014f * cmd.RightMove,
+                    IsForward = isFwd,
+                    IsBackward = isBwd,
+                    IsLeft = isLeft,
+                    IsRight = isRight,
+                    IsJump = cmd.Jump,
+                    IsDuck = cmd.Duck,
+                    CameraYaw = Snap.ViewYaw,
+                    CameraPitch = Snap.ViewPitch
+                };
+                _officialPhysics.SyncPlayerBeingHit(Id, Snap.BeingHitTime);
+                _officialPhysics.StepPlayer(Id, pyCmd, maxSpd);
+                if (_officialPhysics.TryGetFullState(
+                    Id,
+                    out float px, out float py, out float pz,
+                    out float vx, out float vy, out float vz,
+                    out double vh, out int ds, out int dtime,
+                    out bool og, out int gNum, out int v2d, out float stamina))
+                {
+                    Snap.PosX = px;
+                    Snap.PosY = py;
+                    Snap.PosZ = pz;
+                    Snap.VelX = vx;
+                    Snap.VelY = vy;
+                    Snap.VelZ = vz;
+                    Snap.ViewHeight = (float)vh;
+                    Snap.DuckState = ds;
+                    Snap.DuckTime = dtime;
+                    Snap.OnGround = og;
+                    Snap.GroundEntityNum = gNum;
+                    Snap.Velocity2D = v2d;
+                    Snap.Stamina = stamina;
+                    Snap.BeingHitTime = _officialPhysics.GetPlayerBeingHitTime(Id);
+                    Snap.Moving = v2d > 10;
+                    PlayerPredictionEngine.UpdateLegsAnimAndSpeedTime(Snap, og, ds, v2d, false, isBwd, frameMs);
+                }
+            }
+            else
+            {
+                if (Snap.BeingHitTime > 0) Snap.BeingHitTime = Math.Max(0, Snap.BeingHitTime - frameMs);
+                G_Active.ClientThink(Physics, Snap, cmd, dt);
+            }
+
+            if (Snap.IsDead)
+            {
+                return;
+            }
+
+            if (botFired)
+            {
+                Snap.InvincibleTime = 0;
+                // 驱动客户端 EventsPlaySystem 播放第三人称 3D 开火/挥刀音效与枪口火焰
+                Snap.QueueEvent(botHeavyMelee ? 11 : 1);
+
+                if (Snap.CurrentWeaponName == wDef.Name)
+                {
+                    int savedView = Snap.ViewAnim;
+                    int savedViewRem = Snap.ViewAnimRemainMs;
+                    float savedViewSpd = Snap.ViewAnimSpeed;
+                    int savedLeftView = Snap.LeftViewAnim;
+                    float savedLeftSpd = Snap.LeftViewAnimSpeed;
+                    int savedTorso = Snap.TorsoAnim;
+                    float savedTorsoStart = Snap.TorsoAnimStartTime;
+                    int savedTorsoRem = Snap.TorsoAnimRemainMs;
+                    float savedNextAtk = Snap.NextAttackTimer;
+                    float savedNextSecAtk = Snap.NextSecondaryAttackTimer;
+                    int savedShots = Snap.ShotsFired;
+                    bool savedDelayFire = Snap.DelayFire;
+
+                    Snap.ShotsFired = Math.Max(0, savedShots - 1);
+                    PlayerPredictionEngine.StepWeaponIdleAndAccuracy(Snap, wDef, cmd.Attack, fired: true, isSecondary: botHeavyMelee, skipPistolAccuracy: true);
+
+                    Snap.ShotsFired = savedShots;
+                    Snap.DelayFire = savedDelayFire;
+                    Snap.ViewAnim = savedView;
+                    Snap.ViewAnimRemainMs = savedViewRem;
+                    Snap.ViewAnimSpeed = savedViewSpd;
+                    Snap.LeftViewAnim = savedLeftView;
+                    Snap.LeftViewAnimSpeed = savedLeftSpd;
+                    Snap.TorsoAnim = savedTorso;
+                    Snap.TorsoAnimStartTime = savedTorsoStart;
+                    Snap.TorsoAnimRemainMs = savedTorsoRem;
+                    Snap.NextAttackTimer = savedNextAtk;
+                    Snap.NextSecondaryAttackTimer = savedNextSecAtk;
+                }
+            }
+            else if (Snap.CurrentWeaponName == wDef.Name)
+            {
+                PlayerPredictionEngine.StepWeaponIdleAndAccuracy(Snap, wDef, cmd.Attack, fired: false, isSecondary: false);
+            }
+
+            int animClockMs = serverTimeMs > 0 ? serverTimeMs : Snap.ClientTime;
+            float nowSec = animClockMs / 1000f;
+            if (botFired)
+            {
+                bool useSecondary = botHeavyMelee;
+                string torsoAction = useSecondary ? "TORSO_SECONDARY_ATTACK" : "TORSO_ATTACK";
+                int minDurMs = useSecondary ? 850 : (isMelee ? 400 : 240);
+                int viewAnimMs = PlayerPredictionEngine.GetDefaultViewAnimDurationMs(wDef,
+                    useSecondary ? 20 : (isMelee ? 31 : 15));
+                int torsoAnimMs = _tables.GetTorsoAnimationDuration(Snap.Career, wDef, torsoAction);
+                int durMs = Math.Max(minDurMs, torsoAnimMs > 0 ? torsoAnimMs : viewAnimMs);
+                Snap.TorsoAnim = useSecondary ? 20 : 15;
+                Snap.TorsoAnimStartTime = animClockMs;
+                Snap.TorsoAnimRemainMs = durMs;
+                Snap.FireAnimEndTime = nowSec + durMs / 1000f;
+            }
+            else if (Snap.IsStartReload)
+            {
+                int remainReloadMs = Snap.ReloadEndTime > Snap.ClientTime ? (int)(Snap.ReloadEndTime - Snap.ClientTime) : 0;
+                if (Snap.TorsoAnim != 17 || Snap.TorsoAnimRemainMs <= 0)
+                {
+                    int torsoReloadMs = _tables.GetTorsoAnimationDuration(Snap.Career, wDef, "TORSO_RELOAD");
+                    Snap.TorsoAnim = 17;
+                    Snap.TorsoAnimStartTime = animClockMs;
+                    Snap.TorsoAnimRemainMs = Math.Max(200, remainReloadMs > 0 ? remainReloadMs : (torsoReloadMs > 0 ? torsoReloadMs : 1500));
+                }
+                else
+                {
+                    Snap.TorsoAnimRemainMs = Math.Max(Snap.TorsoAnimRemainMs, Math.Max(200, remainReloadMs));
+                }
+                Snap.FireAnimEndTime = nowSec + 0.2f;
+            }
+            else if (Snap.TorsoAnimRemainMs <= 0 && nowSec >= Snap.FireAnimEndTime && Snap.TorsoAnim != 13)
+            {
+                Snap.TorsoAnim = 13;
+                Snap.TorsoAnimStartTime = animClockMs;
+                Snap.TorsoAnimRemainMs = 0;
+            }
+        }
+
+        private UserCmd DecidePlayerBot(
+            PlayerBotBrain brain,
+            Config.WeaponDef weapon,
+            float dt,
+            List<PlayerBasicInfo> players,
+            float[]? objective,
+            bool melee,
+            bool bioHuman,
+            out bool fired,
+            out bool heavy)
+        {
+            int clientTime = Snap.ClientTime;
+            UserCmd cmd = default;
+            fired = false;
+            heavy = false;
+
+            if (objective != null && objective.Length >= 4 && objective[3] > 0.5f)
+            {
+                brain.Lose(clientTime);
+                _lastProgressAt = 0;
+                return cmd;
+            }
+
+            brain.Observe(clientTime, Snap, players, _freeForAll, _lineOfSight);
+            bool hasTarget = brain.Target != null;
+            Vector3f here = PlayerBotBrain.Feet(Snap);
+            float dist2D = (brain.LastKnownPosition - here).Length2D();
+            bool isSniper = !melee && weapon.WeaponType == 5;
+            bool isShotgun = !melee && weapon.WeaponType == 6;
+            float engagementRange = Math.Min(weapon.ShotDistance, isShotgun ? CloseEngagementDistance : MaxEngagementDistance);
+            bool lowAmmo = !melee && Snap.MaxClip > 0 && Snap.CurrentClip <= Math.Max(2, Snap.MaxClip / 6) && Snap.CurrentCarryClip > 0;
+
+            _strafeTimer += dt;
+            if (_strafeTimer >= _strafeDuration)
+            {
+                _strafeTimer = 0f;
+                _strafeDir = -_strafeDir;
+                _strafeDuration = 0.5f + _rng.NextSingle() * 0.55f;
+            }
+
+            if (!lowAmmo && !Snap.IsStartReload)
+            {
+                _cover = null;
+            }
+            else if (hasTarget && !_cover.HasValue && clientTime >= _nextCoverCheck)
+            {
+                _nextCoverCheck = clientTime + 600;
+                _cover = FindLocalCover(here, brain.LastKnownPosition);
+            }
+
+            if (lowAmmo)
+            {
+                bool shouldReload = !hasTarget
+                    || (_cover.HasValue && (_cover.Value - here).Length2D() < 85f)
+                    || (dist2D > 500f && Snap.CurrentClip == 0);
+                if (shouldReload)
+                {
+                    PlayerPredictionEngine.StepReload(Snap, weapon, reloadPressed: true, attackDown: false, _tables);
+                }
+            }
+
+            if (!melee && Snap.CurrentClip == 0 && Snap.CurrentCarryClip == 0 && weapon.MaxClip > 0 && _tables.HasWeaponDefinition("dagger"))
+            {
+                _emptyGun = (Snap.CurrentWeaponName, Snap.CurrentWeaponSkinName, Snap.CurrentWeapon, Snap.CurrentWeaponIndex, Snap.MaxClip);
+                Weapon.ResetPendingMelee();
+                Snap.CurrentWeapon = 3;
+                Snap.CurrentWeaponIndex = 3;
+                Snap.CurrentWeaponName = "dagger";
+                Snap.CurrentWeaponSkinName = "";
+                Snap.MaxClip = 0;
+                Snap.NextAttackTimer = Snap.NextSecondaryAttackTimer = clientTime + 250;
+                Snap.Fov = Snap.LastFov = 90;
+                Snap.ResumeZoom = false;
+                return cmd;
+            }
+
+            Vector3f? goal = null;
+            float moveScale = 0.8f;
+            float desiredRange = isSniper
+                ? engagementRange
+                : Math.Min(engagementRange, isShotgun ? engagementRange * 0.84f : _rifleDistance);
+
+            if (_cover.HasValue)
+            {
+                goal = _cover.Value;
+            }
+            else if (!hasTarget && objective != null && objective.Length >= 3)
+            {
+                goal = new Vector3f(objective[0], objective[1], objective[2]);
+            }
+            else if (hasTarget && ((melee && dist2D > 100f) || (!melee && dist2D > desiredRange)))
+            {
+                goal = brain.LastKnownPosition;
+            }
+            else if (!hasTarget && brain.HasMemory(clientTime))
+            {
+                goal = brain.LastKnownPosition;
+                moveScale = 0.65f;
+            }
+            else if (!hasTarget)
+            {
+                goal = Patrol(here, clientTime);
+            }
+
+            float? walkYaw = goal.HasValue
+                ? WalkYaw(here, goal.Value, clientTime, dt, !hasTarget || _cover.HasValue)
+                : null;
+            if (!walkYaw.HasValue)
+            {
+                _lastProgressAt = 0;
+            }
+
+            float aimYaw;
+            float aimPitch;
+            if (hasTarget)
+            {
+                (aimYaw, aimPitch) = brain.Aim(clientTime, Snap);
+            }
+            else
+            {
+                aimYaw = walkYaw ?? (Snap.ViewYaw + (brain.HasMemory(clientTime) ? 0f : _strafeDir * 45f));
+                aimPitch = 0f;
+            }
+            brain.Turn(Snap, aimYaw, aimPitch, dt);
+
+            if (walkYaw.HasValue)
+            {
+                float relRad = PlayerBotBrain.Wrap(walkYaw.Value - Snap.ViewYaw) * (MathF.PI / 180f);
+                cmd.ForwardMove = MathF.Cos(relRad) * moveScale;
+                cmd.RightMove = -MathF.Sin(relRad) * moveScale;
+            }
+            else if (hasTarget && !isSniper && !Snap.IsStartReload)
+            {
+                bool steady = !melee && !isShotgun && dist2D > 900f && brain.SteadyForBurst(clientTime);
+                cmd.RightMove = steady ? 0f : _strafeDir * (melee ? 0.26f : 0.52f);
+                if (bioHuman && dist2D < 380f)
+                {
+                    cmd.ForwardMove = -0.8f;
+                }
+            }
+
+            if (IsPeaceful || !hasTarget || _cover.HasValue || Snap.IsStartReload || Weapon.HasPendingMelee)
+            {
+                return cmd;
+            }
+            if (melee ? dist2D > 195f : dist2D > engagementRange)
+            {
+                return cmd;
+            }
+            if (isSniper)
+            {
+                bool grounded = _officialPhysics?.IsReady == true ? Snap.OnGround : Physics.IsOnGround;
+                float speed2D = _officialPhysics?.IsReady == true ? Snap.Velocity2D : Physics.Velocity.Length2D();
+                if (!grounded || speed2D > 10f)
+                {
+                    return cmd;
+                }
+            }
+
+            if (!brain.PullTrigger(clientTime)
+                || (!melee && clientTime < Snap.NextAttackTimer)
+                || (melee && clientTime < Math.Min(Snap.NextAttackTimer, Snap.NextSecondaryAttackTimer))
+                || !brain.Ready(clientTime, Snap, aimYaw, aimPitch, melee ? 10f : (isSniper ? 1.5f : 3f), _lineOfSight))
+            {
+                return cmd;
+            }
+
+            if (isSniper && Snap.Fov >= 90 && Snap.CurrentClip > 0)
+            {
+                if (!Snap.ResumeZoom)
+                {
+                    PlayerPredictionEngine.StepSniperZoom(Snap, weapon, secondaryPressed: true, fired: false);
+                    brain.Scoped(clientTime);
+                }
+                return cmd;
+            }
+
+            bool singleShot = melee || isSniper || isShotgun || weapon.UsesPistolTrigger || (weapon.Ballistics?.SingleShot ?? false);
+            heavy = melee && _rng.NextSingle() < 0.3f;
+            cmd.Attack = !heavy;
+            cmd.Attack2 = heavy;
+            Weapon.TryFireEx(
+                Snap,
+                Physics,
+                cmd.Attack,
+                cmd.Attack2,
+                _tables,
+                _officialPhysics,
+                _freeForAll,
+                players,
+                out fired,
+                out _,
+                requireDirectSight: !_encounterBehavior);
+            if (fired)
+            {
+                G_Weapon.ApplyPostFireState(Snap, _tables, weapon, weapon.Name, melee, heavy);
+                brain.Fired(clientTime, singleShot);
+                if (isSniper && Snap.CurrentWeaponName == weapon.Name)
+                {
+                    PlayerPredictionEngine.StepSniperZoom(Snap, weapon, secondaryPressed: false, fired: true);
+                }
+            }
+            return cmd;
+        }
+
+        private bool HasDirectSight(Vector3f from, Vector3f to)
+        {
+            if (Snap.BlindRemainSec > 0f) return false;
+            if (_officialPhysics != null && _officialPhysics.IsReady
+                && !_officialPhysics.TraceRayClear(from.X, from.Y, from.Z, to.X, to.Y, to.Z, out _))
+            {
+                return false;
+            }
+            if (_isSmokeBlocked != null && _isSmokeBlocked(from.X, from.Y, from.Z, to.X, to.Y, to.Z))
+            {
+                return false;
+            }
+            return true;
+        }
+
+        private Vector3f? FindLocalCover(Vector3f here, Vector3f threat)
+        {
+            if (_navGraph == null || !_navGraph.TryGetNode(_navGraph.FindNearestNode(here.X, here.Y, here.Z), out var node))
+            {
+                return null;
+            }
+            Vector3f threatEye = threat + new Vector3f(0f, 0f, 120f);
+            foreach (int neighbor in node.Neighbors)
+            {
+                if (_navGraph.TryGetNode(neighbor, out var neighborNode))
+                {
+                    var candidate = new Vector3f(neighborNode.X, neighborNode.Y, neighborNode.Z);
+                    if (HasDirectSight(here + new Vector3f(0f, 0f, 70f), candidate + new Vector3f(0f, 0f, 70f))
+                        && !HasDirectSight(threatEye, candidate + new Vector3f(0f, 0f, 125f)))
+                    {
+                        return candidate;
+                    }
+                }
+            }
+            return null;
+        }
+
+        private Vector3f Patrol(Vector3f here, int now)
+        {
+            if (_patrolGoal.HasValue && now < _newGoalAt && (here - _patrolGoal.Value).Length2D() > 90f)
+            {
+                return _patrolGoal.Value;
+            }
+            _newGoalAt = now + 2000 + _rng.Next(1000);
+            if (_navGraph != null
+                && _navGraph.TryGetNode(_navGraph.FindNearestNode(here.X, here.Y, here.Z), out var node)
+                && node.Neighbors.Count > 0
+                && _navGraph.TryGetNode(node.Neighbors[_rng.Next(node.Neighbors.Count)], out var nextNode))
+            {
+                _patrolGoal = new Vector3f(nextNode.X, nextNode.Y, nextNode.Z);
+            }
+            else
+            {
+                float yaw = Snap.ViewYaw + _rng.Next(-70, 71);
+                if (!IsRayClear2D(here.X, here.Y, here.Z + 70f, yaw, 420f))
+                {
+                    yaw += FindClearSteerOffset(yaw, forceChange: false);
+                }
+                float rad = yaw * (MathF.PI / 180f);
+                _patrolGoal = here + new Vector3f(MathF.Cos(rad), MathF.Sin(rad), 0f) * 540f;
+            }
+            return _patrolGoal.Value;
+        }
+
+        private float? WalkYaw(Vector3f here, Vector3f goal, int now, float dt, bool needsPath)
+        {
+            Vector3f offset = goal - here;
+            if (offset.Length2D() < 85f && Math.Abs(offset.Z) < 160f)
+            {
+                return null;
+            }
+            float directYaw = PlayerBotBrain.Angles(offset).Yaw;
+            if (now - _lastProgressAt >= 700)
+            {
+                bool stuck = _lastProgressAt != 0 && (here - _lastProgress).Length2D() < 45f;
+                _lastProgressAt = now;
+                _lastProgress = here;
+                if (stuck)
+                {
+                    RecoveryCount++;
+                    _patrolGoal = null;
+                    _cover = null;
+                    _navPath.Clear();
+                    _steerYawOffset = FindClearSteerOffset(directYaw, forceChange: true);
+                    _steerHoldTimer = 0.65f;
+                }
+            }
+            if (_steerHoldTimer > 0f)
+            {
+                _steerHoldTimer -= dt;
+                return directYaw + _steerYawOffset;
+            }
+            if (needsPath && _navGraph != null && _navGraph.NodeCount > 0)
+            {
+                _navRecalcTimer -= dt;
+                if (_navRecalcTimer <= 0f || (_pathGoal - goal).Length() > 260f)
+                {
+                    _navRecalcTimer = 0.75f + (Id % 7) * 0.05f;
+                    _pathGoal = goal;
+                    if (offset.Length2D() <= 420f && Math.Abs(offset.Z) < 65f
+                        && HasDirectSight(here + new Vector3f(0f, 0f, 70f), goal + new Vector3f(0f, 0f, 70f)))
+                    {
+                        _navPath.Clear();
+                    }
+                    else
+                    {
+                        _navPath = _navGraph.FindPath(here.X, here.Y, here.Z, goal.X, goal.Y, goal.Z);
+                    }
+                    _navPathIdx = 0;
+                }
+                while (_navPathIdx < _navPath.Count && _navGraph.TryGetNode(_navPath[_navPathIdx], out var node))
+                {
+                    Vector3f wpOffset = new Vector3f(node.X, node.Y, node.Z) - here;
+                    if (wpOffset.Length2D() >= 95f || Math.Abs(wpOffset.Z) >= 150f)
+                    {
+                        return PlayerBotBrain.Angles(wpOffset).Yaw;
+                    }
+                    _navPathIdx++;
+                }
+            }
+            if (now >= _steeringUntil || Math.Abs(PlayerBotBrain.Wrap(directYaw - _steeringFromYaw)) > 22f)
+            {
+                _steeringFromYaw = directYaw;
+                _steeringToYaw = IsRayClear2D(here.X, here.Y, here.Z + 70f, directYaw, 200f)
+                    ? 0f
+                    : FindClearSteerOffset(directYaw, forceChange: false);
+                _steeringUntil = now + 110 + (Id % 5) * 7;
+            }
+            return directYaw + _steeringToYaw;
+        }
+
+        private UserCmd DecideEncounter(
+            float dt,
+            List<PlayerBasicInfo> allEntities,
+            float[]? objectivePoint,
+            Config.WeaponDef wDef,
+            bool isBioInfected,
+            bool isBioHuman,
+            bool isMelee,
+            out bool botFired,
+            out bool botHeavyMelee)
+        {
             PlayerBasicInfo? bestVisibleTarget = null;
             float bestVisibleDistSq = float.MaxValue;
             PlayerBasicInfo? bestAnyTarget = null;
             float bestAnyDistSq = float.MaxValue;
             float muzzleZ = Snap.PosZ + Snap.ViewHeight;
+            var eyePos = new Vector3f(Snap.PosX, Snap.PosY, muzzleZ);
 
             for (int i = 0; i < allEntities.Count; i++)
             {
@@ -289,17 +947,10 @@ namespace SSJJ.Server.Bots
                     bestAnyTarget = e;
                 }
 
-                if (distSq < bestVisibleDistSq)
+                if (distSq < bestVisibleDistSq && HasDirectSight(eyePos, new Vector3f(e.PosX, e.PosY, BodyAimZ(e))))
                 {
-                    bool vis = Snap.BlindRemainSec <= 0f
-                        && (_officialPhysics == null || !_officialPhysics.IsReady ||
-                            _officialPhysics.TraceRayClear(Snap.PosX, Snap.PosY, muzzleZ, e.PosX, e.PosY, BodyAimZ(e), out _))
-                        && !(isSmokeBlocked?.Invoke(Snap.PosX, Snap.PosY, muzzleZ, e.PosX, e.PosY, BodyAimZ(e)) ?? false);
-                    if (vis)
-                    {
-                        bestVisibleDistSq = distSq;
-                        bestVisibleTarget = e;
-                    }
+                    bestVisibleDistSq = distSq;
+                    bestVisibleTarget = e;
                 }
             }
 
@@ -309,26 +960,24 @@ namespace SSJJ.Server.Bots
             {
                 Snap.CurrentCarryClip = Math.Max(30, Snap.MaxClip * 4);
             }
-            PlayerPredictionEngine.StepReload(Snap, wDef, reloadPressed: false, attackDown: false, _tables);
 
-            bool isBioInfected = isBiohazardMode && BiohazardRound.IsInfected(Snap);
-            bool isBioHuman = isBiohazardMode && !isBioInfected;
-            isMelee = isBioInfected || Snap.CurrentWeapon == 3 || wDef.IsMelee;
             bool isSniper = !isMelee && wDef.WeaponType == 5;
             bool isShotgun = !isMelee && wDef.WeaponType == 6;
-            PlayerPredictionEngine.StepSniperZoom(Snap, wDef, secondaryPressed: false, fired: false);
+            UserCmd cmd = default;
+            botFired = false;
+            botHeavyMelee = false;
 
             bool holdObjective = objectivePoint != null && objectivePoint.Length >= 4 && objectivePoint[3] > 0.5f;
-
             if (holdObjective)
             {
                 _visibleTargetId = 0;
                 _targetLockTime = 0f;
-                // 正在包点原地安放或拆除 C4：静止读条并保持警戒
                 cmd.ForwardMove = 0f;
                 cmd.RightMove = 0f;
+                return cmd;
             }
-            else if (bestTarget != null)
+
+            if (bestTarget != null)
             {
                 float dx = bestTarget.PosX - Snap.PosX;
                 float dy = bestTarget.PosY - Snap.PosY;
@@ -339,15 +988,13 @@ namespace SSJJ.Server.Bots
                 float desiredYaw = (float)(Math.Atan2(dy, dx) * 180.0 / Math.PI);
                 float desiredPitch = (float)(Math.Atan2(dz, Math.Max(1f, dist2D)) * 180.0 / Math.PI);
 
-                bool hasLos = Snap.BlindRemainSec <= 0f
-                    && (_officialPhysics == null || !_officialPhysics.IsReady ||
-                        _officialPhysics.TraceRayClear(Snap.PosX, Snap.PosY, muzzleZ, bestTarget.PosX, bestTarget.PosY, targetZ, out _))
-                    && !(isSmokeBlocked?.Invoke(Snap.PosX, Snap.PosY, muzzleZ, bestTarget.PosX, bestTarget.PosY, targetZ) ?? false);
+                bool hasLos = HasDirectSight(eyePos, new Vector3f(bestTarget.PosX, bestTarget.PosY, targetZ));
                 if (!hasLos || bestTarget.Id != _visibleTargetId)
                 {
                     _visibleTargetId = hasLos ? bestTarget.Id : 0;
                     _targetLockTime = 0f;
                 }
+
                 float engagementRange = Math.Min(wDef.ShotDistance,
                     isShotgun ? CloseEngagementDistance : MaxEngagementDistance);
                 bool holdSniperPosition = isSniper && hasLos && dist2D < engagementRange && objectivePoint == null;
@@ -360,7 +1007,6 @@ namespace SSJJ.Server.Bots
                     _strafeDuration = 0.45f + (float)_rng.NextDouble() * 0.50f;
                 }
 
-                // 检测位置停滞并用多角度 BSP 射线选路绕障
                 if (_steerHoldTimer > 0f) _steerHoldTimer = Math.Max(0f, _steerHoldTimer - dt);
 
                 _stuckTimer += dt;
@@ -388,7 +1034,6 @@ namespace SSJJ.Server.Bots
                 }
                 float goalYaw = (float)(Math.Atan2(goalY - Snap.PosY, goalX - Snap.PosX) * 180.0 / Math.PI);
 
-                // 若刚检测到卡死(_steerHoldTimer > 0)，先用射线脱困转向避开箱角/门框，再继续沿 A* 路点前进
                 float navYaw = goalYaw;
                 bool usedNavNode = false;
                 bool steeringAroundObstacle = false;
@@ -446,12 +1091,16 @@ namespace SSJJ.Server.Bots
                 float deltaAimYaw = NormalizeAngle(aimTargetYaw - Snap.ViewYaw);
                 float turnSpeed = _difficulty == "hard" ? 720f : (_difficulty == "easy" ? 240f : 460f);
                 float maxStepYaw = turnSpeed * dt;
-                Snap.ViewYaw = Math.Abs(deltaAimYaw) <= maxStepYaw ? aimTargetYaw : Snap.ViewYaw + Math.Sign(deltaAimYaw) * maxStepYaw;
+                Snap.ViewYaw = Math.Abs(deltaAimYaw) <= maxStepYaw
+                    ? aimTargetYaw
+                    : Snap.ViewYaw + Math.Sign(deltaAimYaw) * maxStepYaw;
 
                 float aimPitch = hasLos ? desiredPitch : 0f;
                 float deltaPitch = aimPitch - Snap.ViewPitch;
                 float maxStepPitch = (turnSpeed * 0.7f) * dt;
-                Snap.ViewPitch = Math.Abs(deltaPitch) <= maxStepPitch ? aimPitch : Snap.ViewPitch + Math.Sign(deltaPitch) * maxStepPitch;
+                Snap.ViewPitch = Math.Abs(deltaPitch) <= maxStepPitch
+                    ? aimPitch
+                    : Snap.ViewPitch + Math.Sign(deltaPitch) * maxStepPitch;
                 Snap.MoveYaw = Snap.ViewYaw;
                 Snap.MovePitch = Snap.ViewPitch;
 
@@ -459,20 +1108,34 @@ namespace SSJJ.Server.Bots
 
                 if (isMelee)
                 {
-                    // 近战人机：严格禁止远程开火！必须冲到 <= 195cm 且视线无阻挡才挥砍
-                    if (!IsPeaceful && dist2D <= 195f && losYawDiff < 38f && hasLos)
+                    if (!IsPeaceful && !Weapon.HasPendingMelee && dist2D <= 195f && losYawDiff < 38f && hasLos)
                     {
                         bool heavy = _rng.NextDouble() < (_difficulty == "hard" ? 0.50 : 0.35);
-                        if (heavy) cmd.Attack2 = true; else cmd.Attack = true;
-                        Weapon.TryFireEx(Snap, Physics, !heavy, heavy, _tables, _officialPhysics, _freeForAll, allEntities, out botFired, out _);
+                        cmd.Attack = !heavy;
+                        cmd.Attack2 = heavy;
+                        Weapon.TryFireEx(
+                            Snap,
+                            Physics,
+                            !heavy,
+                            heavy,
+                            _tables,
+                            _officialPhysics,
+                            _freeForAll,
+                            allEntities,
+                            out botFired,
+                            out _,
+                            requireDirectSight: !_encounterBehavior);
                         botHeavyMelee = heavy && botFired;
+                        if (botFired)
+                        {
+                            G_Weapon.ApplyPostFireState(Snap, _tables, wDef, wDef.Name, true, botHeavyMelee);
+                        }
                     }
                     cmd.ForwardMove = (!hasLos || dist2D > 95f) ? 1.0f : 0.2f;
                     cmd.RightMove = hasLos ? (_strafeDir * 0.25f) : (_strafeDir * 0.15f);
                 }
                 else
                 {
-                    // 枪械人机：仅在有视线时开火，按难度区分反应延迟、点射节奏与瞄准精度
                     if (hasLos) _targetLockTime += dt;
 
                     if (_burstCooldown > 0f)
@@ -489,25 +1152,37 @@ namespace SSJJ.Server.Bots
                     float reqLock = _difficulty == "hard" ? 0.06f : (_difficulty == "easy" ? 0.40f : 0.28f);
                     float aimCone = _difficulty == "hard" ? 12f : (_difficulty == "easy" ? 28f : 18f);
                     bool inAim = losYawDiff < aimCone;
-                    bool canEngage = !IsPeaceful && hasLos && inAim && _targetLockTime >= reqLock
+                    bool canEngage = !IsPeaceful && !Weapon.HasPendingMelee && hasLos && inAim && _targetLockTime >= reqLock
                         && dist2D < engagementRange && !Snap.IsStartReload;
+
                     if (isSniper)
                     {
-                        float speed = _officialPhysics?.IsReady == true ? Snap.Velocity2D : Physics.Velocity.Length2D();
+                        float speed2D = _officialPhysics?.IsReady == true ? Snap.Velocity2D : Physics.Velocity.Length2D();
                         bool grounded = _officialPhysics?.IsReady == true ? Snap.OnGround : Physics.IsOnGround;
-                        if (holdSniperPosition && canEngage && grounded && speed <= 10f)
+                        if (holdSniperPosition && canEngage && grounded && speed2D <= 10f)
                         {
                             if (Snap.CurrentClip == 0 || Snap.Fov < 90)
                             {
                                 cmd.Attack = true;
-                                Weapon.TryFireEx(Snap, Physics, true, false, _tables, _officialPhysics,
-                                    _freeForAll, allEntities, out botFired, out _);
-                                if (botFired && Snap.CurrentWeaponName == wDef.Name)
+                                Weapon.TryFireEx(
+                                    Snap,
+                                    Physics,
+                                    primaryDown: true,
+                                    secondaryDown: false,
+                                    _tables,
+                                    _officialPhysics,
+                                    _freeForAll,
+                                    allEntities,
+                                    out botFired,
+                                    out _,
+                                    requireDirectSight: !_encounterBehavior);
+                                if (botFired)
                                 {
-                                    PlayerPredictionEngine.StepSniperZoom(Snap, wDef, secondaryPressed: false, fired: true);
-                                    if (wDef.Ballistics == null)
-                                        PlayerPredictionEngine.StepWeaponIdleAndAccuracy(Snap, wDef,
-                                            isAttackDown: true, fired: true, isSecondary: false);
+                                    G_Weapon.ApplyPostFireState(Snap, _tables, wDef, wDef.Name, false, false);
+                                    if (Snap.CurrentWeaponName == wDef.Name)
+                                    {
+                                        PlayerPredictionEngine.StepSniperZoom(Snap, wDef, secondaryPressed: false, fired: true);
+                                    }
                                 }
                             }
                             else if (!Snap.ResumeZoom)
@@ -519,7 +1194,22 @@ namespace SSJJ.Server.Bots
                     else if (canEngage && _burstCooldown <= 0f && !(wDef.Ballistics?.SingleShot == true && Snap.ShotsFired > 0))
                     {
                         cmd.Attack = true;
-                        Weapon.TryFireEx(Snap, Physics, true, false, _tables, _officialPhysics, _freeForAll, allEntities, out botFired, out _);
+                        Weapon.TryFireEx(
+                            Snap,
+                            Physics,
+                            primaryDown: true,
+                            secondaryDown: false,
+                            _tables,
+                            _officialPhysics,
+                            _freeForAll,
+                            allEntities,
+                            out botFired,
+                            out _,
+                            requireDirectSight: !_encounterBehavior);
+                        if (botFired)
+                        {
+                            G_Weapon.ApplyPostFireState(Snap, _tables, wDef, wDef.Name, false, false);
+                        }
                         _burstTimer += dt;
                         float maxBurst = _difficulty == "hard" ? 0.70f : (_difficulty == "easy" ? 0.35f : 0.50f);
                         if (_burstTimer >= maxBurst)
@@ -541,7 +1231,6 @@ namespace SSJJ.Server.Bots
                     }
                     else if (isBioHuman && hasLos && dist2D < 380f)
                     {
-                        // 生化模式人类 AI：变异体贴近 380cm 时边退边扫射风筝并跳跃拉开身位
                         cmd.ForwardMove = -0.80f;
                         cmd.RightMove = _strafeDir * 0.65f;
                         if (_strafeTimer < 0.05f && _rng.NextDouble() < 0.35) cmd.Jump = true;
@@ -565,6 +1254,7 @@ namespace SSJJ.Server.Bots
                         }
                     }
                 }
+
                 if (isBioInfected && dist2D > 160f && dist2D < 500f && _strafeTimer < 0.04f && _rng.NextDouble() < 0.30)
                 {
                     cmd.Jump = true;
@@ -604,124 +1294,8 @@ namespace SSJJ.Server.Bots
                 Snap.MovePitch = 0f;
                 cmd.ForwardMove = 1.0f;
             }
-            }
 
-            cmd.Yaw = Snap.ViewYaw;
-            cmd.Pitch = Snap.ViewPitch;
-            bool isFwd = cmd.ForwardMove > 0.1f;
-            bool isBwd = cmd.ForwardMove < -0.1f;
-            bool isLeft = cmd.RightMove < -0.1f;
-            bool isRight = cmd.RightMove > 0.1f;
-            PlayerPredictionEngine.UpdateMoveYaw(Snap, Snap.ViewYaw, isFwd, isBwd, isLeft, isRight);
-
-            float travelYaw = cmd.Yaw + MathF.Atan2(-cmd.RightMove, cmd.ForwardMove) * (180f / MathF.PI);
-            if (cmd.ForwardMove * cmd.ForwardMove + cmd.RightMove * cmd.RightMove > 0.25f &&
-                Snap.OnGround && !cmd.Jump &&
-                !IsRayClear2D(Snap.PosX, Snap.PosY, Snap.PosZ + 52f, travelYaw, 75f) &&
-                IsRayClear2D(Snap.PosX, Snap.PosY, Snap.PosZ + 125f, travelYaw, 120f) &&
-                IsRayClear2D(Snap.PosX, Snap.PosY, Snap.PosZ + 170f, travelYaw, 100f))
-            {
-                cmd.Jump = true;
-            }
-
-            if (_officialPhysics != null && _officialPhysics.IsReady)
-            {
-                int maxSpd = wDef.GetMoveSpeed(Snap.Fov);
-                var pyCmd = new ServerPyCmd
-                {
-                    Sequence = ++Snap.CmdSequence,
-                    FrameInterval = frameMs,
-                    MoveForward = 1014f * cmd.ForwardMove,
-                    MoveRight = 1014f * cmd.RightMove,
-                    IsForward = isFwd,
-                    IsBackward = isBwd,
-                    IsLeft = isLeft,
-                    IsRight = isRight,
-                    IsJump = cmd.Jump,
-                    IsDuck = cmd.Duck,
-                    CameraYaw = Snap.ViewYaw,
-                    CameraPitch = Snap.ViewPitch
-                };
-                _officialPhysics.SyncPlayerBeingHit(Id, Snap.BeingHitTime);
-                _officialPhysics.StepPlayer(Id, pyCmd, maxSpd);
-                if (_officialPhysics.TryGetFullState(
-                    Id,
-                    out float px, out float py, out float pz,
-                    out float vx, out float vy, out float vz,
-                    out double vh, out int ds, out int dtime,
-                    out bool og, out int gNum, out int v2d, out float stamina))
-                {
-                    Snap.PosX = px;
-                    Snap.PosY = py;
-                    Snap.PosZ = pz;
-                    Snap.VelX = vx;
-                    Snap.VelY = vy;
-                    Snap.VelZ = vz;
-                    Snap.ViewHeight = (float)vh;
-                    Snap.DuckState = ds;
-                    Snap.DuckTime = dtime;
-                    Snap.OnGround = og;
-                    Snap.GroundEntityNum = gNum;
-                    Snap.Velocity2D = v2d;
-                    Snap.Stamina = stamina;
-                    Snap.BeingHitTime = _officialPhysics.GetPlayerBeingHitTime(Id);
-                    Snap.Moving = v2d > 10;
-                    PlayerPredictionEngine.UpdateLegsAnimAndSpeedTime(Snap, og, ds, v2d, false, isBwd, frameMs);
-                }
-            }
-            else
-            {
-                if (Snap.BeingHitTime > 0) Snap.BeingHitTime = Math.Max(0, Snap.BeingHitTime - frameMs);
-                G_Active.ClientThink(Physics, Snap, cmd, dt);
-            }
-
-            if (!Snap.IsDead)
-            {
-                if (wDef.Ballistics != null && Snap.CurrentWeaponName == wDef.Name)
-                    PlayerPredictionEngine.StepWeaponIdleAndAccuracy(Snap, wDef, cmd.Attack, botFired, false);
-                Snap.TorsoAnimRemainMs = Math.Max(0, Snap.TorsoAnimRemainMs - frameMs);
-                int animClockMs = serverTimeMs > 0 ? serverTimeMs : Snap.ClientTime;
-                float nowSec = animClockMs / 1000f;
-                if (botFired)
-                {
-                    Snap.InvincibleTime = 0;
-                    bool useSecondary = botHeavyMelee;
-                    // 驱动客户端 EventsPlaySystem 播放第三人称 3D 开火/挥刀音效与枪口火焰
-                    Snap.QueueEvent(useSecondary ? 11 : 1);
-                    string torsoAction = useSecondary ? "TORSO_SECONDARY_ATTACK" : "TORSO_ATTACK";
-                    int minDurMs = useSecondary ? 850 : (isMelee ? 400 : 240);
-                    int viewAnimMs = PlayerPredictionEngine.GetDefaultViewAnimDurationMs(wDef,
-                        useSecondary ? 20 : (isMelee ? 31 : 15));
-                    int torsoAnimMs = _tables.GetTorsoAnimationDuration(Snap.Career, wDef, torsoAction);
-                    int durMs = Math.Max(minDurMs, torsoAnimMs > 0 ? torsoAnimMs : viewAnimMs);
-                    Snap.TorsoAnim = useSecondary ? 20 : 15;
-                    Snap.TorsoAnimStartTime = animClockMs;
-                    Snap.TorsoAnimRemainMs = durMs;
-                    Snap.FireAnimEndTime = nowSec + durMs / 1000f;
-                }
-                else if (Snap.IsStartReload)
-                {
-                    int remainReloadMs = Snap.ReloadEndTime > Snap.ClientTime ? (int)(Snap.ReloadEndTime - Snap.ClientTime) : 0;
-                    if (Snap.TorsoAnim != 17 || Snap.TorsoAnimRemainMs <= 0)
-                    {
-                        int torsoReloadMs = _tables.GetTorsoAnimationDuration(Snap.Career, wDef, "TORSO_RELOAD");
-                        Snap.TorsoAnim = 17;
-                        Snap.TorsoAnimStartTime = animClockMs;
-                        Snap.TorsoAnimRemainMs = Math.Max(200, remainReloadMs > 0 ? remainReloadMs : (torsoReloadMs > 0 ? torsoReloadMs : 1500));
-                    }
-                    else
-                    {
-                        Snap.TorsoAnimRemainMs = Math.Max(Snap.TorsoAnimRemainMs, Math.Max(200, remainReloadMs));
-                    }
-                    Snap.FireAnimEndTime = nowSec + 0.2f;
-                }
-                else if (Snap.TorsoAnimRemainMs <= 0 && nowSec >= Snap.FireAnimEndTime && Snap.TorsoAnim != 13)
-                {
-                    Snap.TorsoAnim = 13;
-                    Snap.TorsoAnimStartTime = animClockMs;
-                    Snap.TorsoAnimRemainMs = 0;
-                }
-            }
+            return cmd;
         }
 
         private bool IsRayClear2D(float x, float y, float z, float yawDeg, float dist)
