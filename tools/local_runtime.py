@@ -126,18 +126,30 @@ def resolve_java_tool(name: str, root: str | Path | None = None) -> str:
 
 def detect_default_lobby_swf(root: str | Path, paras_path: str) -> str:
     root_p = repo_root(root)
-    legacy = root_p / "_work" / "lobby_air" / "Lobby_013451cd1d4ccdad2e745525781b395e.swf"
+    lobby_air = root_p / "_work" / "lobby_air"
+    legacy = lobby_air / "Lobby_013451cd1d4ccdad2e745525781b395e.swf"
     if legacy.is_file():
         return str(legacy)
+    patch_map: dict[str, str] = {}
+    map_file = lobby_air / "lobby_patched_map.json"
+    if map_file.is_file():
+        try:
+            raw_map = json.loads(map_file.read_text(encoding="utf-8"))
+            if isinstance(raw_map, dict):
+                patch_map = {str(k): str(v) for k, v in raw_map.items()}
+        except Exception:
+            pass
     for p in (paras_path + ".orig.bak", paras_path):
         if os.path.isfile(p):
             try:
                 name = json.loads(Path(p).read_text(encoding="utf-8-sig")).get("lobbyFileName")
                 if name:
-                    return str(root_p / "_work" / "lobby_air" / name)
+                    mapped = patch_map.get(name)
+                    if mapped and (lobby_air / mapped).is_file():
+                        return str(lobby_air / mapped)
+                    return str(lobby_air / name)
             except Exception:
                 pass
-    lobby_air = root_p / "_work" / "lobby_air"
     if lobby_air.is_dir():
         for swf in sorted(lobby_air.glob("Lobby_*.swf")):
             return str(swf)

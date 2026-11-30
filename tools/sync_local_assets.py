@@ -548,21 +548,31 @@ def sync_lobby(report: SyncReport, check_only: bool, force: bool, cdn_base: str,
         shutil.copy2(paras_path, orig_bak)
         report.add_synced(f"extracted/lobby_air_1 <- Local Client ({lobby_src})")
 
-    # 2. Lobby_*.swf (+ A3 anti-focus-out kick ABC patch on local copy only)
+    # 2. Lobby_*.swf (pristine MD5-verified original + A3 MD5-named patched sibling)
     lobby_swf_dest = ROOT / "_work" / "lobby_air" / lobby_swf_name
-    if lobby_swf_dest.is_file() and lobby_swf_dest.stat().st_size > 0 and not force:
+    from patch_lobby_swf import _expected_md5_from_name, _file_md5, patch_lobby_swf
+
+    orig_md5_expected = _expected_md5_from_name(lobby_swf_dest)
+    orig_valid = (
+        lobby_swf_dest.is_file()
+        and lobby_swf_dest.stat().st_size > 0
+        and (orig_md5_expected is None or _file_md5(lobby_swf_dest) == orig_md5_expected)
+    )
+    if orig_valid and not force:
         report.add_ok(f"_work/lobby_air/{lobby_swf_name}")
     elif check_only:
-        report.add_missing(f"_work/lobby_air/{lobby_swf_name} (source: Official CDN {eff_cdn}/{lobby_swf_name})")
+        reason = "MD5 mismatch vs filename" if lobby_swf_dest.is_file() else "missing"
+        report.add_missing(f"_work/lobby_air/{lobby_swf_name} ({reason}; source: Official CDN {eff_cdn}/{lobby_swf_name})")
     elif offline:
         report.add_missing(f"_work/lobby_air/{lobby_swf_name} (offline; source: Official CDN)")
     else:
+        # If an earlier in-place patch lives at lobby_swf_dest, relocate it first before restoring pristine original
+        if lobby_swf_dest.is_file() and orig_md5_expected and _file_md5(lobby_swf_dest) != orig_md5_expected:
+            patch_lobby_swf(lobby_swf_dest, check_only=False)
         atomic_write(lobby_swf_dest, http_get(f"{eff_cdn}/{lobby_swf_name}", user_agent="Mozilla/5.0"))
         report.add_synced(f"_work/lobby_air/{lobby_swf_name} <- Official CDN")
 
     if lobby_swf_dest.is_file() and lobby_swf_dest.stat().st_size > 0:
-        from patch_lobby_swf import patch_lobby_swf
-
         swf_ok, swf_msg = patch_lobby_swf(lobby_swf_dest, check_only=check_only)
         if swf_ok:
             if "already patched" in swf_msg:

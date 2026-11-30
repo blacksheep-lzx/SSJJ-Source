@@ -17,11 +17,17 @@ Target methods (matched by (class_qname, method_local_name) so it works across S
 from __future__ import annotations
 
 import argparse
+import hashlib
+import json
 import lzma
+import re
 import struct
 import sys
 import zlib
 from pathlib import Path
+
+LOBBY_MD5_RE = re.compile(r"^Lobby_([0-9a-fA-F]{32})\.swf$")
+PATCH_MAP_FILENAME = "lobby_patched_map.json"
 
 TARGET_METHODS: tuple[tuple[str, str], ...] = (
     ("lobby.model:FocusProxy", "start"),
@@ -345,15 +351,80 @@ def _parse_abc_targets(abc: bytes) -> tuple[dict[tuple[str, str], int], dict[int
     return matched, bodies
 
 
+def _file_md5(path: Path) -> str:
+    return hashlib.md5(path.read_bytes()).hexdigest()
+
+
+def _expected_md5_from_name(path: Path) -> str | None:
+    m = LOBBY_MD5_RE.match(path.name)
+    return m.group(1).lower() if m else None
+
+
+def _load_patch_map(lobby_air_dir: Path) -> dict[str, str]:
+    map_path = lobby_air_dir / PATCH_MAP_FILENAME
+    if not map_path.is_file():
+        return {}
+    try:
+        data = json.loads(map_path.read_text(encoding="utf-8"))
+        return {str(k): str(v) for k, v in data.items()} if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def _save_patch_map(lobby_air_dir: Path, mapping: dict[str, str]) -> None:
+    map_path = lobby_air_dir / PATCH_MAP_FILENAME
+    tmp = map_path.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(mapping, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    tmp.replace(map_path)
+
+
+def resolve_patched_lobby_swf(orig_swf: Path) -> Path | None:
+    """Return the verified MD5-named patched SWF for `orig_swf`, if present."""
+    lobby_air_dir = orig_swf.parent
+    mapping = _load_patch_map(lobby_air_dir)
+    mapped_name = mapping.get(orig_swf.name)
+    if not mapped_name:
+        return None
+    cand = lobby_air_dir / mapped_name
+    exp = _expected_md5_from_name(cand)
+    if cand.is_file() and exp and _file_md5(cand) == exp:
+        return cand
+    return None
+
+
 def patch_lobby_swf(swf_path: Path, check_only: bool = False) -> tuple[bool, str]:
     """
-    Ensure all 6 focus-out kick methods in `swf_path` are patched to `returnvoid` (0x47).
+    Ensure an MD5-named patched sibling `Lobby_<new_md5>.swf` exists for `swf_path`
+    with all 6 focus-out kick methods patched to `returnvoid` (0x47), and register it
+    in `lobby_patched_map.json`. Never mutates the original `Lobby_<orig_md5>.swf`
+    so AirLobbyPreloader's filename-MD5 integrity check always succeeds.
     Returns (ok, status_message). When check_only=True, ok=False if unpatched.
     """
     if not swf_path.is_file():
         return False, f"SWF not found: {swf_path}"
 
+    lobby_air_dir = swf_path.parent
+    existing_patched = resolve_patched_lobby_swf(swf_path)
+    if existing_patched is not None:
+        # Verify the mapped file actually has all 6 methods patched
+        try:
+            _, _, ex_body = _decompress_swf(existing_patched.read_bytes())
+            ex_ok = 0
+            for _, _, ps, pe, _ in [t for t in _iter_swf_tags(ex_body) if t[0] == 82]:
+                pl = ex_body[ps:pe]
+                nul = pl.index(0, 4)
+                em, eb = _parse_abc_targets(pl[nul + 1 :])
+                for _, mi in em.items():
+                    if eb[mi][2] == RETURNVOID_CODE:
+                        ex_ok += 1
+            if ex_ok == len(TARGET_METHODS):
+                return True, f"{swf_path.name} -> {existing_patched.name}: already patched (6/6, MD5 verified)"
+        except Exception:
+            pass
+
     raw = swf_path.read_bytes()
+    actual_md5 = hashlib.md5(raw).hexdigest()
+    expected_md5 = _expected_md5_from_name(swf_path)
     sig, ver, body = _decompress_swf(raw)
     tags = _iter_swf_tags(body)
 
@@ -405,7 +476,20 @@ def patch_lobby_swf(swf_path: Path, check_only: bool = False) -> tuple[bool, str
         return False, f"Missing target methods in {swf_path.name}: {missing}"
 
     if needs_patch == 0:
-        return True, f"{swf_path.name}: already patched ({already_patched}/6 anti-focus-out methods)"
+        if expected_md5 and actual_md5 == expected_md5:
+            return True, f"{swf_path.name}: already patched ({already_patched}/6, MD5 verified)"
+        # Previously patched in-place under the old filename: materialize under real MD5 name
+        if check_only:
+            return False, f"{swf_path.name}: patched in-place with mismatched MD5 ({actual_md5} != {expected_md5})"
+        out_name = f"Lobby_{actual_md5}.swf"
+        out_path = lobby_air_dir / out_name
+        tmp_path = out_path.with_suffix(".swf.tmp")
+        tmp_path.write_bytes(raw)
+        tmp_path.replace(out_path)
+        mapping = _load_patch_map(lobby_air_dir)
+        mapping[swf_path.name] = out_name
+        _save_patch_map(lobby_air_dir, mapping)
+        return True, f"{swf_path.name} -> {out_name}: relocated in-place patch to MD5-matching filename (6/6)"
 
     if check_only:
         return False, f"{swf_path.name}: unpatched ({needs_patch}/6 focus-out kick methods active)"
@@ -415,8 +499,11 @@ def patch_lobby_swf(swf_path: Path, check_only: bool = False) -> tuple[bool, str
         new_body[ts:pe] = new_tag
 
     patched_raw = _compress_swf(sig, ver, bytes(new_body))
+    new_md5 = hashlib.md5(patched_raw).hexdigest()
+    out_name = f"Lobby_{new_md5}.swf"
+    out_path = lobby_air_dir / out_name
 
-    # Self-verify round-trip before overwriting disk file
+    # Self-verify round-trip before writing disk file
     v_sig, v_ver, v_body = _decompress_swf(patched_raw)
     if v_sig != sig or v_ver != ver:
         return False, "Round-trip header mismatch"
@@ -432,12 +519,15 @@ def patch_lobby_swf(swf_path: Path, check_only: bool = False) -> tuple[bool, str
     if v_ok != len(TARGET_METHODS):
         return False, f"Round-trip verification failed: {v_ok}/{len(TARGET_METHODS)}"
 
-    tmp_path = swf_path.with_suffix(swf_path.suffix + ".tmp")
+    tmp_path = out_path.with_suffix(".swf.tmp")
     tmp_path.write_bytes(patched_raw)
-    tmp_path.replace(swf_path)
+    tmp_path.replace(out_path)
+    mapping = _load_patch_map(lobby_air_dir)
+    mapping[swf_path.name] = out_name
+    _save_patch_map(lobby_air_dir, mapping)
     return True, (
-        f"{swf_path.name}: patched {needs_patch}/6 anti-focus-out methods "
-        f"({sig.decode()} v{ver}, {len(raw):,} -> {len(patched_raw):,} bytes, verified {v_ok}/6)"
+        f"{swf_path.name} -> {out_name}: patched {needs_patch}/6 anti-focus-out methods "
+        f"({sig.decode()} v{ver}, {len(raw):,} -> {len(patched_raw):,} bytes, MD5={new_md5})"
     )
 
 
