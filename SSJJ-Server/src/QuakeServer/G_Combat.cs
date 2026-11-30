@@ -142,6 +142,8 @@ namespace SSJJ.Server.QuakeServer
             player.VelX = player.VelY = player.VelZ = player.Velocity2D = 0f;
             player.IsStartReload = false;
             player.ReloadEndTime = 0;
+            player.GrenadePullState = 0;
+            player.GrenadeThrowPending = false;
             player.BeingHitTime = 0;
             player.InvincibleTime = 0;
             player.ViewAnim = player.LeftViewAnim = TORSO_STAND;
@@ -205,6 +207,8 @@ namespace SSJJ.Server.QuakeServer
             player.ViewAnimRemainMs = 0;
             player.IsStartReload = false;
             player.ReloadEndTime = 0;
+            player.GrenadePullState = 0;
+            player.GrenadeThrowPending = false;
             player.BeingHitTime = 0;
             player.NextAttackTimer = player.NextSecondaryAttackTimer = 0;
             player.ShotsFired = player.DecreaseShotsFired = 0;

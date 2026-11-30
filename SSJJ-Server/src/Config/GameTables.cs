@@ -25,7 +25,11 @@ namespace SSJJ.Server.Config
             || (string.IsNullOrEmpty(ReloadType) && WeaponType == 6);
         public string SpecialAttackType { get; init; } = "";
         public bool HasDoubleAttack { get; init; }
-        public bool HasMeleeSecondary => IsMelee || AttackType.StartsWith("RifleMelee", StringComparison.Ordinal) || InfoType.Contains("Melee", StringComparison.OrdinalIgnoreCase);
+        public bool HasMeleeSecondary => IsMelee
+            || AttackType.StartsWith("RifleMelee", StringComparison.Ordinal)
+            || AttackType.StartsWith("PistolMelee", StringComparison.Ordinal)
+            || AttackType is "M4a1LegendBase" or "M4a1LegendBase2" or "ShotGunMelee" or "FakeDoubleMelee"
+            || InfoType.Contains("Melee", StringComparison.OrdinalIgnoreCase);
         public int ScopeAttackIntervalMs { get; init; }
         public int ScopeCooldownMs { get; init; }
         public bool IsSingleScope => WeaponType != 5 && (InfoType.Equals("RifleScope", StringComparison.OrdinalIgnoreCase)
@@ -294,8 +298,10 @@ namespace SSJJ.Server.Config
                 string name = Str(row, "Name");
                 if (string.IsNullOrEmpty(name)) continue;
                 int wt = Int(row, "WeaponType", 1);
-                bool isMelee = wt == 2 || Bool(row, "IsMelee");
                 string attackType = Str(row, "AttackType", "Default");
+                bool isMelee = (wt == 2 || Bool(row, "IsMelee"))
+                    && !attackType.Contains("Grenade", StringComparison.OrdinalIgnoreCase)
+                    && !attackType.Contains("Rpg", StringComparison.OrdinalIgnoreCase);
                 string reloadType = Str(row, "ReloadType", "Default");
                 bool hasShellByShellAnims = wt == 6
                     && GetViewAnimationDuration(name, "TORSO_RELOAD") <= 0
@@ -305,6 +311,20 @@ namespace SSJJ.Server.Config
                 (int maxSpeed, int maxSpeedZoom) = ParseWeaponMaxSpeed(wt, maxSpeedType, maxSpeedParam);
                 (float shotDist, float meleeShotDist) = ParseShotDistances(Str(row, "ShotDistParam", ""), isMelee);
                 var scopeParams = ParseIntList(Str(row, "RifleScopeParams"));
+                int maxClip = Math.Max(0, Int(row, "MaxClip", isMelee ? 0 : 30));
+                int maxCarryClip = Math.Max(0, Int(row, "MaxCarryClip", isMelee ? 0 : 120));
+                if (!isMelee && wt != 3 && wt != 4 && maxClip == 0)
+                {
+                    maxClip = (attackType.Contains("Rpg", StringComparison.OrdinalIgnoreCase)
+                        || attackType.Contains("Grenade", StringComparison.OrdinalIgnoreCase)
+                        || attackType.Contains("Cannon", StringComparison.OrdinalIgnoreCase))
+                        ? 1
+                        : (wt == 0 ? 12 : 30);
+                    if (maxCarryClip == 0)
+                    {
+                        maxCarryClip = maxClip * 4;
+                    }
+                }
                 _weapons[name] = new WeaponDef
                 {
                     Name = name,
@@ -320,8 +340,8 @@ namespace SSJJ.Server.Config
                     ScopeCooldownMs = scopeParams.Count >= 2 ? scopeParams[1] : 0,
                     AnimationWeaponName = Str(row, "AnimationWeaponName", ""),
                     AttackIntervalMs = Math.Max(40, Int(row, "AttackInterval", 120)),
-                    MaxClip = Math.Max(0, Int(row, "MaxClip", isMelee ? 0 : 30)),
-                    MaxCarryClip = Math.Max(0, Int(row, "MaxCarryClip", isMelee ? 0 : 120)),
+                    MaxClip = maxClip,
+                    MaxCarryClip = maxCarryClip,
                     MaxSpeedType = maxSpeedType,
                     MaxSpeed = maxSpeed,
                     MaxSpeedZoom = maxSpeedZoom,

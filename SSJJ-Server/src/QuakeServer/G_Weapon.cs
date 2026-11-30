@@ -57,7 +57,7 @@ namespace SSJJ.Server.QuakeServer
 
         private static bool IsMeleeAttackViewAnim(int viewAnim) => viewAnim is
             15 or 19 or 20 or 29 or 30 or 31 or 32 or 40 or 69 or 70 or 71 or 72
-            or 122 or 124 or 126 or 170 or 172 or 174 or 176 or 199 or 200 or 201;
+            or 122 or 124 or 126 or 169 or 170 or 172 or 174 or 176 or 199 or 200 or 201;
 
         public bool TickPendingMelee(
             int frameMs,
@@ -424,9 +424,103 @@ namespace SSJJ.Server.QuakeServer
                     }
                     anyHit = true;
                 }
+                else if (IsExplosiveLauncher(tblDef) && physicsWorld != null && physicsWorld.IsReady)
+                {
+                    float endX = muzzleX + forward.X * maxRange;
+                    float endY = muzzleY + forward.Y * maxRange;
+                    float endZ = muzzleZ + forward.Z * maxRange;
+                    if (physicsWorld.TraceRayWithNormal(muzzleX, muzzleY, muzzleZ, endX, endY, endZ,
+                        out _, out float hitX, out float hitY, out float hitZ, out _, out _, out _))
+                    {
+                        foreach (var target in targets)
+                        {
+                            if (target.Id == shooter.Id || target.IsDead) continue;
+                            if (!freeForAll && target.Team == shooter.Team) continue;
+                            float dx = target.PosX - hitX;
+                            float dy = target.PosY - hitY;
+                            float dz = target.PosZ + 90f - hitZ;
+                            float dist = MathF.Sqrt(dx * dx + dy * dy + dz * dz);
+                            if (dist > 260f) continue;
+                            if (!physicsWorld.TraceRayClear(hitX, hitY, hitZ + 12f, target.PosX, target.PosY, target.PosZ + 100f, out _))
+                                continue;
+                            int splashDmg = Math.Max(15, (int)MathF.Round(95f * (1f - dist / 260f) * Math.Max(0.1f, damageMultiplier)));
+                            G_Combat.ApplyDamage(target, shooter, splashDmg, 2, wName);
+                            anyHit = true;
+                        }
+                    }
+                }
             }
 
             return true;
+        }
+
+        private static bool IsExplosiveLauncher(Config.WeaponDef? tblDef) => tblDef != null && tblDef.AttackType is
+            "GrenadeRifle" or "GrenadeRifleSpecial" or "Rpg7Rocket" or "P28Cannon" or "M249Rocket";
+
+        internal bool TryStepM4a1LegendBayonet(
+            PlayerBasicInfo p,
+            Config.WeaponDef tblDef,
+            GameTables tables,
+            bool secondaryDown,
+            OfficialPhysicsWorld? physicsWorld,
+            bool freeForAll,
+            IReadOnlyList<PlayerBasicInfo> targets)
+        {
+            bool inBayonetAnim = p.ViewAnim is 20 or 30 or 31 or 169 or 170;
+            if (!inBayonetAnim && !secondaryDown) return false;
+            if (_pendingMelee.Active) return false;
+
+            ReadOnlySpan<(int PrevAnim, string PrevAction, int ViewState, string ViewAction, string RaiseAction, int FixedTailMs, int DelayMs)> stages =
+            [
+                (-1, "", 31, "TORSO_KNIFE_ATTACK", "TORSO_ATTACK_RAISE", -1, 270),
+                (30, "TORSO_ATTACK_RAISE", 170, "TORSO_KNIFE_ATTACK1", "TORSO_ATTACK_RAISE1", -1, 300),
+                (169, "TORSO_ATTACK_RAISE1", 20, "TORSO_SECONDARY_ATTACK", "", 50, 270)
+            ];
+
+            for (int i = 0; i < stages.Length; i++)
+            {
+                var stage = stages[i];
+                if (i == 0 && (!secondaryDown || p.ClientTime <= p.NextSecondaryAttackTimer)) continue;
+                if (stage.PrevAnim > 0)
+                {
+                    if (p.ViewAnim != stage.PrevAnim) continue;
+                    int prevDur = tables.GetViewAnimationDuration(tblDef.Name, stage.PrevAction);
+                    if (prevDur - p.ViewAnimRemainMs >= 50) continue;
+                }
+
+                int viewDur = tables.GetViewAnimationDuration(tblDef.Name, stage.ViewAction);
+                if (viewDur <= 0) continue;
+
+                int tailDur = stage.FixedTailMs > 0
+                    ? stage.FixedTailMs
+                    : tables.GetViewAnimationDuration(tblDef.Name, stage.RaiseAction);
+                p.NextSecondaryAttackTimer = p.ClientTime + viewDur + Math.Max(0, tailDur);
+                p.NextAttackTimer = p.NextSecondaryAttackTimer;
+                CombatAnimation.StartM4a1LegendBayonetStage(p, tables, tblDef, stage.ViewState, stage.ViewAction);
+
+                float stabSec = Math.Max(0.55f, tblDef.StabStabMs / 1000f);
+                _fireCooldown = stabSec;
+                if (stage.DelayMs > 0)
+                {
+                    _pendingMelee = new PendingMeleeAttack
+                    {
+                        Active = true,
+                        RemainMs = stage.DelayMs,
+                        IsSecondaryHeavy = true,
+                        WeaponSlot = p.CurrentWeapon,
+                        WeaponName = tblDef.Name,
+                        WeaponDef = tblDef,
+                        FreeForAll = freeForAll
+                    };
+                }
+                else
+                {
+                    TryMeleeAttack(p, tblDef, isSecondaryHeavy: true, physicsWorld, freeForAll, targets);
+                }
+                return true;
+            }
+
+            return false;
         }
 
         private static bool IsMeleeName(string wName, Config.WeaponDef? tblDef) =>

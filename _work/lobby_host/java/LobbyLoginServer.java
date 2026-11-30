@@ -285,10 +285,24 @@ public class LobbyLoginServer {
         volatile int channelId = 1;
         volatile String loginName = "";
         volatile String lobbyToken = "";
+        volatile int lv = 91;
+        volatile int vipLv = 18;
         volatile String clanName = "无端离线战队";
         volatile int clanId = 1;
         volatile File profileFile = ProfileManager.getProfileFile();
         LobbySession(DataOutputStream out) { this.out = out; }
+    }
+
+    static void applyProfileToSession(LobbySession s, ProfileManager.Profile p) {
+        if (s == null || p == null) return;
+        s.playerName = p.playerName;
+        s.career = p.defaultCareer;
+        s.selectedBagIndex = p.selectedBagIndex;
+        s.team = p.team;
+        s.lv = Math.max(1, Math.min(100, p.lv));
+        s.vipLv = Math.max(0, Math.min(18, p.vipLv));
+        s.clanId = Math.max(0, p.clanId);
+        s.clanName = (p.clanName == null ? "" : p.clanName);
     }
 
     static final class LobbyRoom {
@@ -298,6 +312,7 @@ public class LobbyLoginServer {
         volatile Amf3TypedObject rawRoom;
         volatile double hostCharId;
         volatile String hostName;
+        volatile int hostVipLv = 18;
         volatile String roomName = "Server-First 联机房";
         volatile int sceneId = 12;
         volatile int raceType = 2003;
@@ -314,6 +329,29 @@ public class LobbyLoginServer {
             this.rawRoom = baseRoom;
             this.hostCharId = host.characterId;
             this.hostName = host.playerName;
+            this.hostVipLv = host.vipLv;
+        }
+
+        int[] visibleBotCounts() {
+            if (channelId != BOT_CHANNEL_ID) return new int[] { 0, 0 };
+            int t1Humans = 0, t2Humans = 0;
+            for (LobbySession m : members) {
+                if (m.observerFlag) continue;
+                if (m.team == 2) t2Humans++; else t1Humans++;
+            }
+            int half = limitNumber / 2;
+            int t1Bots = Math.max(0, half - t1Humans);
+            int t2Bots = Math.max(0, limitNumber - half - t2Humans);
+            return new int[] { t1Bots, t2Bots };
+        }
+
+        int displayLimitNumber() {
+            return limitNumber;
+        }
+
+        int displayAccessNumber() {
+            int[] bots = visibleBotCounts();
+            return members.size() + bots[0] + bots[1];
         }
 
         synchronized Amf3TypedObject toAmf3() {
@@ -327,20 +365,22 @@ public class LobbyLoginServer {
                     if (e.getKey() != null && !keys.contains(e.getKey())) r.set(e.getKey(), e.getValue());
                 }
             }
+            int dispLimit = displayLimitNumber();
+            int dispAccess = displayAccessNumber();
             r.set("roomId", (double) roomId);
             r.set("roomDisplayId", (double) roomId);
             r.set("roomName", roomName);
             r.set("sceneId", sceneId);
             r.set("raceType", raceType);
-            r.set("limitNumber", limitNumber);
+            r.set("limitNumber", dispLimit);
             r.set("createCharacterId", hostCharId);
             r.set("createCharName", hostName);
-            r.set("createCharVipLv", 15);
+            r.set("createCharVipLv", hostVipLv);
             r.set("status", 0);
             r.set("gameStatus", battleServerProc != null && battleServerProc.isAlive() ? 1 : 0);
-            r.set("accessNumber", members.size());
+            r.set("accessNumber", dispAccess);
             r.set("battleNumber", battleServerProc != null && battleServerProc.isAlive() ? battleSeats : 0);
-            r.set("gameLimitNumber", limitNumber);
+            r.set("gameLimitNumber", dispLimit);
             return r;
         }
 
@@ -354,17 +394,27 @@ public class LobbyLoginServer {
             for (String key : item.sealedNames()) {
                 if (room.fields().containsKey(key)) item.set(key, room.fields().get(key));
             }
-            item.set("gameLimitNumber", limitNumber);
-            item.set("battleNumber", members.size());
+            int dispLimit = displayLimitNumber();
+            item.set("gameLimitNumber", dispLimit);
+            item.set("battleNumber", displayAccessNumber());
             item.set("isJoin", true);
             item.set("channelId", channelId);
             return item;
         }
 
         List<Object> userListAmf3() {
-            var list = new ArrayList<Object>(members.size());
+            int[] bots = visibleBotCounts();
+            int t1Bots = bots[0];
+            int t2Bots = bots[1];
+            var list = new ArrayList<Object>(members.size() + t1Bots + t2Bots);
             for (LobbySession m : members) {
                 list.add(makeClientRoomUser(m));
+            }
+            for (int i = 0; i < t1Bots; i++) {
+                list.add(makeBotRoomUser(900000100.0 + i, "[人机] 友方AI-" + (i + 1), 1));
+            }
+            for (int i = 0; i < t2Bots; i++) {
+                list.add(makeBotRoomUser(900000200.0 + i, "[人机] 敌方AI-" + (i + 1), 2));
             }
             return list;
         }
@@ -418,9 +468,9 @@ public class LobbyLoginServer {
         u.set("readyGame", session.readyGame);
         u.set("inGameServer", false);
         u.set("team", session.team);
-        u.set("lv", 91);
-        u.set("vipLv", 15);
-        u.set("teamName", session.clanName);
+        u.set("lv", session.lv);
+        u.set("vipLv", session.vipLv);
+        u.set("teamName", session.clanId > 0 ? session.clanName : "");
         u.set("teamId", session.clanId);
         u.set("observerFlag", session.observerFlag);
         u.set("dId", 1);
@@ -429,6 +479,31 @@ public class LobbyLoginServer {
         u.set("raceRankSect", 5);
         u.set("raceIsKing", 0);
         u.set("raceRankLv", 25);
+        return u;
+    }
+
+    static Amf3TypedObject makeBotRoomUser(double botCharId, String name, int team) {
+        var u = new Amf3TypedObject("bean.ClientRoomUser", List.of(
+            "playerName", "characterId", "readyGame", "inGameServer", "team",
+            "lv", "vipLv", "teamName", "teamId", "observerFlag",
+            "dId", "dName", "lastInviteTime", "raceRankSect", "raceIsKing", "raceRankLv"
+        ), false);
+        u.set("playerName", name);
+        u.set("characterId", botCharId);
+        u.set("readyGame", 1);
+        u.set("inGameServer", false);
+        u.set("team", team);
+        u.set("lv", 1);
+        u.set("vipLv", 0);
+        u.set("teamName", "AI人机");
+        u.set("teamId", 0);
+        u.set("observerFlag", false);
+        u.set("dId", 1);
+        u.set("dName", "AI");
+        u.set("lastInviteTime", 0.0);
+        u.set("raceRankSect", 0);
+        u.set("raceIsKing", 0);
+        u.set("raceRankLv", 0);
         return u;
     }
 
@@ -464,10 +539,10 @@ public class LobbyLoginServer {
         u.set("readyGame", 1);
         u.set("inGameServer", false);
         u.set("team", team);
-        u.set("lv", 91);
-        u.set("vipLv", 15);
-        u.set("teamName", "无端离线战队");
-        u.set("teamId", 1);
+        u.set("lv", profile.lv);
+        u.set("vipLv", profile.vipLv);
+        u.set("teamName", profile.clanId > 0 && profile.clanName != null ? profile.clanName : "");
+        u.set("teamId", profile.clanId);
         u.set("observerFlag", false);
         u.set("dId", 1);
         u.set("dName", "离线服");
@@ -563,7 +638,81 @@ public class LobbyLoginServer {
         return "1".equals(System.getenv("SSJJ_LOBBY_LOCAL_DUAL"));
     }
 
-    record BattleSeat(long characterId, int team, String playerName, File profileFile) {}
+    record BattleSeat(long characterId, int team, String playerName, File profileFile, int vipLv, int lv, String teamName,
+                      int clanId, int titleId, int sprayId, String backAccessory, String legDecoration,
+                      List<String> accessories, List<String> killIcons) {}
+
+    static int selectedSprayId(ProfileManager.Profile profile) {
+        for (var entry : profile.equippedPersonalise.entrySet()) {
+            if (entry.getValue() > 0 && personaliseTypeByTid.getOrDefault(entry.getKey(), -1) == 3)
+                return entry.getKey();
+        }
+        return Math.max(1, profile.sprayId);
+    }
+
+    static String avatarPartCodeName(long storageId) {
+        var storage = storageCatalogItem(storageId);
+        int tid = intField(storage, "tid", 0);
+        var meta = catalogEntry(avatarPartCatalog, tid);
+        Object value = meta.get("carrer");
+        if (value == null) value = meta.get("career");
+        return value == null ? "" : String.valueOf(value).trim();
+    }
+
+    static void addBattleAccessoryNames(Set<String> accessories, String codeName) {
+        if (codeName == null || codeName.isBlank()) return;
+        String code = codeName.trim();
+        // These catalog rows name the wing family, while the Unity client only
+        // has the animated open/close bundles. Sending the family name makes
+        // AccessoryCache request a nonexistent accessory/<family>/model.prefab.
+        switch (code.toLowerCase(Locale.ROOT)) {
+            case "julong_wing" -> {
+                accessories.add("julong_wingclose");
+                accessories.add("julong_wingopen");
+            }
+            case "konglong_wing" -> {
+                accessories.add("konglong_wingclose");
+                accessories.add("konglong_wingopen");
+            }
+            default -> accessories.add(code);
+        }
+    }
+
+    static BattleSeat makeBattleSeat(LobbySession member) {
+        ProfileManager.Profile profile = ProfileManager.load(member.profileFile, member.playerName);
+        int bagIndex = Math.max(0, Math.min(profile.bags.size() - 1, profile.selectedAvatarBagIndex));
+        var avatarBag = profile.bags.get(bagIndex);
+        int roleId = member.team == 2 ? avatarBag.roleCTID : avatarBag.roleTID;
+        String backAccessory = "";
+        String legDecoration = "";
+        var accessories = new LinkedHashSet<String>();
+        for (var entry : profile.avatarParts.getOrDefault(roleId, Map.of()).entrySet()) {
+            String code = avatarPartCodeName(entry.getValue());
+            if (code.isBlank()) continue;
+            if (entry.getKey() == 2) backAccessory = code;
+            else if (entry.getKey() == 6) legDecoration = code;
+            else if (entry.getKey() == 5) continue; // role voice slot, not a visible accessory
+            else addBattleAccessoryNames(accessories, code);
+        }
+        long wingStorageId = profile.propertyWings.getOrDefault(roleId, 0L);
+        if (wingStorageId > 0) {
+            String wing = avatarPartCodeName(wingStorageId);
+            addBattleAccessoryNames(accessories, wing);
+        }
+        int envoyAppearanceId = profile.envoyAppearances.getOrDefault(roleId, 0);
+        if (envoyAppearanceId > 0) {
+            Map<?, ?> appearanceData = catalogEntry(avatarCatalog, envoyAppearanceId);
+            Object appearance = appearanceData.get("carrer");
+            if (appearance == null) appearance = appearanceData.get("career");
+            if (appearance != null) addBattleAccessoryNames(accessories, String.valueOf(appearance));
+        }
+        int titleId = 0;
+        try { titleId = Math.max(0, Integer.parseInt(profile.equippedTitle)); } catch (Exception ignored) {}
+        return new BattleSeat((long)member.characterId, member.team, member.playerName, member.profileFile,
+            member.vipLv, member.lv, member.clanId > 0 ? member.clanName : "", profile.clanId,
+            titleId, selectedSprayId(profile), backAccessory, legDecoration, List.copyOf(accessories),
+            ProfileManager.normalizedKillIcons(profile.killIcons));
+    }
 
     static boolean launchRoomBattle(LobbyRoom room, LobbySession host, List<BattleSeat> seats, int allyBots, int enemyBots) {
         synchronized (room) {
@@ -758,7 +907,7 @@ public class LobbyLoginServer {
             "isRecommendDenied", "isChatFromStrangersDenied", "isInviteJoinTeamDenied",
             "isCreateFriendDenied", "isBackgroundMusic", "isBackgroundMusicNotice",
             "isCache", "isShowMedalInBattle", "isChromeNotice", "unityWindowModel",
-            "otherSettingString", "battleClientValue", "playerCareerLevel", "enableLoginIpProtect"), false);
+            "otherSettingString", "battleClientValue", "playerCareerLevel", "enableLoginIpProtect", "killIcon"), false);
         sb.set("isRecommendDenied", false);
         sb.set("isChatFromStrangersDenied", false);
         sb.set("isInviteJoinTeamDenied", false);
@@ -773,6 +922,7 @@ public class LobbyLoginServer {
         sb.set("battleClientValue", "2");
         sb.set("playerCareerLevel", 1);
         sb.set("enableLoginIpProtect", false);
+        sb.set("killIcon", ProfileManager.normalizedKillIcons(profile.killIcons));
         for (var entry : profile.userSettings.entrySet()) {
             String name = entry.getKey();
             String saved = entry.getValue();
@@ -783,6 +933,40 @@ public class LobbyLoginServer {
             } else if (fallback instanceof String) sb.set(name, saved);
         }
         return sb;
+    }
+
+    static String canonicalizeFlatJson(String raw) {
+        if (raw == null) return "";
+        String t = raw.trim();
+        if (t.length() < 2 || t.charAt(0) != '{' || t.charAt(t.length() - 1) != '}') return t;
+        // Split top-level JSON object entries safely (respecting nested brackets and quotes) and sort by key
+        List<String> entries = new ArrayList<>();
+        int depth = 0;
+        boolean inStr = false;
+        boolean esc = false;
+        int start = 1;
+        for (int i = 1; i < t.length() - 1; i++) {
+            char c = t.charAt(i);
+            if (inStr) {
+                if (esc) { esc = false; }
+                else if (c == '\\') { esc = true; }
+                else if (c == '"') { inStr = false; }
+            } else {
+                if (c == '"') inStr = true;
+                else if (c == '{' || c == '[') depth++;
+                else if (c == '}' || c == ']') depth--;
+                else if (c == ',' && depth == 0) {
+                    String piece = t.substring(start, i).trim();
+                    if (!piece.isEmpty()) entries.add(piece);
+                    start = i + 1;
+                }
+            }
+        }
+        String last = t.substring(start, t.length() - 1).trim();
+        if (!last.isEmpty()) entries.add(last);
+        if (entries.isEmpty()) return "{}";
+        Collections.sort(entries);
+        return "{" + String.join(",", entries) + "}";
     }
 
     static long numberArgument(Object value) {
@@ -820,12 +1004,19 @@ public class LobbyLoginServer {
             avatarId = (int)numberArgument(skin.get("originCharId"));
         }
         avatar.set("storageSkinId", (double)skinId);
-        avatar.set("careerSkin", Objects.toString(catalogEntry(avatarCatalog, avatarId).get("carrer"), ""));
+        Map<?, ?> avatarMeta = catalogEntry(avatarCatalog, avatarId);
+        Object avatarCareer = avatarMeta.get("carrer");
+        if (avatarCareer == null) avatarCareer = avatarMeta.get("career");
+        avatar.set("careerSkin", Objects.toString(avatarCareer, ""));
         avatar.set("facadePartId", facadeId);
+        avatar.set("propertyWingStorageId", (double)profile.propertyWings.getOrDefault(roleId, 0L));
+        avatar.set("envoyAppearanceId", profile.envoyAppearances.getOrDefault(roleId, 0));
         var parts = new LinkedHashMap<String, Object>();
         profile.avatarParts.getOrDefault(roleId, Map.of()).forEach((slot, id) -> {
             int tid = intField(storageCatalogItem(id), "tid", 0);
-            Object career = catalogEntry(avatarPartCatalog, tid).get("carrer");
+            Map<?, ?> partMeta = catalogEntry(avatarPartCatalog, tid);
+            Object career = partMeta.get("carrer");
+            if (career == null) career = partMeta.get("career");
             if (career == null) return;
             var part = new Amf3TypedObject("netdata.AvatarPartData", List.of(
                 "avatarPartStorageId", "avatarPartId", "avatarPartCodeName", "backDecorationExp", "backDecorationGp"), false);
@@ -1134,11 +1325,9 @@ public class LobbyLoginServer {
             
             ProfileManager.Profile profile = ProfileManager.load();
             session = new LobbySession(out);
-            session.playerName = profile.playerName;
-            session.career = profile.defaultCareer;
-            session.selectedBagIndex = profile.selectedBagIndex;
-            session.team = profile.team;
+            applyProfileToSession(session, profile);
             Amf3TypedObject settings = makeUserSettings(profile);
+            boolean settingReplySent = false;
             List<Amf3TypedObject> sessionAvatarBags = new ArrayList<>();
             List<Amf3TypedObject> bagArray = new ArrayList<>();
             Map<String, Object> rootAvatarDataHashMap = new LinkedHashMap<>();
@@ -1298,16 +1487,17 @@ public class LobbyLoginServer {
                                 break;
                             }
                             session.characterId = LOCAL_SECOND_CHARACTER;
-                            session.playerName = profile.playerName;
+                            applyProfileToSession(session, profile);
                             session.clanName = "91传媒";
                             session.clanId = 91;
                         } else if (ACTIVE_SESSIONS.containsKey(1000200072528.0)) {
                             int seq = NEXT_GUEST_ID.incrementAndGet();
                             session.characterId = 1000200072528.0 + seq;
+                            applyProfileToSession(session, profile);
                             session.playerName = "联机玩家" + seq;
                         } else {
                             session.characterId = 1000200072528.0;
-                            session.playerName = profile.playerName;
+                            applyProfileToSession(session, profile);
                         }
                         if (!rpcParams.isEmpty() && rpcParams.get(0) != null) {
                             String requestedName = String.valueOf(rpcParams.get(0)).trim();
@@ -1404,15 +1594,15 @@ public class LobbyLoginServer {
                     u.set("lastChangePlayerName", (double)profile.lastChangePlayerName);
                     u.set("changename", "");
                     u.set("characterId", session.characterId);
-                    u.set("vipLv", 18);
-                    u.set("goldTotal", 91);
-                    u.set("gold", 91);
-                    u.set("gp", 91);
-                    u.set("gift", 91);
-                    u.set("reputationScore", 100);
+                    u.set("vipLv", profile.vipLv);
+                    u.set("goldTotal", profile.gold);
+                    u.set("gold", profile.gold);
+                    u.set("gp", profile.gp);
+                    u.set("gift", profile.gift);
+                    u.set("reputationScore", profile.reputationScore);
                     u.set("isadult", 1);
                     u.set("accountTag", 3);
-                    u.set("teamId", localSecond ? session.clanId : 0);
+                    u.set("teamId", session.clanId);
                     u.set("token", session.lobbyToken);
                     u.set("regTime", 0.0);
                     u.set("selectedBagIndex", profile.selectedBagIndex);
@@ -1440,7 +1630,7 @@ public class LobbyLoginServer {
                     u.set("rpgTacticalBag", rpgTacBag);
                     u.set("storageMap", storageMap);
                     u.set("vip4399Bean", vip4399);
-                    u.set("lv", 91);
+                    u.set("lv", profile.lv);
                     u.set("maxLv", 100);
                     u.set("exp", 0.0);
                     u.set("roomId", -1.0);
@@ -1609,6 +1799,9 @@ public class LobbyLoginServer {
                                     try {
                                         send(other.out, "callBackUserJoin", List.of(makeClientRoomUser(session)));
                                         send(other.out, "callBackRefreshCurrentRoom", List.of(refreshed));
+                                        if (room.channelId == BOT_CHANNEL_ID) {
+                                            send(other.out, "callBackRefreshUser", List.of(room.userListAmf3()));
+                                        }
                                     } catch (Exception ignored) {}
                                 }
                             }
@@ -1630,6 +1823,10 @@ public class LobbyLoginServer {
                         roomRaceType = room.raceType;
                         roomLimitNumber = room.limitNumber;
                         room.broadcast("callBackRefreshCurrentRoom", List.of(room.toAmf3()));
+                        if (room.channelId == BOT_CHANNEL_ID) {
+                            room.broadcast("callBackRefreshUser", List.of(room.userListAmf3()));
+                            broadcastRoomListChange(room, "callBackChangeRoomData", List.of(room.channelId, room.toListAmf3(), 0));
+                        }
                     } else {
                         send(out, "callbackCanNotCreateRoom", List.of(-1));
                     }
@@ -1647,6 +1844,9 @@ public class LobbyLoginServer {
                     LobbyRoom room = ROOMS.get(session.roomId);
                     if (room != null) {
                         room.broadcast("callBackChangeTeam", List.of(session.characterId, newTeam, obs));
+                        if (room.channelId == BOT_CHANNEL_ID) {
+                            room.broadcast("callBackRefreshUser", List.of(room.userListAmf3()));
+                        }
                     } else {
                         send(out, "callBackChangeTeam", List.of(session.characterId, newTeam, obs));
                     }
@@ -1656,6 +1856,9 @@ public class LobbyLoginServer {
                     LobbyRoom room = ROOMS.get(session.roomId);
                     if (room != null) {
                         room.broadcast("callBackChangeGameToObserver", List.of(session.characterId, obs));
+                        if (room.channelId == BOT_CHANNEL_ID) {
+                            room.broadcast("callBackRefreshUser", List.of(room.userListAmf3()));
+                        }
                     } else {
                         send(out, "callBackChangeGameToObserver", List.of(session.characterId, obs));
                     }
@@ -1707,7 +1910,7 @@ public class LobbyLoginServer {
                     for (LobbySession m : room.members) {
                         charIds.add(m.characterId);
                         if (m.observerFlag) continue;
-                        seats.add(new BattleSeat((long)m.characterId, m.team, m.playerName, m.profileFile));
+                        seats.add(makeBattleSeat(m));
                         if (m.team == 1) t1Humans++; else t2Humans++;
                     }
                     int humanCount = seats.size();
@@ -1766,6 +1969,40 @@ public class LobbyLoginServer {
                     send(out, "callbackGetOtherRecordNew", List.of(r));
                 } else if ("getCorpsInfo".equals(fn)) {
                     send(out, "callBackGetCorpsInfo", List.of(new java.util.ArrayList<Object>()));
+                } else if ("getTeamInfo".equals(fn)) {
+                    if (session.clanId <= 0) {
+                        var res = new ArrayList<Object>();
+                        res.add(null);
+                        send(out, "onGetTeamInfo", res);
+                    } else {
+                        send(out, "onGetTeamInfo", List.of(makeClientTeamBean(session)));
+                    }
+                } else if ("getTeamUserInfo".equals(fn)) {
+                    if (session.clanId <= 0) {
+                        var res = new ArrayList<Object>();
+                        res.add(null);
+                        send(out, "onGetTeamUserInfo", res);
+                    } else {
+                        send(out, "onGetTeamUserInfo", List.of(makeClientTeamUserBean(session, true)));
+                    }
+                } else if ("getTeamMember".equals(fn)) {
+                    if (session.clanId <= 0) {
+                        send(out, "onGetTeamMember", List.of(List.of()));
+                    } else {
+                        Map<Long, LobbySession> sameClan = new LinkedHashMap<>();
+                        for (LobbySession ls : ACTIVE_SESSIONS.values()) {
+                            if (ls.clanId == session.clanId) sameClan.putIfAbsent(Math.round(ls.characterId), ls);
+                        }
+                        for (LobbySession ls : ACTIVE_CHANNELS.values()) {
+                            if (ls.clanId == session.clanId) sameClan.put(Math.round(ls.characterId), ls);
+                        }
+                        sameClan.putIfAbsent(Math.round(session.characterId), session);
+                        List<Object> list = new ArrayList<>(sameClan.size());
+                        for (LobbySession ls : sameClan.values()) {
+                            list.add(makeClientTeamUserBean(ls, ls == session));
+                        }
+                        send(out, "onGetTeamMember", List.of(list));
+                    }
                 } else if ("getRankTopList".equals(fn)) {
                     send(out, "callBackGetRankTopList", List.of(List.of()));
                 } else if ("getMatchState".equals(fn)) {
@@ -1896,6 +2133,58 @@ public class LobbyLoginServer {
                     } else {
                         send(out, "callBackEquipRootAvatar", List.of(-1, sessionAvatarBags, roleId));
                     }
+                } else if ("equipPropertyWing".equals(fn)) {
+                    int roleId = rpcParams.isEmpty() ? 0 : (int)numberArgument(rpcParams.get(0));
+                    long storageId = rpcParams.size() > 1 ? numberArgument(rpcParams.get(1)) : 0;
+                    var avatar = avatarFor(rootAvatarDataHashMap, roleId);
+                    boolean ok = avatar != null && storageId > 0 && storageCatalogItem(storageId) != null;
+                    if (ok) {
+                        profile.propertyWings.put(roleId, storageId);
+                        applyAvatarAppearance(avatar, profile, roleId);
+                        ProfileManager.save(profile);
+                    }
+                    send(out, "callbackEquipPropertyWing", List.of(ok ? 1 : -1, roleId, (double)storageId));
+                } else if ("unEquipPropertyWing".equals(fn)) {
+                    int roleId = rpcParams.isEmpty() ? 0 : (int)numberArgument(rpcParams.get(0));
+                    long storageId = rpcParams.size() > 1 ? numberArgument(rpcParams.get(1)) : 0;
+                    var avatar = avatarFor(rootAvatarDataHashMap, roleId);
+                    boolean ok = avatar != null;
+                    if (ok) {
+                        profile.propertyWings.remove(roleId);
+                        applyAvatarAppearance(avatar, profile, roleId);
+                        ProfileManager.save(profile);
+                    }
+                    send(out, "callbackUnEquipPropertyWing", List.of(ok ? 1 : -1, roleId, (double)storageId));
+                } else if ("equipEnvoySkin".equals(fn)) {
+                    int roleId = rpcParams.isEmpty() ? 0 : (int)numberArgument(rpcParams.get(0));
+                    long wingStorageId = rpcParams.size() > 1 ? numberArgument(rpcParams.get(1)) : 0;
+                    long skinStorageId = rpcParams.size() > 2 ? numberArgument(rpcParams.get(2)) : 0;
+                    var avatar = avatarFor(rootAvatarDataHashMap, roleId);
+                    boolean ok = avatar != null
+                        && (wingStorageId == 0 || storageCatalogItem(wingStorageId) != null)
+                        && (skinStorageId == 0 || storageCatalogItem(skinStorageId) != null);
+                    if (ok) {
+                        if (wingStorageId > 0) profile.propertyWings.put(roleId, wingStorageId);
+                        else profile.propertyWings.remove(roleId);
+                        int facadeId = intField(avatar, "facadePartId", 0);
+                        profile.avatarAppearances.put(roleId, new ProfileManager.AvatarAppearance(skinStorageId, facadeId));
+                        applyAvatarAppearance(avatar, profile, roleId);
+                        ProfileManager.save(profile);
+                    }
+                    send(out, "callbackEquipEnvoySkin", List.of(ok ? 1 : -1, roleId,
+                        (double)wingStorageId, (double)skinStorageId));
+                } else if ("equipEnvoyAppearance".equals(fn)) {
+                    int roleId = rpcParams.isEmpty() ? 0 : (int)numberArgument(rpcParams.get(0));
+                    int appearanceId = rpcParams.size() > 1 ? (int)numberArgument(rpcParams.get(1)) : 0;
+                    var avatar = avatarFor(rootAvatarDataHashMap, roleId);
+                    boolean ok = avatar != null && (appearanceId == 0 || !catalogEntry(avatarCatalog, appearanceId).isEmpty());
+                    if (ok) {
+                        if (appearanceId > 0) profile.envoyAppearances.put(roleId, appearanceId);
+                        else profile.envoyAppearances.remove(roleId);
+                        applyAvatarAppearance(avatar, profile, roleId);
+                        ProfileManager.save(profile);
+                    }
+                    send(out, "callbackEquipEnvoyAppearance", List.of(ok ? 1 : -1, roleId, appearanceId));
                 } else if ("equipRootAvatarInfo".equals(fn)) {
                     int roleId = rpcParams.isEmpty() ? 0 : (int)numberArgument(rpcParams.get(0));
                     long storageId = rpcParams.size() > 1 ? numberArgument(rpcParams.get(1)) : 0;
@@ -2177,6 +2466,8 @@ public class LobbyLoginServer {
                         profile.equippedPersonalise.entrySet().removeIf(entry ->
                             entry.getValue() == requestedEquipIndex && personaliseTypeByTid.getOrDefault(entry.getKey(), -1) == itemType);
                         if (pidx > 0) profile.equippedPersonalise.put(pid, pidx);
+                        if (itemType == 3) profile.sprayId = pidx > 0 ? pid : 100;
+                        if (itemType == 1) profile.equippedTitle = pidx > 0 ? String.valueOf(pid) : "";
                         ProfileManager.save(profile);
                     }
                     send(out, "callbackEquipPersonalise", List.of(known ? 1 : 0, pid, pidx));
@@ -2187,7 +2478,10 @@ public class LobbyLoginServer {
                     }
                     boolean known = personaliseTypeByTid.containsKey(pid);
                     if (known) {
+                        int itemType = personaliseTypeByTid.getOrDefault(pid, -1);
                         profile.equippedPersonalise.remove(pid);
+                        if (itemType == 3 && profile.sprayId == pid) profile.sprayId = 100;
+                        if (itemType == 1 && String.valueOf(pid).equals(profile.equippedTitle)) profile.equippedTitle = "";
                         ProfileManager.save(profile);
                     }
                     send(out, "callbackUnEquipPersonalise", List.of(known ? 1 : 0, pid));
@@ -2196,7 +2490,10 @@ public class LobbyLoginServer {
                     if (!rpcParams.isEmpty()) {
                         try { pid = ((Number)rpcParams.get(0)).intValue(); } catch(Exception e){}
                     }
+                    int itemType = personaliseTypeByTid.getOrDefault(pid, -1);
                     profile.equippedPersonalise.remove(pid);
+                    if (itemType == 3 && profile.sprayId == pid) profile.sprayId = 100;
+                    if (itemType == 1 && String.valueOf(pid).equals(profile.equippedTitle)) profile.equippedTitle = "";
                     ProfileManager.save(profile);
                     send(out, "callbackInactivePersonalise", List.of(1, pid));
                 } else if ("mounts".equals(fn)) {
@@ -2230,20 +2527,74 @@ public class LobbyLoginServer {
                 } else if ("getFestivalData".equals(fn)) {
                     send(out, "callbackGetFestivalData", List.of(new LinkedHashMap<String, Object>()));
                 } else if ("changeUserSetting".equals(fn)) {
-                    if (!rpcParams.isEmpty() && rpcParams.get(0) instanceof Map<?, ?> requested) {
+                    Object requestedValue = rpcParams.isEmpty() ? null : rpcParams.get(0);
+                    Map<?, ?> requested = requestedValue instanceof Amf3TypedObject typed
+                        ? typed.fields()
+                        : requestedValue instanceof Map<?, ?> map ? map : null;
+                    boolean changed = false;
+                    if (requested != null) {
                         for (String field : settings.sealedNames()) {
                             Object current = settings.fields().get(field);
                             Object value = requested.get(field);
+                            if ("killIcon".equals(field) && value instanceof List<?> icons) {
+                                var parsedIcons = new ArrayList<String>();
+                                for (Object icon : icons) {
+                                    if (icon instanceof String name && parsedIcons.size() < 4) parsedIcons.add(name);
+                                }
+                                List<String> normalized = ProfileManager.normalizedKillIcons(parsedIcons);
+                                if (!normalized.equals(profile.killIcons)) {
+                                    profile.killIcons = normalized;
+                                    changed = true;
+                                }
+                                settings.set(field, profile.killIcons);
+                                continue;
+                            }
                             if (current instanceof Boolean && value instanceof Boolean
                                 || current instanceof Number && value instanceof Number
                                 || current instanceof String && value instanceof String text && text.length() <= 4096) {
-                                settings.set(field, value);
-                                profile.userSettings.put(field, String.valueOf(value));
+                                Object normalizedVal = value;
+                                String newStr;
+                                boolean same;
+                                if (current instanceof Number cn && value instanceof Number vn) {
+                                    double dv = vn.doubleValue();
+                                    same = Double.compare(cn.doubleValue(), dv) == 0;
+                                    if (dv == Math.rint(dv) && dv >= Integer.MIN_VALUE && dv <= Integer.MAX_VALUE) {
+                                        normalizedVal = (int) dv;
+                                        newStr = String.valueOf((int) dv);
+                                    } else {
+                                        newStr = String.valueOf(dv);
+                                    }
+                                } else if ("otherSettingString".equals(field) && value instanceof String rawJson) {
+                                    String canonNew = canonicalizeFlatJson(rawJson);
+                                    String canonCur = canonicalizeFlatJson(String.valueOf(current));
+                                    normalizedVal = canonNew;
+                                    newStr = canonNew;
+                                    same = Objects.equals(canonCur, canonNew);
+                                } else {
+                                    same = Objects.equals(current, value);
+                                    newStr = String.valueOf(value);
+                                }
+                                String prevStr = profile.userSettings.get(field);
+                                if ("otherSettingString".equals(field) && prevStr != null) {
+                                    prevStr = canonicalizeFlatJson(prevStr);
+                                }
+                                if (!same || !Objects.equals(prevStr, newStr)) {
+                                    changed = true;
+                                }
+                                settings.set(field, normalizedVal);
+                                profile.userSettings.put(field, newStr);
                             }
                         }
-                        ProfileManager.save(profile);
+                        if (changed) ProfileManager.save(profile);
                     }
-                    send(out, "onChangeUserSetting", List.of(settings));
+                    // Break AIR's UPDATE_USERSETTING <-> changeUserSetting ping-pong loop:
+                    // only push onChangeUserSetting when settings actually changed or on the first sync.
+                    if (changed || !settingReplySent) {
+                        settingReplySent = true;
+                        send(out, "onChangeUserSetting", List.of(settings));
+                    } else {
+                        SENT.set(Boolean.TRUE);
+                    }
                 } else if ("createMessage".equals(fn)) {
                     if (!rpcParams.isEmpty() && rpcParams.get(0) instanceof String message) {
                         var room = ROOMS.get(session.roomId);
@@ -2311,11 +2662,75 @@ public class LobbyLoginServer {
                 LobbySession nextHost = room.members.get(0);
                 room.hostCharId = nextHost.characterId;
                 room.hostName = nextHost.playerName;
+                room.hostVipLv = nextHost.vipLv;
             }
             room.broadcast("callBackRefreshCurrentRoom", List.of(room.toAmf3()));
             room.broadcast("callBackUserLeave", List.of((double)rid, session.characterId));
+            if (room.channelId == BOT_CHANNEL_ID) {
+                room.broadcast("callBackRefreshUser", List.of(room.userListAmf3()));
+            }
             broadcastRoomListChange(room, "callBackChangeRoomData", List.of(room.channelId, room.toListAmf3(), 0));
         }
+    }
+
+    static Amf3TypedObject makeClientTeamBean(LobbySession session) {
+        var tv = new Amf3TypedObject("bean.ClientTeamBean", List.of(
+            "teamId", "name", "createCharId", "leaderCharId", "leaderName",
+            "mNumber", "mNumberLimit", "teamExp", "teamLv",
+            "declaration", "notice", "dateline", "homepage", "qq", "yy",
+            "rank", "isApply", "battleEndNum", "winNum", "failNum"
+        ), false);
+        int shortId = (int) Math.max(1L, Math.round(session.characterId) % 2000000000L);
+        String name = (session.clanName == null || session.clanName.isBlank()) ? ("战队#" + session.clanId) : session.clanName;
+        tv.set("teamId", session.clanId);
+        tv.set("name", name);
+        tv.set("createCharId", shortId);
+        tv.set("leaderCharId", shortId);
+        tv.set("leaderName", session.playerName);
+        tv.set("mNumber", 2);
+        tv.set("mNumberLimit", 50);
+        tv.set("teamExp", 100000);
+        tv.set("teamLv", 5);
+        tv.set("declaration", "欢迎加入 " + name);
+        tv.set("notice", "本地联机专属战队");
+        tv.set("dateline", 1700000000.0);
+        tv.set("homepage", "");
+        tv.set("qq", "");
+        tv.set("yy", "");
+        tv.set("rank", 1);
+        tv.set("isApply", false);
+        tv.set("battleEndNum", 10);
+        tv.set("winNum", 8);
+        tv.set("failNum", 2);
+        return tv;
+    }
+
+    static Amf3TypedObject makeClientTeamUserBean(LobbySession session, boolean myself) {
+        var tu = new Amf3TypedObject("bean.ClientTeamUserBean", List.of(
+            "id", "teamId", "charId", "playerName", "lv", "teamExp", "teamLv",
+            "jobFlag", "dateline", "status", "logoutTime", "isOnline",
+            "selected", "inRpgTeam", "myself", "couldInvite", "rebirth", "newMsgNum"
+        ), false);
+        int shortId = (int) Math.max(1L, Math.round(session.characterId) % 2000000000L);
+        tu.set("id", shortId);
+        tu.set("teamId", session.clanId);
+        tu.set("charId", shortId);
+        tu.set("playerName", session.playerName);
+        tu.set("lv", session.lv);
+        tu.set("teamExp", 5000);
+        tu.set("teamLv", 3);
+        tu.set("jobFlag", 1);
+        tu.set("dateline", 1700000000);
+        tu.set("status", 1);
+        tu.set("logoutTime", 0.0);
+        tu.set("isOnline", true);
+        tu.set("selected", false);
+        tu.set("inRpgTeam", false);
+        tu.set("myself", myself);
+        tu.set("couldInvite", true);
+        tu.set("rebirth", 0);
+        tu.set("newMsgNum", 0);
+        return tu;
     }
 
     static void send(DataOutputStream out, String fn, java.util.List<Object> params) throws Exception {

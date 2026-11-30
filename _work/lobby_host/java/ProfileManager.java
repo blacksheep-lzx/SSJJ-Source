@@ -1,9 +1,11 @@
 import java.io.*;
 import java.nio.file.*;
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.*;
 
 public class ProfileManager {
+    private static final Map<Path, String> LAST_SAVED_JSON = new ConcurrentHashMap<>();
     public static class WeaponSlot {
         public double storageId;
         public int tid;
@@ -50,13 +52,25 @@ public class ProfileManager {
         public String playerName = "你来时冬至";
         public long lastChangePlayerName = 0L;
         public int team = 1;
+        public int lv = 91;
+        public int vipLv = 18;
+        public int clanId = 1;
+        public String clanName = "无端离线战队";
+        public int gold = 91;
+        public int gp = 91;
+        public int gift = 91;
+        public int reputationScore = 100;
         public List<BagSlot> bags = new ArrayList<>();
         public Map<Long, Long> equippedSkins = new LinkedHashMap<>(); // weaponStorageId -> skinStorageId
         public Map<Integer, AvatarAppearance> avatarAppearances = new LinkedHashMap<>();
         public Map<Integer, Map<Integer, Long>> avatarParts = new LinkedHashMap<>();
+        public Map<Integer, Long> propertyWings = new LinkedHashMap<>();
+        public Map<Integer, Integer> envoyAppearances = new LinkedHashMap<>();
         public Map<String, String> userSettings = new LinkedHashMap<>();
+        public List<String> killIcons = new ArrayList<>(List.of("defaultkill", "headshot", "defaultkill", "defaultkill"));
         public Map<Long, Integer> storageAmounts = new LinkedHashMap<>(); // storageId -> amount override
         public Map<Integer, Integer> equippedPersonalise = new LinkedHashMap<>(); // personalise tid -> equip index
+        public int sprayId = 100;
         public String equippedTitle = "";
         public Map<String, MountSlot> mounts = new LinkedHashMap<>(); // mountType|subType -> mounted object
         public int activeMedalLine = 0;
@@ -82,7 +96,7 @@ public class ProfileManager {
         if (f1.exists()) return f1;
         File f2 = new File("user_profile.json");
         if (f2.exists()) return f2;
-        File f3 = new File("D:/逆向/SSJJ双塔惊魂/_work/lobby_host/user_profile.json");
+        File f3 = new File("_work/lobby_host/user_profile.json");
         if (f3.exists()) return f3;
         return f1;
     }
@@ -99,6 +113,14 @@ public class ProfileManager {
             sb.append("  \"playerName\": ").append(jsonQuote(p.playerName)).append(",\n");
             sb.append("  \"lastChangePlayerName\": ").append(p.lastChangePlayerName).append(",\n");
             sb.append("  \"team\": ").append(p.team).append(",\n");
+            sb.append("  \"lv\": ").append(p.lv).append(",\n");
+            sb.append("  \"vipLv\": ").append(p.vipLv).append(",\n");
+            sb.append("  \"clanId\": ").append(p.clanId).append(",\n");
+            sb.append("  \"clanName\": ").append(jsonQuote(p.clanName != null ? p.clanName : "")).append(",\n");
+            sb.append("  \"gold\": ").append(p.gold).append(",\n");
+            sb.append("  \"gp\": ").append(p.gp).append(",\n");
+            sb.append("  \"gift\": ").append(p.gift).append(",\n");
+            sb.append("  \"reputationScore\": ").append(p.reputationScore).append(",\n");
             sb.append("  \"avatarAppearances\": [");
             var appearances = new StringJoiner(", ");
             for (var entry : p.avatarAppearances.entrySet()) {
@@ -111,6 +133,15 @@ public class ProfileManager {
             p.avatarParts.forEach((role, slots) -> slots.forEach((slot, storage) ->
                 parts.add("{\"roleId\": " + role + ", \"slot\": " + slot + ", \"storageId\": " + storage + "}")));
             sb.append("  \"avatarParts\": [").append(parts).append("],\n");
+            var wings = new StringJoiner(", ");
+            p.propertyWings.forEach((role, storage) -> wings.add("{\"roleId\": " + role + ", \"storageId\": " + storage + "}"));
+            sb.append("  \"propertyWings\": [").append(wings).append("],\n");
+            var envoy = new StringJoiner(", ");
+            p.envoyAppearances.forEach((role, appearance) -> envoy.add("{\"roleId\": " + role + ", \"appearanceId\": " + appearance + "}"));
+            sb.append("  \"envoyAppearances\": [").append(envoy).append("],\n");
+            var killIcons = new StringJoiner(", ");
+            for (String icon : normalizedKillIcons(p.killIcons)) killIcons.add(jsonQuote(icon));
+            sb.append("  \"killIcons\": [").append(killIcons).append("],\n");
             var settings = new StringJoiner(", ");
             p.userSettings.forEach((name, value) -> settings.add(jsonQuote(name) + ": " + jsonQuote(value)));
             sb.append("  \"userSettings\": {").append(settings).append("},\n");
@@ -153,6 +184,7 @@ public class ProfileManager {
                 sb.append("\n");
             }
             sb.append("  },\n");
+            sb.append("  \"sprayId\": ").append(Math.max(1, p.sprayId)).append(",\n");
             sb.append("  \"activeMedalLine\": ").append(p.activeMedalLine).append(",\n");
             sb.append("  \"pvpTactical\": ").append(formatSlot(p.pvpTactical)).append(",\n");
             sb.append("  \"rpgTactical\": ").append(formatSlot(p.rpgTactical)).append(",\n");
@@ -171,7 +203,11 @@ public class ProfileManager {
             sb.append("  }\n");
             sb.append("}\n");
             File target = p.profileFile != null ? p.profileFile : getProfileFile();
-            java.nio.file.Path dst = target.toPath().toAbsolutePath();
+            java.nio.file.Path dst = target.toPath().toAbsolutePath().normalize();
+            String json = sb.toString();
+            if (json.equals(LAST_SAVED_JSON.get(dst)) && Files.exists(dst)) {
+                return;
+            }
             java.nio.file.Path dir = dst.getParent();
             if (dir != null) Files.createDirectories(dir);
             // 原子写：临时文件 -> 原子 rename。
@@ -179,7 +215,7 @@ public class ProfileManager {
             // 下次 load() 静默回落默认值 —— 表现为"存档悄悄回档"。
             java.nio.file.Path tmp = Files.createTempFile(dir, "user_profile", ".tmp");
             try {
-                Files.writeString(tmp, sb.toString(), java.nio.charset.StandardCharsets.UTF_8);
+                Files.writeString(tmp, json, java.nio.charset.StandardCharsets.UTF_8);
                 // 保留上一版，便于人工回滚
                 if (Files.exists(dst)) {
                     try {
@@ -196,12 +232,24 @@ public class ProfileManager {
             } finally {
                 try { Files.deleteIfExists(tmp); } catch (Exception ignore) {}
             }
+            LAST_SAVED_JSON.put(dst, json);
             System.out.println("[ProfileManager] Saved user_profile.json to " + dst);
         } catch (Exception e) {
             // 存档失败必须可见：原来只 printStackTrace，失败后流程继续跑默认值
             System.out.println("[ProfileManager][FATAL] save FAILED, profile NOT persisted: " + e);
             e.printStackTrace();
         }
+    }
+
+    static List<String> normalizedKillIcons(List<String> icons) {
+        List<String> defaults = List.of("defaultkill", "headshot", "defaultkill", "defaultkill");
+        var result = new ArrayList<String>(4);
+        for (int i = 0; i < 4; i++) {
+            String value = icons != null && i < icons.size() ? icons.get(i) : null;
+            value = value == null ? "" : value.trim();
+            result.add(!value.isEmpty() && value.length() <= 64 ? value : defaults.get(i));
+        }
+        return result;
     }
 
     private static String formatSlot(WeaponSlot ws) {
@@ -285,6 +333,30 @@ public class ProfileManager {
             m = Pattern.compile("\"team\"\\s*:\\s*(\\d+)").matcher(json);
             if (m.find()) p.team = Integer.parseInt(m.group(1));
 
+            m = Pattern.compile("\"lv\"\\s*:\\s*(\\d+)").matcher(json);
+            if (m.find()) p.lv = Math.max(1, Math.min(100, Integer.parseInt(m.group(1))));
+
+            m = Pattern.compile("\"vipLv\"\\s*:\\s*(\\d+)").matcher(json);
+            if (m.find()) p.vipLv = Math.max(0, Math.min(18, Integer.parseInt(m.group(1))));
+
+            m = Pattern.compile("\"clanId\"\\s*:\\s*(\\d+)").matcher(json);
+            if (m.find()) p.clanId = Math.max(0, Integer.parseInt(m.group(1)));
+
+            m = Pattern.compile("\"clanName\"\\s*:\\s*\"((?:\\\\.|[^\"\\\\])*)\"").matcher(json);
+            if (m.find()) p.clanName = jsonUnquote(m.group(1));
+
+            m = Pattern.compile("\"gold\"\\s*:\\s*(\\d+)").matcher(json);
+            if (m.find()) p.gold = Math.max(0, Integer.parseInt(m.group(1)));
+
+            m = Pattern.compile("\"gp\"\\s*:\\s*(\\d+)").matcher(json);
+            if (m.find()) p.gp = Math.max(0, Integer.parseInt(m.group(1)));
+
+            m = Pattern.compile("\"gift\"\\s*:\\s*(\\d+)").matcher(json);
+            if (m.find()) p.gift = Math.max(0, Integer.parseInt(m.group(1)));
+
+            m = Pattern.compile("\"reputationScore\"\\s*:\\s*(\\d+)").matcher(json);
+            if (m.find()) p.reputationScore = Math.max(0, Math.min(100, Integer.parseInt(m.group(1))));
+
             int appearancesKey = json.indexOf("\"avatarAppearances\"");
             if (appearancesKey >= 0) {
                 int start = json.indexOf('[', appearancesKey);
@@ -312,6 +384,35 @@ public class ProfileManager {
                         }
                     }
                 }
+            }
+            int propertyWingsKey = json.indexOf("\"propertyWings\"");
+            if (propertyWingsKey >= 0) {
+                int start = json.indexOf('[', propertyWingsKey);
+                if (start >= 0) {
+                    var fieldsPattern = Pattern.compile("\"roleId\"\\s*:\\s*(\\d+)\\s*,\\s*\"storageId\"\\s*:\\s*(\\d+)");
+                    for (String wing : extractArrayObjects(json, start)) {
+                        Matcher fields = fieldsPattern.matcher(wing);
+                        if (fields.find()) p.propertyWings.put(Integer.parseInt(fields.group(1)), Long.parseLong(fields.group(2)));
+                    }
+                }
+            }
+            int envoyAppearancesKey = json.indexOf("\"envoyAppearances\"");
+            if (envoyAppearancesKey >= 0) {
+                int start = json.indexOf('[', envoyAppearancesKey);
+                if (start >= 0) {
+                    var fieldsPattern = Pattern.compile("\"roleId\"\\s*:\\s*(\\d+)\\s*,\\s*\"appearanceId\"\\s*:\\s*(\\d+)");
+                    for (String appearance : extractArrayObjects(json, start)) {
+                        Matcher fields = fieldsPattern.matcher(appearance);
+                        if (fields.find()) p.envoyAppearances.put(Integer.parseInt(fields.group(1)), Integer.parseInt(fields.group(2)));
+                    }
+                }
+            }
+            Matcher killIcons = Pattern.compile("\"killIcons\"\\s*:\\s*\\[([^\\]]*)\\]").matcher(json);
+            if (killIcons.find()) {
+                Matcher icon = Pattern.compile("\"((?:\\\\.|[^\"\\\\])*)\"").matcher(killIcons.group(1));
+                var parsedIcons = new ArrayList<String>();
+                while (icon.find() && parsedIcons.size() < 4) parsedIcons.add(jsonUnquote(icon.group(1)));
+                if (!parsedIcons.isEmpty()) p.killIcons = normalizedKillIcons(parsedIcons);
             }
             Matcher settings = Pattern.compile("\"userSettings\"\\s*:\\s*\\{((?:[^\"}]|\"(?:\\\\.|[^\"\\\\])*\")*)\\}").matcher(json);
             if (settings.find()) {
@@ -367,6 +468,9 @@ public class ProfileManager {
                     p.equippedPersonalise.put(Integer.parseInt(pairMatcher.group(1)), Integer.parseInt(pairMatcher.group(2)));
                 }
             }
+
+            m = Pattern.compile("\"sprayId\"\\s*:\\s*(\\d+)").matcher(json);
+            if (m.find()) p.sprayId = Math.max(1, Integer.parseInt(m.group(1)));
 
             p.pvpTactical = parseSlotField(json, "pvpTactical");
             p.rpgTactical = parseSlotField(json, "rpgTactical");

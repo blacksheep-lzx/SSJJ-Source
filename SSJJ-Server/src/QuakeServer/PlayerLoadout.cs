@@ -109,6 +109,8 @@ public sealed class PlayerLoadout
         player.BurstShotsRemaining = 0;
         player.BurstNextShotTime = 0;
         player.PendingPostThrowSwitchTime = 0;
+        player.GrenadePullState = 0;
+        player.GrenadeThrowPending = false;
         player.RecoilRunUpMax = false;
         player.PunchYaw = 0f;
         player.PunchPitch = 0f;

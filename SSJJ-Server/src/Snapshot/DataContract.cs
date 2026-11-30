@@ -121,6 +121,8 @@ namespace SSJJ.Server.Snapshot
         public int BurstShotsRemaining { get; set; } = 0;
         public int BurstNextShotTime { get; set; } = 0;
         public int PendingPostThrowSwitchTime { get; set; } = 0;
+        public int GrenadePullState { get; set; } = 0; // 0=none, 1=LMB, 2=RMB
+        public bool GrenadeThrowPending { get; set; } = false;
         public float BlindRemainSec { get; set; } = 0f;
         public long NextSkillTimer { get; set; } = 0;
         public long ReloadEndTime { get; set; } = 0;

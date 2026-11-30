@@ -28,6 +28,58 @@ from launch_server_client import (
 
 
 ROOT = Path(__file__).resolve().parent.parent
+CAREER_ANIM_MODELS_PATH = (
+    ROOT / "SSJJ-Server" / "Data" / "career_anim_models.json"
+    if (ROOT / "SSJJ-Server" / "Data" / "career_anim_models.json").is_file()
+    else ROOT / "runtime" / "server" / "Data" / "career_anim_models.json"
+)
+VIEWHAND_BUNDLES = frozenset({
+    "acg_paila", "acg_yiliya", "acg_yiliya_ss1", "aierya_4399", "anqila", "ares1", "assassin",
+    "attendant_summer", "axiuluo_a", "baihu", "bankx_a", "bojue", "chixia1", "chixia2",
+    "cia_girl", "cia_girl1", "ct_knight1", "ct_mask", "ct_navy", "ct_wuya", "ct_ziyan",
+    "daodangui2022", "destroyrider", "diaochan", "dieying_4399", "dj_girl", "dj_girl_t",
+    "dog_02", "feila", "geiger", "gezhe", "gezhe2", "guardian_a", "guardian_b1", "guardian_b2",
+    "hasu_a", "hasu_b1", "hellwalker", "huanling", "huanyu", "hyaena", "jiqiaoshi",
+    "jiuhudui2022", "lilith", "longnv", "longyin", "longyin_renzhe", "longyin_yh1_v3",
+    "luna", "lurker", "lvbu", "machao", "magician", "man", "matrix", "matrix_s3a",
+    "meatwoman_s3", "mechaman_ct", "mechaman_t", "mechawoman_ct", "mechawoman_t",
+    "miko", "mirage", "pandora_ct", "pandora_t", "pandoramonther_baigu", "pilot",
+    "pix_police", "pix_type2", "qinglong", "robot_tiepiren", "rouge", "rouge_card",
+    "sakura", "shengdianqishi", "shuangsha", "skating_girl", "sunshangxiang", "sybil_a",
+    "sybil_nezha", "sybil_yh1_v5", "t_mask", "t_pirate", "t_qingci", "t_xise",
+    "taikonggeji", "tqkxz_t", "woman", "xiaohongmao", "xiaoqiao", "xiya", "xiya_tlz",
+    "xiya_tlz1", "xiya_yh1_v3", "xiya_yh1_v5", "zhangfei", "zhaoyun", "zhenji",
+    "zhongjiezhe", "zhuque",
+})
+_CAREER_ANIM_CACHE: dict[str, str] | None = None
+
+
+def resolve_hand_name(career: str) -> str:
+    global _CAREER_ANIM_CACHE
+    key = (career or "").strip().lower()
+    if key in VIEWHAND_BUNDLES:
+        return key
+    if _CAREER_ANIM_CACHE is None:
+        try:
+            raw = json.loads(CAREER_ANIM_MODELS_PATH.read_text(encoding="utf-8"))
+            _CAREER_ANIM_CACHE = {str(k).strip().lower(): str(v).strip().lower() for k, v in raw.items()}
+        except Exception:
+            _CAREER_ANIM_CACHE = {}
+    anim = _CAREER_ANIM_CACHE.get(key, "")
+    if anim == "woman":
+        return "woman"
+    if anim in VIEWHAND_BUNDLES:
+        return anim
+    woman_tokens = (
+        "woman", "girl", "lady", "queen", "princess", "heroine", "rose", "luoli",
+        "pandora", "xiya", "miko", "sakura", "luna", "lurker", "lilith", "sybil",
+        "paila", "yiliya", "diaochan", "sunshangxiang", "xiaoqiao", "zhenji",
+        "xiaohongmao", "feila", "dajieda", "chixia", "aisha", "anqila", "bojue",
+        "aierya", "dieying",
+    )
+    return "woman" if any(tok in key for tok in woman_tokens) else "man"
+
+
 PROFILE_PATH = ROOT / "_work" / "lobby_host" / "user_profile.json"
 ROLES_PATH = ROOT / "_work" / "all_roles.json"
 SKINS_PATH = ROOT / "_work" / "all_skins.json"
@@ -394,7 +446,7 @@ def prepare_config(profile_path: Path, config_path: Path, template_path: Path | 
     config["race_type"] = effective_race_type
     config["career"] = career
     config["career_skin"] = career_skin or ""
-    config["hand"] = "woman" if ("woman" in career.lower() or "pandora" in career.lower() or "queen" in career.lower() or "rose" in career.lower() or "luoli" in career.lower()) else "man"
+    config["hand"] = resolve_hand_name(career)
     config["player_team"] = 2 if team_val == 2 else 1
     config["god_mode"] = False
     config.update(splash_effect_settings(profile))

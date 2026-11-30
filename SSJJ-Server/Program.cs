@@ -867,6 +867,8 @@ namespace SSJJ.Server
                             p.Fov = p.LastFov = 90;
                             p.ResumeZoom = false;
                             p.PendingPostThrowSwitchTime = 0;
+                            p.GrenadePullState = 0;
+                            p.GrenadeThrowPending = false;
                             p.BlindRemainSec = 0f;
                             if (modeCoord.IsWeaponMaster || modeCoord.IsFlyKnife)
                             {
@@ -1599,51 +1601,12 @@ namespace SSJJ.Server
 
             bool didFire = false;
             bool isMelee = p.CurrentWeapon == 3 || wDef.IsMelee;
-            bool isMeleeSecondary = isAttack2 && (isMelee || wDef.HasMeleeSecondary);
+            bool isM4Legend2 = !isMelee && wDef.AttackType == "M4a1LegendBase2";
+            bool isMeleeSecondary = !isM4Legend2 && isAttack2 && (isMelee || wDef.HasMeleeSecondary);
             if (wDef.IsThrowable && !wDef.Name.Equals("c4", StringComparison.OrdinalIgnoreCase))
             {
-                if (isAttack && p.CurrentClip > 0 && p.ShotsFired == 0 && p.ClientTime >= p.NextAttackTimer
-                    && p.ViewAnim is not (21 or 22 or 23))
-                {
-                    // BaseBombLeftFireAction: 拉环进入 21 (TORSO_GRENADE_START) -> 自动过渡 22 (TORSO_GRENADE_READLY)
-                    p.ShotsFired = 1;
-                    int startDur = tables.GetViewAnimationDuration(wDef.Name, "TORSO_GRENADE_START");
-                    if (startDur <= 0) startDur = 533;
-                    p.ViewAnim = 21;
-                    p.LeftViewAnim = 13;
-                    p.ViewAnimSpeed = 1f;
-                    p.ViewAnimRemainMs = startDur;
-                    int torsoStartDur = tables.GetTorsoAnimationDuration(p.Career, wDef, "TORSO_GRENADE_START");
-                    p.TorsoAnim = 21;
-                    p.TorsoAnimStartTime = G_Combat.CurrentServerTimeMs;
-                    p.TorsoAnimRemainMs = torsoStartDur > 0 ? torsoStartDur : startDur;
-                }
-                else if (!isAttack && p.ViewAnim == 22 && p.ShotsFired >= 1 && p.CurrentClip > 0)
-                {
-                    // BombFrameAction: 握持就绪(22)且松开左键 -> 投出并播放 23 (TORSO_GRENADE_ATTACK)
-                    p.ShotsFired = 0;
-                    p.CurrentClip = Math.Max(0, p.CurrentClip - Math.Max(1, wDef.ClipPerShot));
-                    int throwDur = tables.GetViewAnimationDuration(wDef.Name, "TORSO_GRENADE_ATTACK");
-                    if (throwDur <= 0) throwDur = 666;
-                    int raiseDur = tables.GetViewAnimationDuration(wDef.Name, "TORSO_RAISE");
-                    p.NextAttackTimer = p.ClientTime + throwDur + raiseDur;
-                    missileSys.SpawnGrenade(p, weaponName: wDef.Name, weaponType: wDef.WeaponType, physicsWorld: officialPhysics);
-                    p.ViewAnim = 23;
-                    p.LeftViewAnim = 13;
-                    p.ViewAnimSpeed = 1f;
-                    p.ViewAnimRemainMs = throwDur;
-                    int torsoThrowDur = tables.GetTorsoAnimationDuration(p.Career, wDef, "TORSO_GRENADE_ATTACK");
-                    p.TorsoAnim = 23;
-                    p.TorsoAnimStartTime = G_Combat.CurrentServerTimeMs;
-                    p.TorsoAnimRemainMs = torsoThrowDur > 0 ? torsoThrowDur : throwDur;
-                    p.CanChangeBag = false;
-                    p.Loadout?.SaveEquipped(p);
-                    if (p.CurrentClip <= 0)
-                    {
-                        p.PendingPostThrowSwitchTime = p.ClientTime + throwDur;
-                    }
-                    didFire = true;
-                }
+                didFire = CombatAnimation.StepThrowable(p, tables, wDef, rawFrameMs, isAttack, isAttack2, isShortThrow =>
+                    missileSys.SpawnGrenade(p, weaponName: wDef.Name, weaponType: wDef.WeaponType, physicsWorld: officialPhysics, isShortThrow: isShortThrow));
             }
             else if (p.BurstShotsRemaining > 0 && wDef.IsBurstFire && p.SpecialMode && !p.IsStartReload && p.ReloadEndTime == 0)
             {
@@ -1739,6 +1702,15 @@ namespace SSJJ.Server
                 }
             }
 
+            bool didM4LegendBayonet = false;
+            if (!didFire && isM4Legend2 && !p.IsStartReload && p.ReloadEndTime == 0 && !modeCoord.IsFlyKnife
+                && wpn.TryStepM4a1LegendBayonet(p, wDef, tables, isAttack2, officialPhysics, freeForAll, allEntities))
+            {
+                didFire = true;
+                didM4LegendBayonet = true;
+                p.CanChangeBag = false;
+            }
+
             // Update ballistics spread, recoil punch, ShotsFired, and sniper/rifle zoom, while keeping
             // CombatAnimation's verified 1P/3P ViewAnim/LeftViewAnim/TorsoAnim states intact.
             PlayerPredictionEngine.StepSniperZoom(p, wDef, isAttack2, didFire);
@@ -1748,7 +1720,7 @@ namespace SSJJ.Server
                 p.InvincibleTime = 0;
                 if (!wDef.IsThrowable)
                 {
-                    p.QueueEvent(isMeleeSecondary ? 11 : 1);
+                    p.QueueEvent((isMeleeSecondary || didM4LegendBayonet) ? 11 : 1);
                 }
                 int savedView = p.ViewAnim;
                 int savedViewRem = p.ViewAnimRemainMs;
@@ -1764,7 +1736,7 @@ namespace SSJJ.Server
                 bool savedDelayFire = p.DelayFire;
 
                 p.ShotsFired = Math.Max(0, savedShots - 1);
-                PlayerPredictionEngine.StepWeaponIdleAndAccuracy(p, wDef, isAttack, fired: true, isSecondary: isMeleeSecondary, skipPistolAccuracy: true);
+                PlayerPredictionEngine.StepWeaponIdleAndAccuracy(p, wDef, isAttack, fired: true, isSecondary: isMeleeSecondary || didM4LegendBayonet, skipPistolAccuracy: true);
 
                 p.ShotsFired = savedShots;
                 p.DelayFire = savedDelayFire;
@@ -1780,7 +1752,7 @@ namespace SSJJ.Server
                 p.NextSecondaryAttackTimer = savedNextSecAtk;
             }
             else if (!isAttack && (!isAttack2 || wDef.IsColt1873) && p.BurstShotsRemaining == 0
-                && !(wDef.IsThrowable && p.ShotsFired > 0))
+                && p.GrenadePullState == 0)
             {
                 PlayerPredictionEngine.StepWeaponIdleAndAccuracy(p, wDef, isAttackDown: false, fired: false, isSecondary: false);
             }
@@ -1790,7 +1762,8 @@ namespace SSJJ.Server
                 CombatAnimation.TryStartReload(p, tables, wDef, isReload);
             }
 
-            if (!isAttack && !isAttack2 && !isReload && (cmd.Buttons & ButtonConstant.Showgun) != 0
+            if (!isAttack && !isAttack2 && !isReload && p.GrenadePullState == 0
+                && (cmd.Buttons & ButtonConstant.Showgun) != 0
                 && (prevButtons & ButtonConstant.Showgun) == 0)
             {
                 PlayerPredictionEngine.TryInspectWeapon(p, wDef);

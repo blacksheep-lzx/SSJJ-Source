@@ -45,7 +45,7 @@ public sealed class G_Missile
     public IEnumerable<SceneWeaponDrop> FlyingWeapons => _activeMissiles.Select(missile => missile.Flight);
     public IEnumerable<SceneSmokeData> SmokeClouds => _smokeClouds.Select(cloud => cloud.Scene);
 
-    public void SpawnGrenade(PlayerBasicInfo thrower, float speed = 0f, string weaponName = "grenade", int weaponType = 3, OfficialPhysicsWorld? physicsWorld = null)
+    public void SpawnGrenade(PlayerBasicInfo thrower, float speed = 0f, string weaponName = "grenade", int weaponType = 3, OfficialPhysicsWorld? physicsWorld = null, bool isShortThrow = false)
     {
         if (thrower.IsDead) return;
         float yaw = thrower.ViewYaw * MathF.PI / 180f;
@@ -76,10 +76,12 @@ public sealed class G_Missile
         if (speed > 0f)
         {
             // 显式指定速度（兼容单测如 speed: 40f）
+            float effectiveSpeed = isShortThrow ? speed * 0.55f : speed;
+            float loft = isShortThrow ? 160f * 0.65f : 160f;
             velocity = new Vector3f(
-                forward.X * speed + thrower.VelX * 0.65f,
-                forward.Y * speed + thrower.VelY * 0.65f,
-                forward.Z * speed + 160f + thrower.VelZ * 0.65f);
+                forward.X * effectiveSpeed + thrower.VelX * 0.65f,
+                forward.Y * effectiveSpeed + thrower.VelY * 0.65f,
+                forward.Z * effectiveSpeed + loft + thrower.VelZ * 0.65f);
         }
         else
         {
@@ -87,6 +89,7 @@ public sealed class G_Missile
             float throwPitchDeg = Math.Clamp(thrower.ViewPitch + (90f - MathF.Abs(thrower.ViewPitch)) * (10f / 90f), -89f, 89f);
             float throwPitchRad = throwPitchDeg * MathF.PI / 180f;
             float throwSpeed = Math.Clamp((90f + throwPitchDeg) * 14.5f, 850f, 1550f);
+            if (isShortThrow) throwSpeed *= 0.55f;
             float cosTP = MathF.Cos(throwPitchRad);
             float sinTP = MathF.Sin(throwPitchRad);
             velocity = new Vector3f(

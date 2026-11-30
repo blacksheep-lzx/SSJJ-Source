@@ -30,6 +30,12 @@ internal static class CombatAnimation
             int nextState = ResolveNextViewAnimState(player, tables, out int nextDuration);
             player.ViewAnim = nextState;
             player.ViewAnimSpeed = 1f;
+            if (nextState is TORSO_GRENADE_READLY or TORSO_GRENADE_SECONDARY_READLY or TORSO_GRENADE_SPECIAL_READLY)
+            {
+                player.TorsoAnim = nextState;
+                player.TorsoAnimStartTime = G_Combat.CurrentServerTimeMs;
+                player.TorsoAnimRemainMs = 500;
+            }
             if (!HasSpecialStandAnim(player, tables))
             {
                 player.LeftViewAnim = TORSO_STAND;
@@ -150,7 +156,14 @@ internal static class CombatAnimation
             case TORSO_GRENADE_START:
                 return TORSO_GRENADE_READLY;
 
+            case TORSO_GRENADE_SECONDARY_START:
+                return TORSO_GRENADE_SECONDARY_READLY;
+
+            case TORSO_GRENADE_SPECIAL_START:
+                return TORSO_GRENADE_SPECIAL_READLY;
+
             case TORSO_GRENADE_ATTACK:
+            case TORSO_GRENADE_SECONDARY_ATTACK:
                 if (player.CurrentClip > 0 && tables != null)
                 {
                     int raiseDuration = tables.GetViewAnimationDuration(player.CurrentWeaponName, nameof(TORSO_RAISE));
@@ -211,14 +224,122 @@ internal static class CombatAnimation
         return d1 + Math.Max(0, d2);
     }
 
+    internal static bool StepThrowable(
+        PlayerBasicInfo player,
+        GameTables tables,
+        WeaponDef weapon,
+        int frameMs,
+        bool isAttack,
+        bool isAttack2,
+        Action<bool> spawnGrenade)
+    {
+        if (player.GrenadePullState == 0)
+        {
+            bool primaryPull = isAttack;
+            bool secondaryPull = !isAttack && isAttack2;
+            if ((!primaryPull && !secondaryPull) || player.CurrentClip <= 0 || player.ClientTime < player.NextAttackTimer)
+            {
+                return false;
+            }
+
+            bool hasSecondaryAnims =
+                tables.GetViewAnimationDuration(weapon.Name, nameof(TORSO_GRENADE_SECONDARY_START)) > 0
+                && tables.GetViewAnimationDuration(weapon.Name, nameof(TORSO_GRENADE_SECONDARY_ATTACK)) > 0;
+            bool useSecondaryAnim = secondaryPull && hasSecondaryAnims;
+            int startAnim = useSecondaryAnim ? TORSO_GRENADE_SECONDARY_START : TORSO_GRENADE_START;
+            string startAction = useSecondaryAnim ? nameof(TORSO_GRENADE_SECONDARY_START) : nameof(TORSO_GRENADE_START);
+            int startDur = tables.GetViewAnimationDuration(weapon.Name, startAction);
+            if (startDur <= 0) startDur = 500;
+            int torsoStartDur = tables.GetTorsoAnimationDuration(player.Career, weapon, startAction);
+            if (torsoStartDur <= 0) torsoStartDur = startDur;
+
+            // Unconditionally track RMB pull so RMB can be held and always triggers short-throw even on standard grenades lacking 135/136/137 anims.
+            player.GrenadePullState = secondaryPull ? 2 : 1;
+            player.GrenadeThrowPending = false;
+            player.ViewAnim = startAnim;
+            player.LeftViewAnim = HasSpecialStandAnim(player, tables) ? startAnim : TORSO_STAND;
+            player.ViewAnimSpeed = 1f;
+            player.LeftViewAnimSpeed = 1f;
+            player.ViewAnimRemainMs = startDur;
+            player.TorsoAnim = startAnim;
+            player.TorsoAnimStartTime = G_Combat.CurrentServerTimeMs;
+            player.TorsoAnimRemainMs = torsoStartDur;
+            return false;
+        }
+
+        bool isSecondary = player.GrenadePullState == 2;
+        if (!(isSecondary ? isAttack2 : isAttack))
+        {
+            player.GrenadeThrowPending = true;
+        }
+
+        int stepMs = Math.Max(0, (int)(frameMs * player.ViewAnimSpeed));
+        bool inReady = player.ViewAnim is TORSO_GRENADE_READLY or TORSO_GRENADE_SECONDARY_READLY or TORSO_GRENADE_SPECIAL_READLY;
+        bool finishingStart = player.ViewAnim is TORSO_GRENADE_START or TORSO_GRENADE_SECONDARY_START or TORSO_GRENADE_SPECIAL_START
+            && player.ViewAnimRemainMs <= stepMs;
+        if (!player.GrenadeThrowPending || (!inReady && !finishingStart))
+        {
+            return false;
+        }
+
+        player.GrenadePullState = 0;
+        player.GrenadeThrowPending = false;
+        if (player.CurrentClip <= 0)
+        {
+            return false;
+        }
+
+        player.CurrentClip = Math.Max(0, player.CurrentClip - Math.Max(1, weapon.ClipPerShot));
+        player.ShotsFired++;
+        player.CanChangeBag = false;
+
+        bool hasSecondaryAttackAnim = isSecondary
+            && tables.GetViewAnimationDuration(weapon.Name, nameof(TORSO_GRENADE_SECONDARY_ATTACK)) > 0;
+        int throwAnim = hasSecondaryAttackAnim ? TORSO_GRENADE_SECONDARY_ATTACK : TORSO_GRENADE_ATTACK;
+        string throwAction = hasSecondaryAttackAnim ? nameof(TORSO_GRENADE_SECONDARY_ATTACK) : nameof(TORSO_GRENADE_ATTACK);
+        int throwDur = tables.GetViewAnimationDuration(weapon.Name, throwAction);
+        if (throwDur <= 0) throwDur = 550;
+        int torsoThrowDur = tables.GetTorsoAnimationDuration(player.Career, weapon, throwAction);
+        if (torsoThrowDur <= 0) torsoThrowDur = tables.GetTorsoAnimationDuration(player.Career, weapon, "TORSO_THROW");
+        if (torsoThrowDur <= 0) torsoThrowDur = throwDur;
+        int raiseDur = tables.GetViewAnimationDuration(weapon.Name, nameof(TORSO_RAISE));
+
+        player.NextAttackTimer = player.ClientTime + throwDur + Math.Max(0, raiseDur);
+        player.Loadout?.SaveEquipped(player);
+        if (player.CurrentClip <= 0)
+        {
+            player.PendingPostThrowSwitchTime = player.ClientTime + throwDur;
+        }
+
+        spawnGrenade(isSecondary);
+
+        player.ViewAnim = throwAnim;
+        player.LeftViewAnim = HasSpecialStandAnim(player, tables) ? throwAnim : TORSO_STAND;
+        player.ViewAnimSpeed = 1f;
+        player.LeftViewAnimSpeed = 1f;
+        player.ViewAnimRemainMs = throwDur;
+        player.TorsoAnim = throwAnim;
+        player.TorsoAnimStartTime = G_Combat.CurrentServerTimeMs;
+        player.TorsoAnimRemainMs = torsoThrowDur;
+        return true;
+    }
+
     internal static void StartAttack(PlayerBasicInfo player, GameTables tables, WeaponDef weapon, bool secondary, bool isMeleeCombo = false)
     {
         int state;
         string action;
         if (secondary)
         {
-            state = TORSO_SECONDARY_ATTACK;
-            action = nameof(TORSO_SECONDARY_ATTACK);
+            if (weapon.AttackType == "Type97")
+            {
+                state = TORSO_KNIFE_ATTACK;
+                action = nameof(TORSO_KNIFE_ATTACK);
+            }
+            else
+            {
+                state = TORSO_SECONDARY_ATTACK;
+                action = nameof(TORSO_SECONDARY_ATTACK);
+            }
         }
         else if (weapon.IsMelee)
         {
@@ -272,6 +393,11 @@ internal static class CombatAnimation
             secondary ? nameof(TORSO_SECONDARY_ATTACK) : nameof(TORSO_ATTACK));
     }
 
+    internal static void StartM4a1LegendBayonetStage(PlayerBasicInfo player, GameTables tables, WeaponDef weapon, int viewState, string viewAction)
+    {
+        SetAction(player, tables, weapon, viewState, viewAction, TORSO_ATTACK, nameof(TORSO_ATTACK));
+    }
+
     internal static void TryStartReload(PlayerBasicInfo player, GameTables tables, WeaponDef weapon, bool requested)
     {
         if (weapon.IsShellByShellReload)
@@ -280,7 +406,8 @@ internal static class CombatAnimation
             return;
         }
 
-        bool blockedViewAnim = player.ViewAnim is TORSO_SECONDARY_ATTACK or TORSO_KNIFE_ATTACK or TORSO_ATTACK_RAISE;
+        bool blockedViewAnim = player.ViewAnim is TORSO_SECONDARY_ATTACK or TORSO_KNIFE_ATTACK or TORSO_ATTACK_RAISE
+            or TORSO_KNIFE_ATTACK1 or TORSO_ATTACK_RAISE1;
         if ((!requested && player.CurrentClip > 0) || weapon.IsMelee || weapon.IsThrowable
             || player.BurstShotsRemaining > 0
             || player.CurrentCarryClip == 0 || player.CurrentClip >= player.MaxClip || player.IsStartReload || player.ReloadEndTime > 0
@@ -301,6 +428,8 @@ internal static class CombatAnimation
     {
         player.IsStartReload = false;
         player.ReloadEndTime = 0;
+        player.GrenadePullState = 0;
+        player.GrenadeThrowPending = false;
         player.TorsoAnim = TORSO_RAISE;
         player.TorsoAnimStartTime = G_Combat.CurrentServerTimeMs;
         player.TorsoAnimRemainMs = tables.GetTorsoAnimationDuration(player.Career, weapon, nameof(TORSO_RAISE));
