@@ -16,6 +16,7 @@ using physics.trace;
 using physics.trace.collisionFilter;
 using share;
 using share.constant;
+using SSJJ.Server.Config;
 using SSJJ.Server.NativeEngine;
 using SSJJ.Server.Snapshot;
 using wizardengine;
@@ -116,6 +117,42 @@ namespace SSJJ.Server.Physics
         public override void Dispose() { }
     }
 
+    internal sealed class ServerPlayerCollisionFilter : AbstractCollidableFilter
+    {
+        public override bool Exclude(IPyEntity entity)
+        {
+            if (base.Exclude(entity)) return true;
+            return entity is ServerPlayerPhysicsAdapter adapter && adapter.Dead;
+        }
+    }
+
+    internal sealed class ServerCollisionFilterFactory : ICollisionFilterFactoryProxy
+    {
+        public static readonly ServerCollisionFilterFactory Instance = new ServerCollisionFilterFactory();
+        private readonly ServerPlayerCollisionFilter _filter = new ServerPlayerCollisionFilter();
+
+        public AbstractCollidableFilter GetTraceFilter(IPyEntity entity, MoveClip clip) => _filter;
+
+        public AbstractCollidableFilter GetDefineTraceFilter(MoveClip clip, IPyEntity selfEntity) => _filter;
+    }
+
+    internal sealed class ServerWeEntityMove(WeScene scene, IPyEntityManager entityManager, IPyTrace trace)
+        : WeEntityMove(scene, entityManager, trace)
+    {
+        private sealed class EmptyContactResponse : IEngineEntityMoveContactResponse
+        {
+            public bool OnWalkMoveContact(IPyEntity entity, int entityId) => false;
+            public bool OnAirMoveContact(IPyEntity entity, int entityId) => false;
+        }
+
+        private readonly IEngineEntityMoveContactResponse _contactResponse = new EmptyContactResponse();
+
+        protected override AbstractCollidableFilter GetDefineTraceFilter(MoveClip clip, IPyEntity selfEntity) =>
+            ServerCollisionFilterFactory.Instance.GetDefineTraceFilter(clip, selfEntity);
+
+        public override IEngineEntityMoveContactResponse GetMoveContactResponse() => _contactResponse;
+    }
+
     public sealed class ServerWeEngineHandler : DefaultWeEngineHandler
     {
         private readonly List<IPyEntity> _players = new List<IPyEntity>();
@@ -144,6 +181,9 @@ namespace SSJJ.Server.Physics
 
         public override WeTrace CreateTrace(WeScene scene, IPyEntityManager entityManager, EngineProfiler profiler) =>
             new ServerWeTrace(scene, entityManager, profiler, _players);
+
+        public override WeEntityMove CreateEntityMove(WeScene scene, IPyEntityManager entityManager, IPyTrace trace) =>
+            new ServerWeEntityMove(scene, entityManager, trace);
 
         public override IPyWorld CreateWorld(IPyTrace trace, IPyClipMap clipMap, ISceneMoveData moveData) =>
             new ServerWeWorld(clipMap, trace, moveData);
@@ -458,9 +498,7 @@ namespace SSJJ.Server.Physics
                     return false;
                 }
 
-                float[]? seed = mapId == 100001
-                    ? new float[] { -4392f, -4944f, -3319f }
-                    : null;
+                float[]? seed = BspMapData.GetObfuscatorSeed(mapId);
                 _handler = new ServerWeEngineHandler(seed);
                 _weEngine = new WeEngine(_handler);
                 var clipMap = new DefaultPyClipMap();

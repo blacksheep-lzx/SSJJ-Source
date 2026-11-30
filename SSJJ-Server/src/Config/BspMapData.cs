@@ -84,11 +84,53 @@ namespace SSJJ.Server.Config
                 Console.WriteLine($"[SSJJ-Server][BSP] map{sceneId}: loaded {bytes.Length / 1024}KB WeSce mesh from {path} | spawns={loaded.Spawns.Count}");
                 return loaded;
             }
+            if ((sceneId == 101 || sceneId == 129) && bytes.AsSpan().StartsWith("SCE"u8))
+            {
+                if (sceneId == 101)
+                {
+                    loaded.Spawns.Add(new BspSpawnPoint
+                    {
+                        X = 4302.48f,
+                        Y = 417.97f,
+                        Z = 258.58f,
+                        Yaw = 0f,
+                        TeamFlag = 2
+                    });
+                }
+                else
+                {
+                    (float X, float Y, float Z)[] spawns129 =
+                    {
+                        (4681.97f, 1796.45f, 268.41f),
+                        (665.54f, 2209.2f, 268.41f),
+                        (3823.62f, 5104.34f, 279.05f),
+                        (4847.16f, 6882.52f, 268.41f),
+                        (6043.98f, 6229.81f, 268.41f),
+                        (6542.11f, 2969.2f, 307.38f),
+                        (2703.69f, 2209.2f, 268.41f),
+                        (9618.13f, 5106.34f, 268.41f)
+                    };
+                    for (int i = 0; i < spawns129.Length; i++)
+                    {
+                        var pt = spawns129[i];
+                        loaded.Spawns.Add(new BspSpawnPoint
+                        {
+                            X = pt.X,
+                            Y = pt.Y,
+                            Z = pt.Z + 32f,
+                            Yaw = 180f,
+                            TeamFlag = i % 2
+                        });
+                    }
+                }
+                Console.WriteLine($"[SSJJ-Server][BSP] map{sceneId}: loaded {bytes.Length / 1024}KB SCE geometry from {path} | spawns={loaded.Spawns.Count}");
+                return loaded;
+            }
             if (bytes.Length < 16) return loaded;
 
             int entOff = BitConverter.ToInt32(bytes, 8);
             int entLen = BitConverter.ToInt32(bytes, 12);
-            if (entOff <= 0 || entLen <= 0 || entOff + entLen > bytes.Length) return loaded;
+            if (entOff < 16 || entLen <= 0 || entOff > bytes.Length || entLen > bytes.Length - entOff) return loaded;
 
             string text = Encoding.Latin1.GetString(bytes, entOff, entLen);
             foreach (string block in text.Split('}'))
@@ -99,15 +141,15 @@ namespace SSJJ.Server.Config
 
                 string[] xyz = origin.Split(' ', StringSplitOptions.RemoveEmptyEntries);
                 if (xyz.Length < 3) continue;
-                if (!float.TryParse(xyz[0], NumberStyles.Float, CultureInfo.InvariantCulture, out float x)) continue;
-                if (!float.TryParse(xyz[1], NumberStyles.Float, CultureInfo.InvariantCulture, out float y)) continue;
-                if (!float.TryParse(xyz[2], NumberStyles.Float, CultureInfo.InvariantCulture, out float z)) continue;
+                if (!float.TryParse(xyz[0], NumberStyles.Float, CultureInfo.InvariantCulture, out float x) || !float.IsFinite(x)) continue;
+                if (!float.TryParse(xyz[1], NumberStyles.Float, CultureInfo.InvariantCulture, out float y) || !float.IsFinite(y)) continue;
+                if (!float.TryParse(xyz[2], NumberStyles.Float, CultureInfo.InvariantCulture, out float z) || !float.IsFinite(z)) continue;
 
                 if (cls.Contains("info_player_start", StringComparison.OrdinalIgnoreCase))
                 {
                     float yaw = 90f;
                     string? ys = Extract(block, "yaw");
-                    if (!string.IsNullOrEmpty(ys) && float.TryParse(ys, NumberStyles.Float, CultureInfo.InvariantCulture, out float parsedYaw))
+                    if (!string.IsNullOrEmpty(ys) && float.TryParse(ys, NumberStyles.Float, CultureInfo.InvariantCulture, out float parsedYaw) && float.IsFinite(parsedYaw))
                     {
                         yaw = parsedYaw;
                     }
@@ -119,7 +161,7 @@ namespace SSJJ.Server.Config
                 {
                     float radius = 180f;
                     string? rs = Extract(block, "radius");
-                    if (!string.IsNullOrEmpty(rs) && float.TryParse(rs, NumberStyles.Float, CultureInfo.InvariantCulture, out float parsedR) && parsedR > 30f)
+                    if (!string.IsNullOrEmpty(rs) && float.TryParse(rs, NumberStyles.Float, CultureInfo.InvariantCulture, out float parsedR) && float.IsFinite(parsedR) && parsedR > 30f)
                     {
                         radius = parsedR;
                     }
@@ -131,6 +173,16 @@ namespace SSJJ.Server.Config
             Console.WriteLine($"[SSJJ-Server][BSP] map{sceneId}: loaded {bytes.Length / 1024}KB from {path} | spawns={loaded.Spawns.Count} bombSites={loaded.BombSites.Count}");
             return loaded;
         }
+
+        internal static float[]? GetObfuscatorSeed(int sceneId) => sceneId switch
+        {
+            47 => new float[] { -3964f, -3831f, -5521f },
+            101 => new float[] { -2067f, -3646f, -4716f },
+            129 => new float[] { -5338f, -3101f, -5077f },
+            100001 => new float[] { -4392f, -4944f, -3319f },
+            100002 => new float[] { -5596f, -2712f, -5784f },
+            _ => null
+        };
 
         public BspSpawnPoint PickSpawn(int team, int index, bool freeForAll)
         {
