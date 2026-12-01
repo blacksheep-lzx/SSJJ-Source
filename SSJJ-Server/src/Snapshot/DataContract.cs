@@ -21,8 +21,10 @@ namespace SSJJ.Server.Snapshot
         public string HandName { get; set; } = "man";
         public int Hp { get; set; } = 100;
         public int MaxHp { get; set; } = 100;
+        internal int ExtraLife;
         public int BioWeaponEntityId { get; set; }
         public int? BioRespawnRemainingMs { get; set; }
+        internal bool IsCapturedInfected;
         public int Zhuangjia { get; set; } = 100; // 护甲值
         public int Hudun { get; set; } = 0;       // 护盾值
         public bool IsDead { get; set; } = false;
@@ -213,6 +215,7 @@ namespace SSJJ.Server.Snapshot
         public float AttackerX { get; set; }
         public float AttackerY { get; set; }
         public float AttackerZ { get; set; }
+        public Vector3f? VictimDamagePosition { get; set; }
     }
 
     /// <summary>

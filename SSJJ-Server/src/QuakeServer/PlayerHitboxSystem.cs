@@ -341,6 +341,18 @@ public static class PlayerHitboxSystem
             var parsed = JsonSerializer.Deserialize<Dictionary<string, RigJson>>(File.ReadAllText(foundPath));
             if (parsed == null) return result;
 
+            string dir = Path.GetDirectoryName(foundPath) ?? "";
+            string capturedPath = Path.Combine(dir, "player_hitboxes_captured.json");
+            if (File.Exists(capturedPath))
+            {
+                var captured = JsonSerializer.Deserialize<Dictionary<string, RigJson>>(File.ReadAllText(capturedPath));
+                if (captured != null)
+                {
+                    foreach (var kv in captured)
+                        parsed.TryAdd(kv.Key, kv.Value);
+                }
+            }
+
             foreach (var (key, rigData) in parsed)
             {
                 if (rigData.rig == null || rigData.hitboxes == null || rigData.rig.Count == 0) continue;

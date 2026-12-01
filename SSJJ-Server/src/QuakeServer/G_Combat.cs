@@ -112,7 +112,8 @@ namespace SSJJ.Server.QuakeServer
                 WeaponName = weaponName,
                 AttackerX = attacker?.PosX ?? target.PosX,
                 AttackerY = attacker?.PosY ?? target.PosY,
-                AttackerZ = attacker?.PosZ ?? target.PosZ
+                AttackerZ = attacker?.PosZ ?? target.PosZ,
+                VictimDamagePosition = new(target.PosX, target.PosY, target.PosZ + target.ViewHeight)
             };
             OnHitConfirmed?.Invoke(hitEvt);
 

@@ -34,11 +34,6 @@ namespace SSJJ.Server
                 return 2;
             }
             bool multiplayer = cfg.MaxHumanPlayers > 1 && !cfg.Headless;
-            if (multiplayer && cfg.EffectiveRaceType is not (2 or 3 or 4 or 5 or 6 or 12 or 14 or 15 or 16 or 17 or 19 or 26 or 28 or 31 or 33 or 64 or 65 or 68 or 69 or 74 or 2003 or 2019 or 2041 or 10001))
-            {
-                Console.Error.WriteLine($"[SSJJ-Server] Unsupported multiplayer race_type={cfg.EffectiveRaceType}.");
-                return 2;
-            }
 
             if (ServerConfig.IsBiohazard(cfg.EffectiveRaceType) && cfg.Biohazard?.IsValid != true)
             {
@@ -60,7 +55,21 @@ namespace SSJJ.Server
             var tables = new GameTables();
             tables.Load(cfg.ProjectRoot);
 
-            var bsp = BspMapData.Load(cfg.MapId, cfg.BattleClientDir);
+            BspMapData bsp;
+            try
+            {
+                bsp = BspMapData.Load(cfg.MapId, cfg.BattleClientDir, cfg.ProjectRoot);
+            }
+            catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException)
+            {
+                Console.Error.WriteLine($"[SSJJ-Server] Cannot read BSP for map{cfg.MapId}: {ex.Message}");
+                return 2;
+            }
+            if (cfg.MapId != 999999989 && bsp.RawBspBytes != null && bsp.GetLaunchError(cfg.EffectiveRaceType) is { } bspError)
+            {
+                Console.Error.WriteLine($"[SSJJ-Server] {bspError}");
+                return 2;
+            }
             string[] clipCandidates =
             {
                 System.IO.Path.Combine(AppContext.BaseDirectory, "Data", "Maps", $"map{cfg.MapId}_clip.json"),
@@ -83,13 +92,44 @@ namespace SSJJ.Server
                 return 0;
             }
 
+            JumpPractice? practice = null;
+            if (cfg.JumpPractice)
+            {
+                if (!weReady || cfg.Headless || cfg.AllyBots != 0 || cfg.EnemyBots != 0
+                    || !System.Net.IPAddress.IsLoopback(BindPolicy.Resolve()))
+                {
+                    Console.Error.WriteLine("[SSJJ-Server] Jump practice requires the native course, zero bots and a local client connection.");
+                    return 2;
+                }
+                try
+                {
+                    practice = JumpPractice.Load(System.IO.Path.Combine(AppContext.BaseDirectory, "Data", $"jump_practice_{cfg.MapId}.json"), cfg.MapId);
+                }
+                catch (Exception ex) when (ex is System.IO.IOException or System.IO.InvalidDataException or System.Text.Json.JsonException)
+                {
+                    Console.Error.WriteLine($"[SSJJ-Server] Jump practice layout: {ex.Message}");
+                    return 2;
+                }
+            }
+
             G_Combat.GodModeEnabled = cfg.GodMode;
 
             int raceType = cfg.EffectiveRaceType;
+            var parkour = raceType == 30 ? new ParkourRun() : null;
+            if (parkour != null && !weReady)
+            {
+                Console.Error.WriteLine("[SSJJ-Server] map101 parkour requires the original SCE collision mesh.");
+                return 2;
+            }
             bool freeForAll = ServerConfig.IsFreeForAll(raceType);
-            bool meleeOnly = ServerConfig.IsMeleeOnly(raceType);
+            bool meleeOnly = cfg.MeleeOnly;
             bool isPve = ServerConfig.IsPve(raceType);
-            bool canChangeBagAtSpawn = !isPve && raceType is not (64 or 74);
+            if (isPve && !weReady)
+            {
+                Console.Error.WriteLine("[SSJJ-Server] PvE requires native collision for the selected scene.");
+                return 2;
+            }
+            bool canChangeBagAtSpawn = raceType is not (9 or 30 or 64 or 74);
             var weaponDrops = !cfg.Headless && raceType is (2 or 3 or 4 or 5 or 12 or 2003) ? new WeaponDropSystem(tables) : null;
 
             var botDirector = new BotDirector(cfg, tables, bsp, officialPhysics);
@@ -109,7 +149,7 @@ namespace SSJJ.Server
                 });
             }
 
-            var skillSystem = new SkillAndVfxSystem(tables, officialPhysics);
+            var skillSystem = new SkillAndVfxSystem(tables, officialPhysics, raceType);
             var allEntities = new List<PlayerBasicInfo>();
             foreach (var b in botDirector.Agents)
             {
@@ -118,11 +158,12 @@ namespace SSJJ.Server
             }
 
             var modeCoord = new ModeCoordinator(cfg, tables, bsp, officialPhysics);
+            officialPhysics.Industrial = modeCoord.Industrial;
             if (modeCoord.Biohazard != null)
             {
                 foreach (var agent in botDirector.Agents)
                 {
-                    agent.Team = agent.Snap.Team = BiohazardRound.HumanTeam;
+                    agent.Team = agent.Snap.Team = modeCoord.Biohazard.HumanSide;
                     officialPhysics.SetTeam(agent.Id, agent.Team);
                 }
             }
@@ -133,7 +174,7 @@ namespace SSJJ.Server
             if (cfg.Headless)
             {
                 long offlineCid = cfg.CharId > 0 ? cfg.CharId : 1000200072528L;
-                int offlineTeam = modeCoord.Biohazard != null ? BiohazardRound.HumanTeam : cfg.PlayerTeam;
+                int offlineTeam = modeCoord.Biohazard?.HumanSide ?? cfg.PlayerTeam;
                 offlineHuman = CreateHuman(
                     cfg, tables, bsp, officialPhysics, skillSystem, modeCoord,
                     playerId: 1, team: offlineTeam, characterId: offlineCid, session: null,
@@ -148,12 +189,25 @@ namespace SSJJ.Server
             var tcp = new TcpBattleGateway(cfg, cfg.TcpPort, null, tables,
                 botDirector.Agents.Select(bot => bot.Snap.Career).ToArray(),
                 sessions: sessions);
+            tcp.IsWarmupActive = () => modeCoord.IsWarmup;
+            tcp.GetRemainingSectionTimeMs = () => modeCoord.RemainingSectionTimeMs;
             var udp = new UdpSyncGateway(sessions, cfg.UdpPort);
 
             var bioDamageScores = new Dictionary<int, (long Damage, int Remainder)>();
+            var bioVariantUntil = new Dictionary<int, int>();
+            var bioCooldownUntil = new Dictionary<int, int>();
             var bioHumanRoles = new Dictionary<PlayerBasicInfo, (string Career, string Skin, string Hand, int Bag, int Slot, string Weapon, string WeaponSkin)>();
 
             var pendingHits = new ConcurrentQueue<HitEventData>();
+            if (modeCoord.Industrial is { } industrial)
+            {
+                industrial.WallHit += hit =>
+                {
+                    pendingHits.Enqueue(hit);
+                    var recipient = tcp.Sessions.Snapshot().FirstOrDefault(s => s.IsSpawned && s.PlayerId == hit.AttackerId);
+                    if (recipient != null) tcp.SendHitPlayer(recipient);
+                };
+            }
             var pendingExplosions = new ConcurrentQueue<GrenadeExplosionEventData>();
             var positionHistory = multiplayer ? new PlayerPositionHistory() : null;
             var missileSys = new G_Missile();
@@ -224,6 +278,18 @@ namespace SSJJ.Server
                 tcp.BroadcastScoreBoard(allEntities);
             }
 
+            void SendBioRoleOptions(PlayerBasicInfo player, bool initialCooldown)
+            {
+                if (modeCoord.Biohazard?.UsesCapturedRules != true || !BiohazardRound.IsInfected(player)
+                    || !humans.TryGetValue(player.Id, out var human) || human.Session is not { } session) return;
+                int careerIndex = Array.IndexOf(BiohazardRound.VariantCareers, player.Career);
+                tcp.SendBioCooldown(session, player, initialCooldown ? 12000 : 0);
+                tcp.SendBioVariant(session, Math.Max(1, careerIndex + 1));
+                bioVariantUntil[player.Id] = G_Combat.CurrentServerTimeMs + 6000;
+                if (initialCooldown && player.Career != "petrified")
+                    bioCooldownUntil[player.Id] = G_Combat.CurrentServerTimeMs + 12000;
+            }
+
             void RecordHumanRole(PlayerBasicInfo p) => bioHumanRoles[p] =
                 (p.Career, p.CareerSkin, p.HandName, p.CurrentBagId, p.CurrentWeapon, p.CurrentWeaponName, p.CurrentWeaponSkinName);
 
@@ -236,6 +302,7 @@ namespace SSJJ.Server
                 p.Zhuangjia = infected ? 0 : 100;
                 p.Hudun = 0;
                 p.LifeBarSeq++;
+                p.InvincibleTime = 3000;
                 p.BioRespawnRemainingMs = null;
                 p.PosX = spawn.X; p.PosY = spawn.Y; p.PosZ = z;
                 p.ViewYaw = p.MoveYaw = spawn.Yaw;
@@ -256,11 +323,108 @@ namespace SSJJ.Server
                 officialPhysics.SetPlayerDead(p.Id, false);
             }
 
+            void RespawnHumanAtSpawn(HumanRuntime human, int spawnIdx)
+            {
+                var p = human.Player;
+                var sp = bsp.PickSpawn(p.Team, spawnIdx, freeForAll);
+                float rx = sp.X, ry = sp.Y, rz = sp.Z;
+                if (weReady && officialPhysics.SampleGround(rx, ry, rz, out float g)) rz = g + 2f;
+                G_Combat.ResetSpawnAnimation(p);
+                p.Hp = p.MaxHp;
+                p.Zhuangjia = 100;
+                p.Hudun = 0;
+                p.InvincibleTime = modeCoord.HasSpawnProtection ? G_Combat.SpawnInvincibleMs : 0;
+                p.LifeBarSeq++;
+                p.CanChangeBag = canChangeBagAtSpawn;
+                human.LoadoutBounds = bsp.GetLoadoutBounds(sp, rz, freeForAll);
+                p.PosX = rx; p.PosY = ry; p.PosZ = rz;
+                p.VelX = 0f; p.VelY = 0f; p.VelZ = 0f;
+                p.Velocity2D = 0f; p.Moving = false; p.OnGround = true;
+                p.DuckState = 3; p.DuckTime = 0; p.ViewHeight = 150f;
+                p.Stamina = 0f; p.PlayerStateFlag = 0; p.StateFlag = 0; p.GroundEntityNum = -1;
+                p.ViewYaw = p.MoveYaw = sp.Yaw;
+                p.PunchYaw = p.PunchPitch = p.DecayTime = 0;
+                p.RecoilRunUpMax = false;
+                p.Fov = p.LastFov = 90;
+                p.ResumeZoom = false;
+                p.PendingPostThrowSwitchTime = 0;
+                p.GrenadePullState = 0;
+                p.GrenadeThrowPending = false;
+                p.BlindRemainSec = 0f;
+                if (modeCoord.IsWeaponMaster || modeCoord.IsFlyKnife)
+                {
+                    var curDef = tables.GetWeapon(p.CurrentWeaponName);
+                    p.MaxClip = curDef.MaxClip;
+                    p.CurrentClip = curDef.MaxClip;
+                    p.CurrentCarryClip = curDef.MaxCarryClip;
+                    p.IsStartReload = false;
+                    p.ReloadEndTime = 0;
+                }
+                else
+                {
+                    var respawnBags = cfg.GetHumanBags(p.CharacterId);
+                    int preferredBag = p.CurrentBagId > 0 ? p.CurrentBagId : cfg.GetHumanActiveBag(p.CharacterId);
+                    int activeBag = Math.Clamp(preferredBag, 1, respawnBags.Count);
+                    var bagCfg = respawnBags[activeBag - 1];
+                    int slot = meleeOnly ? 3 : 1;
+                    string wName = tables.ResolveWeaponName(bagCfg.GetSlotWeapon(slot), p.Team);
+                    if (string.IsNullOrWhiteSpace(wName)) wName = meleeOnly ? "dagger" : "m4a1";
+                    string wSkin = bagCfg.GetSlotSkin(slot);
+                    var wDef = tables.GetWeapon(wName);
+                    var newLoadout = new PlayerLoadout(respawnBags, tables, p.Team);
+                    p.Loadout = newLoadout;
+                    human.Loadout = newLoadout;
+                    if (!newLoadout.Switch(p, activeBag, slot, slot, slot, tables, playRaise: false, savePrevious: false))
+                    {
+                        PlayerLoadout.Equip(p, activeBag, slot, slot, CarriedWeapon.FromConfig(wName, wSkin, wDef), wDef, tables, playRaise: false);
+                    }
+                }
+                modeCoord.KingOfGun?.Equip(p, playRaise: false);
+                skillSystem.ResetPlayer(p);
+                if (human.Session is { } session) modeCoord.KingOfGun?.SendRifleChoices(tcp, session);
+                human.Physics.Position = new Vector3f(rx, ry, rz);
+                human.Physics.Velocity = new Vector3f(0f, 0f, 0f);
+                officialPhysics.SetPlayerPosition(p.Id, rx, ry, rz);
+                officialPhysics.SetPlayerDead(p.Id, false);
+                human.LifeDamageDealt.Clear();
+            }
+
+            void ResetHumansAfterWarmup()
+            {
+                int t1 = 0, t2 = 0;
+                foreach (var h in humans.Values)
+                {
+                    int idx = freeForAll ? (t1++) : (h.Player.Team == 1 ? t1++ : t2++);
+                    RespawnHumanAtSpawn(h, idx);
+                }
+            }
+
+            var roundRevives = new Dictionary<int, int>();
+            void ReviveBladePlayer(PlayerBasicInfo actor, PlayerBasicInfo target)
+            {
+                if (humans.TryGetValue(target.Id, out var human))
+                {
+                    var corpse = new BspSpawnPoint { X = target.PosX, Y = target.PosY, Z = target.PosZ, Yaw = target.ViewYaw };
+                    ResetBioHumanAtSpawn(human, corpse, infected: false);
+                    if (human.Session is { } session) tcp.SendTo(session, 21, new ResetYawData { Yaw = target.ViewYaw, Pitch = 0 });
+                }
+                else if (botDirector.FindBot(target.Id) is { } bot)
+                {
+                    bot.Respawn(target.PosX, target.PosY, target.PosZ, target.ViewYaw);
+                    officialPhysics.SetPlayerDead(target.Id, false);
+                }
+                roundRevives[actor.Id] = roundRevives.GetValueOrDefault(actor.Id) + 1;
+            }
+
             void ResetBioRound()
             {
+                bioVariantUntil.Clear();
+                bioCooldownUntil.Clear();
+                bioDamageScores.Clear();
                 foreach (var player in allEntities)
                 {
-                    player.Team = BiohazardRound.HumanTeam;
+                    player.Team = modeCoord.Biohazard!.HumanSide;
+                    player.IsCapturedInfected = false;
                     player.BioWeaponEntityId = 0;
                     player.BioRespawnRemainingMs = null;
                     if (bioHumanRoles.Remove(player, out var role))
@@ -279,6 +443,12 @@ namespace SSJJ.Server
                         ResetBioHumanAtSpawn(human, spawn, infected: false);
                     }
                     ApplyBioRoleToPhysics(player);
+                    if (modeCoord.Biohazard.UsesCapturedRules && humans.TryGetValue(player.Id, out var resetHuman) && resetHuman.Session is { } session)
+                    {
+                        tcp.SendTo(session, 26, new IntData { Data = 0 });
+                        tcp.SendTo(session, 27, new SkillInfoData { Id = player.Id, SkillName = 0, Type = -1, CdTime = 0, CurrentCdTime = 0, Kind = 0 });
+                        tcp.SendBioLvUp(player.Id, 0, 0, deadLvUp: false);
+                    }
                 }
                 tcp.BroadcastScoreBoard(allEntities);
             }
@@ -289,21 +459,11 @@ namespace SSJJ.Server
 
             void SendMvp()
             {
-                var mvp = new LastMvpData();
-                if (Leader(roundDamage) is { } damage)
-                {
-                    mvp.DamagePlayerName = damage.PlayerName;
-                    mvp.DamageData = roundDamage[damage.Id];
-                }
-                if (Leader(roundKills) is { } kills)
-                {
-                    mvp.KillPlayerName = kills.PlayerName;
-                    mvp.KillData = roundKills[kills.Id];
-                }
-                tcp.BroadcastLastMvp(mvp);
+                tcp.BroadcastLastMvp(ModeCoordinator.BuildRoundMvp(allEntities, roundDamage, roundKills, roundRevives));
                 assists.Clear();
                 roundDamage.Clear();
                 roundKills.Clear();
+                roundRevives.Clear();
                 streak.Clear();
                 firstBloodAwarded = false;
                 foreach (var human in humans.Values) human.LifeDamageDealt.Clear();
@@ -311,6 +471,11 @@ namespace SSJJ.Server
 
             modeCoord.OnRoundEnded += SendMvp;
             modeCoord.OnRoundEnded += missileSys.Clear;
+            modeCoord.OnRoundEnded += () =>
+            {
+                foreach (var entity in allEntities)
+                    skillSystem.ClearRoundEffects(entity, tcp);
+            };
             modeCoord.OnExplodeRoundStarted += () =>
             {
                 if (weaponDrops != null)
@@ -337,11 +502,16 @@ namespace SSJJ.Server
                 if (!humans.TryGetValue(session.PlayerId, out var removed) || removed.Session != session) return;
                 humans.Remove(session.PlayerId);
                 var player = removed.Player;
+                practice?.Remove(player.Id);
+                parkour?.Remove(player.Id);
                 allEntities.Remove(player);
                 modeCoord.OnHumanRemoved(player, tcp);
+                modeCoord.KingOfGun?.PublishLeader(tcp, allEntities);
                 modeCoord.Biohazard?.RemovePlayer(player);
                 bioHumanRoles.Remove(player);
                 bioDamageScores.Remove(player.Id);
+                bioVariantUntil.Remove(player.Id);
+                bioCooldownUntil.Remove(player.Id);
                 weaponDrops?.ReleaseOwner(player);
                 positionHistory?.RemovePlayer(player.Id);
                 officialPhysics.UnregisterEntity(session.PlayerId);
@@ -350,6 +520,7 @@ namespace SSJJ.Server
                 assists.RemovePlayer(player.Id);
                 roundDamage.Remove(player.Id);
                 roundKills.Remove(player.Id);
+                roundRevives.Remove(player.Id);
                 bestStreak.Remove(player.Id);
                 streak.Remove(player.Id);
                 foreach (var other in humans.Values) other.LifeDamageDealt.Remove(player.Id);
@@ -378,11 +549,17 @@ namespace SSJJ.Server
             {
                 rosterChanges.Enqueue(() =>
                 {
-                    if (!humans.TryGetValue(session.PlayerId, out var viewer)) return;
-                    var target = allEntities.Find(e => e.Id == targetId && !e.IsDead && (freeForAll || e.Team == viewer.Player.Team));
+                    if (!humans.TryGetValue(session.PlayerId, out var viewer) && !session.IsObserver) return;
+                    var target = allEntities.Find(e => e.Id == targetId && !e.IsDead && (session.IsObserver || freeForAll || e.Team == viewer!.Player.Team));
                     if (target == null) return;
+                    if (session.IsObserver)
+                    {
+                        if (Interlocked.Exchange(ref session.ObserverTargetId, target.Id) != target.Id)
+                            tcp.SendTo(session, 30, BuildObserverInfo(target));
+                        return;
+                    }
                     Volatile.Write(ref session.ObserverTargetId, target.Id);
-                    if (viewer.LastObserverTargetId != target.Id)
+                    if (viewer!.LastObserverTargetId != target.Id)
                     {
                         viewer.LastObserverTargetId = target.Id;
                         tcp.SendTo(session, 30, BuildObserverInfo(target));
@@ -401,10 +578,21 @@ namespace SSJJ.Server
                         RemoveHuman(prior.Session!);
                     }
 
+                    if (session.IsObserver)
+                    {
+                        foreach (var entity in allEntities)
+                        {
+                            long cid = entity.IsBot ? 100000L + entity.Id : entity.CharacterId;
+                            SendRosterEntry(tcp, session, entity, cid, entity.IsBot, 3000, false, BuildObserverInfo);
+                        }
+                        tcp.BroadcastScoreBoard(allEntities);
+                        return;
+                    }
+
                     var existingHumanSnaps = new List<PlayerBasicInfo>(humans.Count);
                     foreach (var existing in humans.Values) existingHumanSnaps.Add(existing.Player);
 
-                    int humanTeam = modeCoord.Biohazard != null ? BiohazardRound.HumanTeam : session.Team;
+                    int humanTeam = modeCoord.Biohazard?.HumanSide ?? session.Team;
                     var joining = CreateHuman(
                         cfg, tables, bsp, officialPhysics, skillSystem, modeCoord,
                         playerId: session.PlayerId, team: humanTeam, characterId: session.CharacterId, session: session,
@@ -418,7 +606,7 @@ namespace SSJJ.Server
 
                     modeCoord.InitializeJoiningHuman(joining.Player, existingHumanSnaps);
 
-                    int reliveMs = modeCoord.IsPve ? 1000
+                    int reliveMs = modeCoord.IsPve ? ServerConfig.PveReliveMs(raceType)
                         : modeCoord.IsExplode ? 0
                         : modeCoord.Biohazard != null ? cfg.Biohazard!.RespawnMs : 3000;
                     foreach (var existing in humans.Values)
@@ -433,26 +621,34 @@ namespace SSJJ.Server
                     {
                         SendRosterEntry(tcp, session, b.Snap, 100000L + b.Id, isBot: true, reliveMs, modeCoord.IsPve, BuildObserverInfo);
                     }
+                    foreach (var observerSeat in tcp.Sessions.Snapshot().Where(s => s.IsSpawned && s.IsObserver))
+                        SendRosterEntry(tcp, observerSeat, joining.Player, joining.Player.CharacterId, false, reliveMs, false, BuildObserverInfo);
                     tcp.SendTo(session, 30, BuildObserverInfo(joining.Player));
 
                     humans[session.PlayerId] = joining;
                     allEntities.Add(joining.Player);
 
-                    if (modeCoord.IsPve)
+                    var allHumanSnaps = humans.Values.Select(h => h.Player).ToList();
+                    if (!modeCoord.CheckAndTransitionWarmup(allEntities, allHumanSnaps, botDirector, tcp, ResetHumansAfterWarmup))
                     {
-                        tcp.BroadcastPveScore(modeCoord.PveStageRemaining, modeCoord.WinScore, modeCoord.PveStage);
+                        if (modeCoord.IsPve)
+                        {
+                            tcp.BroadcastPveScore(modeCoord.PveStageRemaining, modeCoord.PveWinStage, modeCoord.PveStage);
+                        }
+                        else
+                        {
+                            tcp.BroadcastTeamScore(modeCoord.Team1Score, modeCoord.Team2Score, modeCoord.WinScore, modeCoord.Team1Kills, modeCoord.Team2Kills);
+                        }
+                        tcp.BroadcastScoreBoard(allEntities);
                     }
-                    else
-                    {
-                        tcp.BroadcastTeamScore(modeCoord.Team1Score, modeCoord.Team2Score, modeCoord.WinScore, modeCoord.Team1Kills, modeCoord.Team2Kills);
-                    }
-                    tcp.BroadcastScoreBoard(allEntities);
-                    Console.WriteLine($"[SSJJ-Server] Human P{joining.Player.Id} ({joining.Player.PlayerName}, T{joining.Player.Team}, cid={joining.Player.CharacterId}, bag={joining.Player.CurrentBagId}, wpn={joining.Player.CurrentWeaponName}) entered arena.");
+                    modeCoord.KingOfGun?.SendInitial(tcp, session, joining.Player, allEntities);
+                    parkour?.Join(tcp, session, G_Combat.CurrentServerTimeMs);
+                    Console.WriteLine($"[SSJJ-Server] Human P{joining.Player.Id} ({joining.Player.PlayerName}, T{joining.Player.Team}, cid={joining.Player.CharacterId}, bag={joining.Player.CurrentBagId}, wpn={joining.Player.CurrentWeaponName}, warmup={modeCoord.IsWarmup}) entered arena.");
                 });
             };
             tcp.OnPveGameWinReceived += () =>
             {
-                if (modeCoord.IsPve)
+                if (modeCoord.IsPve && modeCoord.MatchOver)
                 {
                     cts.Cancel();
                 }
@@ -462,6 +658,10 @@ namespace SSJJ.Server
             var bioMode = modeCoord.Biohazard;
             G_Combat.InterceptDamage = (victim, attacker, weapon) =>
             {
+                if (modeCoord.Blade is { } bladeRound && (bladeRound.InIntermission || modeCoord.MatchOver))
+                {
+                    return true;
+                }
                 if (modeCoord.MatchOver)
                 {
                     // 胜负确定后的结算窗口（刀战小剧场）：免疫枪械/投掷/技能伤害，仅放行近战武器伤害
@@ -480,7 +680,9 @@ namespace SSJJ.Server
                     if (bioMode.TryInfect(victim, attacker, weapon, out var lvUp))
                     {
                         EquipBioRole(victim);
-                        modeCoord.Team1Kills++;
+                        SendBioRoleOptions(victim, initialCooldown: true);
+                        if (bioMode.InfectedSide == 1) modeCoord.Team1Kills++;
+                        else modeCoord.Team2Kills++;
                         tcp.BroadcastBioMessage(BioMessageType.SUCCESSFULINFECTION, attacker.PlayerName, victim.PlayerName);
                         if (lvUp is { } up)
                         {
@@ -675,18 +877,24 @@ namespace SSJJ.Server
                     {
                         if (!BiohazardRound.IsInfected(entity)) RecordHumanRole(entity);
                     }
-                    modeCoord.TickBiohazard(curMs, allEntities, tcp, EquipBioRole, ResetBioRound, dt);
+                    modeCoord.TickBiohazard(curMs, allEntities, tcp, player =>
+                    {
+                        EquipBioRole(player);
+                        SendBioRoleOptions(player, initialCooldown: true);
+                    }, ResetBioRound, dt);
                 }
 
                 var humanList = new List<PlayerBasicInfo>(humans.Count);
                 foreach (var human in humans.Values)
                 {
                     humanList.Add(human.Player);
+                    bool processedCmd = false;
                     if (human.Session is { IsSpawned: true } session)
                     {
                         while (session.TryDequeueCommand(out var cmd))
                         {
                             if (cmd.Seq <= human.LastCmdSeq) continue;
+                            processedCmd = true;
                             human.LastCmdSeq = cmd.Seq;
                             session.LastCmdSequence = cmd.Seq;
                             if (cmd.LatestSnapSeq > 0 && session.Latency.Acknowledge(cmd.LatestSnapSeq, sw.ElapsedMilliseconds) is int rtt)
@@ -695,13 +903,62 @@ namespace SSJJ.Server
                             }
 
                             int prevButtons = human.PrevButtons;
+                            if (modeCoord.Biohazard?.UsesCapturedRules == true && !human.Player.IsDead
+                                && BiohazardRound.IsInfected(human.Player) && human.Player.Career != BiohazardRound.CapturedMother
+                                && cmd.WeaponSlot is >= 1 and <= 4 && bioVariantUntil.GetValueOrDefault(human.Player.Id) > curMs)
+                            {
+                                bioVariantUntil.Remove(human.Player.Id);
+                                human.Player.Career = BiohazardRound.VariantCareers[cmd.WeaponSlot - 1];
+                                EquipBioRole(human.Player);
+                                tcp.SendBioCooldown(session, human.Player, Math.Max(0, bioCooldownUntil.GetValueOrDefault(human.Player.Id) - curMs));
+                            }
+                            if (practice != null || parkour != null)
+                            {
+                                var player = human.Player;
+                                int input = cmd.Buttons;
+                                bool restart = (input & ButtonConstant.Reload) != 0 && (prevButtons & ButtonConstant.Reload) == 0;
+                                const int movement = ButtonConstant.Forward | ButtonConstant.Backward | ButtonConstant.Left
+                                    | ButtonConstant.Right | ButtonConstant.Switchwalk | ButtonConstant.Jump | ButtonConstant.Duck;
+                                cmd.Buttons &= movement;
+                                StepLocalPlayer(player, human.Physics, human.Weapon, missileSys, skillSystem, tcp, tables, officialPhysics,
+                                    modeCoord, weReady, cmd, 0, freeForAll, allEntities, now, null, null);
+                                var result = practice?.Step(player.Id, new Vector3f(player.PosX, player.PosY, player.PosZ),
+                                    player.OnGround, restart, curMs);
+                                var parkourReset = parkour?.Step(tcp, session, player, input, prevButtons, curMs,
+                                    officialPhysics.IsBelowScene(player.PosZ));
+                                if ((result?.ResetPosition ?? parkourReset?.Position) is { } position)
+                                {
+                                    officialPhysics.SetPlayerPosition(player.Id, position.X, position.Y, position.Z);
+                                    officialPhysics.CopyPlayerState(player);
+                                    if (parkourReset is { } reset) player.ViewYaw = player.MoveYaw = reset.Yaw;
+                                    player.Moving = false;
+                                    player.LegsAnim = share.constant.AnimationConstant.LEGS_IDLE;
+                                }
+                                if (result is { Action: not JumpPractice.Action.None } practiceStep)
+                                {
+                                    Console.WriteLine($"[JUMP-PRACTICE] player={player.Id} action={practiceStep.Action} checkpoints={practiceStep.Checkpoints} elapsed_ms={practiceStep.ElapsedMs} best_ms={practiceStep.BestMs?.ToString() ?? "-"}");
+                                }
+                                human.PrevButtons = input;
+                                session.PreviousButtons = input;
+                                continue;
+                            }
                             bool dropped = weaponDrops != null && !modeCoord.MatchOver
                                 && (cmd.Buttons & (ButtonConstant.ThrowWeapon | ButtonConstant.Attack2)) == ButtonConstant.ThrowWeapon
                                 && (prevButtons & ButtonConstant.ThrowWeapon) == 0
                                 && weaponDrops.DropEquipped(human.Player, officialPhysics);
                             if (dropped) human.Player.CanChangeBag = false;
 
-                            if (!dropped && !modeCoord.IsWeaponMaster && !modeCoord.IsFlyKnife
+                            if (modeCoord.KingOfGun is { } gunMatch)
+                            {
+                                var player = human.Player;
+                                if (!player.IsDead && !gunMatch.TryChooseRifle(player, cmd.WeaponSlot, curMs))
+                                {
+                                    int slot = cmd.WeaponSlot == 5 ? 4 : cmd.WeaponSlot;
+                                    if (slot is >= 1 and <= 4 && slot != player.CurrentWeapon)
+                                        player.Loadout?.Switch(player, 1, slot, tables);
+                                }
+                            }
+                            else if (!dropped && !modeCoord.IsWeaponMaster && !modeCoord.IsFlyKnife
                                 && (modeCoord.Biohazard == null || !BiohazardRound.IsInfected(human.Player)))
                             {
                                 ApplyWeaponSlotSwitch(cfg, tables, human, cmd, meleeOnly);
@@ -714,11 +971,14 @@ namespace SSJJ.Server
                             bool isDefusing = modeCoord.IsPlayerDefusingC4(human.Player, cmd);
                             float cmdDt = Math.Clamp(cmd.FrameInterval, 1, 100) / 1000f;
                             modeCoord.HandlePlayerExplodeCommand(human.Player, cmd, prevButtons, cmdDt, tcp);
-                            skillSystem.ProcessCommand(human.Player, cmd, prevButtons, now, freeForAll, isDefusing, allEntities, tcp, out bool skillTriggered);
-                            if (skillTriggered)
+                            if (modeCoord.CanUseWeaponSkills)
                             {
-                                human.Player.CanChangeBag = false;
-                                human.Player.InvincibleTime = 0;
+                                skillSystem.ProcessCommand(human.Player, cmd, prevButtons, now, freeForAll, isDefusing || modeCoord.Blade != null, allEntities, tcp, out bool skillTriggered);
+                                if (skillTriggered)
+                                {
+                                    human.Player.CanChangeBag = false;
+                                    human.Player.InvincibleTime = 0;
+                                }
                             }
 
                             if (human.Player.IsDead && !modeCoord.IsPve)
@@ -806,7 +1066,9 @@ namespace SSJJ.Server
                                 : session.Latency.ResolveShotTime(cmd.RenderTime, curMs, PlayerPositionHistory.WindowMs);
                             StepLocalPlayer(human.Player, human.Physics, human.Weapon, missileSys, skillSystem, tcp, tables, officialPhysics, modeCoord,
                                 weReady, cmd, prevButtons, freeForAll, allEntities, now, positionHistory, shotTime);
-                            if (!human.Player.IsDead)
+                            if (modeCoord.Blade is { } blade)
+                                human.Player.CanChangeBag = !human.Player.IsDead && blade.IsAtSupplyPoint(human.Player);
+                            else if (!human.Player.IsDead)
                             {
                                 human.Player.CanChangeBag &= human.LoadoutBounds.Contains(human.Player.PosX, human.Player.PosY, human.Player.PosZ);
                             }
@@ -826,6 +1088,18 @@ namespace SSJJ.Server
                     }
 
                     var p = human.Player;
+                    if (!processedCmd && !p.IsDead && p.InvincibleTime > 0)
+                    {
+                        p.InvincibleTime = Math.Max(0, p.InvincibleTime - Math.Max(1, (int)MathF.Round(dt * 1000f)));
+                    }
+                    if (!p.IsDead && human.Session is { } bioSession && bioCooldownUntil.TryGetValue(p.Id, out int readyAt) && curMs >= readyAt)
+                    {
+                        bioCooldownUntil.Remove(p.Id);
+                        tcp.SendBioCooldown(bioSession, p, 0);
+                    }
+                    if (modeCoord.Blade is { } activeBlade && !modeCoord.IsWarmup && !modeCoord.MatchOver)
+                        activeBlade.HandleRevive(p, (human.PrevButtons & ButtonConstant.Demolition) != 0, curMs,
+                            allEntities, tcp, ReviveBladePlayer);
                     if (p.IsDead)
                     {
                         p.BurstShotsRemaining = 0;
@@ -842,67 +1116,12 @@ namespace SSJJ.Server
                             var spawn = bsp.PickSpawn(p.Team, (p.Id - 1) / 2, freeForAll);
                             ResetBioHumanAtSpawn(human, spawn, infected: true);
                             tcp.BroadcastBioMessage(BioMessageType.RESURRECTION, p.PlayerName);
+                            SendBioRoleOptions(p, initialCooldown: false);
                         }
-                        else if (!modeCoord.MatchOver && (modeCoord.AllowRespawn || modeCoord.IsPve) && p.DeadTimerMs >= G_Combat.RespawnDelayMs)
+                        else if (!modeCoord.MatchOver && (modeCoord.AllowRespawn || modeCoord.IsWarmup || modeCoord.IsPve)
+                            && p.DeadTimerMs >= (modeCoord.IsPve ? ServerConfig.PveReliveMs(raceType) : G_Combat.RespawnDelayMs))
                         {
-                            var sp = bsp.PickSpawn(p.Team, (p.Id - 1) / 2, freeForAll);
-                            float rx = sp.X, ry = sp.Y, rz = sp.Z;
-                            if (weReady && officialPhysics.SampleGround(rx, ry, rz, out float g)) rz = g + 2f;
-                            G_Combat.ResetSpawnAnimation(p);
-                            p.Hp = p.MaxHp;
-                            p.Zhuangjia = 100;
-                            p.Hudun = 0;
-                            p.InvincibleTime = modeCoord.HasSpawnProtection ? G_Combat.SpawnInvincibleMs : 0;
-                            p.LifeBarSeq++;
-                            p.CanChangeBag = canChangeBagAtSpawn;
-                            human.LoadoutBounds = bsp.GetLoadoutBounds(sp, rz, freeForAll);
-                            p.PosX = rx; p.PosY = ry; p.PosZ = rz;
-                            p.VelX = 0f; p.VelY = 0f; p.VelZ = 0f;
-                            p.Velocity2D = 0f; p.Moving = false; p.OnGround = true;
-                            p.DuckState = 3; p.DuckTime = 0; p.ViewHeight = 150f;
-                            p.Stamina = 0f; p.PlayerStateFlag = 0; p.StateFlag = 0; p.GroundEntityNum = -1;
-                            p.ViewYaw = p.MoveYaw = sp.Yaw;
-                            p.PunchYaw = p.PunchPitch = p.DecayTime = 0;
-                            p.RecoilRunUpMax = false;
-                            p.Fov = p.LastFov = 90;
-                            p.ResumeZoom = false;
-                            p.PendingPostThrowSwitchTime = 0;
-                            p.GrenadePullState = 0;
-                            p.GrenadeThrowPending = false;
-                            p.BlindRemainSec = 0f;
-                            if (modeCoord.IsWeaponMaster || modeCoord.IsFlyKnife)
-                            {
-                                var curDef = tables.GetWeapon(p.CurrentWeaponName);
-                                p.MaxClip = curDef.MaxClip;
-                                p.CurrentClip = curDef.MaxClip;
-                                p.CurrentCarryClip = curDef.MaxCarryClip;
-                                p.IsStartReload = false;
-                                p.ReloadEndTime = 0;
-                            }
-                            else
-                            {
-                                var respawnBags = cfg.GetHumanBags(p.CharacterId);
-                                int preferredBag = p.CurrentBagId > 0 ? p.CurrentBagId : cfg.GetHumanActiveBag(p.CharacterId);
-                                int activeBag = Math.Clamp(preferredBag, 1, respawnBags.Count);
-                                var bagCfg = respawnBags[activeBag - 1];
-                                int slot = meleeOnly ? 3 : 1;
-                                string wName = tables.ResolveWeaponName(bagCfg.GetSlotWeapon(slot), p.Team);
-                                if (string.IsNullOrWhiteSpace(wName)) wName = meleeOnly ? "dagger" : "m4a1";
-                                string wSkin = bagCfg.GetSlotSkin(slot);
-                                var wDef = tables.GetWeapon(wName);
-                                var newLoadout = new PlayerLoadout(respawnBags, tables, p.Team);
-                                p.Loadout = newLoadout;
-                                human.Loadout = newLoadout;
-                                if (!newLoadout.Switch(p, activeBag, slot, slot, slot, tables, playRaise: false, savePrevious: false))
-                                {
-                                    PlayerLoadout.Equip(p, activeBag, slot, slot, CarriedWeapon.FromConfig(wName, wSkin, wDef), wDef, tables, playRaise: false);
-                                }
-                            }
-                            human.Physics.Position = new Vector3f(rx, ry, rz);
-                            human.Physics.Velocity = new Vector3f(0f, 0f, 0f);
-                            officialPhysics.SetPlayerPosition(p.Id, rx, ry, rz);
-                            officialPhysics.SetPlayerDead(p.Id, false);
-                            human.LifeDamageDealt.Clear();
+                            RespawnHumanAtSpawn(human, (p.Id - 1) / 2);
                         }
                     }
                 }
@@ -912,7 +1131,7 @@ namespace SSJJ.Server
                 weaponDrops?.Tick(dt, officialPhysics);
 
                 // Tick Bots & Game Mode only after client has finished loading and spawned (or in headless test mode)
-                if (cfg.Headless || (tcp.IsClientSpawned && humanList.Count > 0))
+                if (cfg.Headless || (tcp.IsClientSpawned && (humanList.Count > 0 || cfg.BladeObserver)))
                 {
                     bool isBioMode = modeCoord.Biohazard != null;
                     for (int i = 0; i < botDirector.Agents.Count; i++)
@@ -927,7 +1146,7 @@ namespace SSJJ.Server
                         float[]? obj = modeCoord.GetBotObjectiveFor(bot);
                         int respawnInvMs = modeCoord.HasSpawnProtection ? G_Combat.SpawnInvincibleMs : 0;
                         long botTickStart = botTelemetry.Enabled ? System.Diagnostics.Stopwatch.GetTimestamp() : 0L;
-                        bot.Tick(dt, allEntities, modeCoord.AllowRespawn && !modeCoord.MatchOver, obj, curMs, isBioMode, missileSys.IsLineBlockedBySmoke, respawnInvMs);
+                        bot.Tick(dt, allEntities, (modeCoord.AllowRespawn || modeCoord.IsWarmup) && !modeCoord.MatchOver, obj, curMs, isBioMode, missileSys.IsLineBlockedBySmoke, respawnInvMs);
                         if (botTelemetry.Enabled)
                         {
                             botTelemetry.RecordTick(botTickStart);
@@ -936,7 +1155,25 @@ namespace SSJJ.Server
                         officialPhysics.SetPlayerDead(bot.Id, bot.Snap.IsDead);
                     }
 
-                    // Tick Game Mode (Explode C4 / Rounds / Mode state)
+                    // Tick Game Mode (Explode C4 / Rounds / Mode clock / Mode state)
+                    modeCoord.Industrial?.Tick(curMs, allEntities, tcp, (entity, joined) =>
+                    {
+                        if (joined) skillSystem.ResetPlayer(entity);
+                        else
+                        {
+                            skillSystem.RemovePlayer(entity.Id);
+                            positionHistory?.RemovePlayer(entity.Id);
+                            assists.RemovePlayer(entity.Id);
+                        }
+                    });
+                    modeCoord.TickTeamClock(dt, tcp);
+                    modeCoord.TickBlade((int)Math.Round(dt * 1000), allEntities, tcp, () =>
+                    {
+                        ResetHumansAfterWarmup();
+                        botDirector.RespawnAll();
+                        foreach (var h in humans.Values)
+                            if (h.Session is { } session) tcp.SendTo(session, 21, new ResetYawData { Yaw = h.Player.ViewYaw, Pitch = 0 });
+                    });
                     var modeExps = new List<GrenadeExplosionEventData>();
                     modeCoord.Tick(dt, humanList, botDirector, allEntities, tcp, modeExps);
                     foreach (var exp in modeExps) pendingExplosions.Enqueue(exp);
@@ -975,7 +1212,17 @@ namespace SSJJ.Server
                             if (!tickSession.IsSpawned || tickSession.UdpEndPoint == null) continue;
 
                             int observerTargetId = 0;
-                            if (humans.TryGetValue(tickSession.PlayerId, out var viewer))
+                            if (tickSession.IsObserver)
+                            {
+                                int selected = Volatile.Read(ref tickSession.ObserverTargetId);
+                                var observed = allEntities.Find(p => p.Id == selected && !p.IsDead)
+                                    ?? allEntities.Find(p => !p.IsDead);
+                                observerTargetId = observed?.Id ?? 0;
+                                if (Interlocked.Exchange(ref tickSession.ObserverTargetId, observerTargetId) != observerTargetId
+                                    && observed != null)
+                                    tcp.SendTo(tickSession, 30, BuildObserverInfo(observed));
+                            }
+                            else if (humans.TryGetValue(tickSession.PlayerId, out var viewer))
                             {
                                 if (viewer.Player.IsDead && !modeCoord.IsPve && viewer.Player.LegsAnimRemainMs == 0)
                                 {
@@ -1017,7 +1264,8 @@ namespace SSJJ.Server
                                 observerTargetId: observerTargetId,
                                 selfPlayerId: tickSession.PlayerId,
                                 smokeClouds: smokeClouds,
-                                sceneBuffs: bioBuffs);
+                                sceneBuffs: bioBuffs,
+                                spectator: tickSession.IsObserver);
                             if (udp.SendSnapshot(tickSession, snapBytes))
                             {
                                 tickSession.Latency.RecordSent(snapSeq, sentAtMs);
@@ -1048,7 +1296,7 @@ namespace SSJJ.Server
                         tcp.BroadcastScoreBoard(allEntities);
                         if (modeCoord.IsPve)
                         {
-                            tcp.BroadcastPveScore(modeCoord.PveStageRemaining, modeCoord.WinScore, modeCoord.PveStage);
+                            tcp.BroadcastPveScore(modeCoord.PveStageRemaining, modeCoord.PveWinStage, modeCoord.PveStage);
                         }
                         else
                         {
@@ -1061,7 +1309,7 @@ namespace SSJJ.Server
                 {
                     sentGameOver = true;
                     gameOverElapsed = 0.0;
-                    if (!modeCoord.IsPve)
+                    if (!modeCoord.IsPve && modeCoord.Blade == null)
                     {
                         foreach (var bot in botDirector.Agents) bot.SwitchToMeleeForCelebration();
                     }
@@ -1071,12 +1319,9 @@ namespace SSJJ.Server
                     if (tcp.IsClientSpawned)
                     {
                         tcp.BroadcastScoreBoard(allEntities);
-                        if (modeCoord.IsPve)
+                        if (modeCoord.TryBroadcastModeResult(tcp, out bool sentModeWin))
                         {
-                            tcp.BroadcastPveScore(0f, modeCoord.WinScore, modeCoord.PveStage);
-                            tcp.BroadcastMissionResult(true, "");
-                            tcp.BroadcastWin();
-                            sentGameWin = true;
+                            sentGameWin = sentModeWin;
                         }
                         else
                         {

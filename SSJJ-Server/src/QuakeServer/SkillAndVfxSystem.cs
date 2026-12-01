@@ -65,13 +65,20 @@ namespace SSJJ.Server.QuakeServer
         private readonly Dictionary<int, PlayerSkillRuntime> _runtime = new();
         private readonly GameTables _tables;
         private readonly OfficialPhysicsWorld _physics;
+        private readonly int _raceType;
         private int _effectSeq = 1;
 
-        public SkillAndVfxSystem(GameTables tables, OfficialPhysicsWorld physics)
+        public SkillAndVfxSystem(GameTables tables, OfficialPhysicsWorld physics, int raceType = 0)
         {
             _tables = tables;
             _physics = physics;
+            _raceType = raceType;
         }
+
+        private bool TryGetModeSkill(string? weaponName, out WeaponSkillDef? skill) =>
+            _raceType > 0
+                ? _tables.TryGetSkill(weaponName, _raceType, out skill)
+                : _tables.TryGetSkill(weaponName, out skill);
 
         public static SkillPlan BuildPlan(Config.WeaponDef wDef, WeaponSkillDef? skillDef)
         {
@@ -209,6 +216,29 @@ namespace SSJJ.Server.QuakeServer
 
         public void RemovePlayer(int id) => _runtime.Remove(id);
 
+        internal void ClearRoundEffects(PlayerBasicInfo player, TcpBattleGateway? tcp)
+        {
+            if (!_runtime.TryGetValue(player.Id, out var runtime)) return;
+            if (runtime.ShieldUntilSec > 0) player.Hudun = 0;
+            runtime.ActiveUntilSec = 0;
+            runtime.ShieldUntilSec = 0;
+            runtime.BuffUntilSec = 0;
+            runtime.MoveSpeedScale = 1.0f;
+            runtime.FireRateScale = 1.0f;
+            runtime.DamageScale = 1.0f;
+            player.WeaponEffectLevel = player.SpecialMode ? (player.WeaponEffectLevel & 0x101) : (player.WeaponEffectLevel & 0x100);
+            if (runtime.ActiveEffectKey != null)
+            {
+                if (tcp != null)
+                {
+                    var del = new SimpleProto { Key = 65 };
+                    del.Ss.Add(runtime.ActiveEffectKey);
+                    tcp.BroadcastSimpleProto(del);
+                }
+                runtime.ActiveEffectKey = null;
+            }
+        }
+
         public float GetEffectiveMoveSpeed(PlayerBasicInfo p, Config.WeaponDef wDef)
         {
             float baseSpeed = wDef.GetMoveSpeed(p.Fov);
@@ -268,7 +298,7 @@ namespace SSJJ.Server.QuakeServer
             }
 
             var wDef = _tables.GetWeapon(p.CurrentWeaponName);
-            _tables.TryGetSkill(p.CurrentWeaponName, out var skillDef);
+            TryGetModeSkill(p.CurrentWeaponName, out var skillDef);
             var plan = BuildPlan(wDef, skillDef);
 
             bool reloadPressed = (cmd.Buttons & ButtonConstant.Reload) != 0 && (prevButtons & ButtonConstant.Reload) == 0;
@@ -327,7 +357,7 @@ namespace SSJJ.Server.QuakeServer
             IReadOnlyList<PlayerBasicInfo> allEntities,
             TcpBattleGateway? tcp)
         {
-            _tables.TryGetSkill(wDef.Name, out var skillDef);
+            TryGetModeSkill(wDef.Name, out var skillDef);
             var plan = BuildPlan(wDef, skillDef);
             if (!plan.SupportsMeleeDerived) return 0;
 

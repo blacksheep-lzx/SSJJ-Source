@@ -43,6 +43,7 @@ namespace SSJJ.Server.QuakeServer
             public string WeaponName;
             public Config.WeaponDef? WeaponDef;
             public bool FreeForAll;
+            public float DamageMultiplier;
         }
 
         private PendingMeleeAttack _pendingMelee;
@@ -81,7 +82,7 @@ namespace SSJJ.Server.QuakeServer
 
             var pending = _pendingMelee;
             ResetPendingMelee();
-            bool hit = TryMeleeAttack(shooter, pending.WeaponDef, pending.IsSecondaryHeavy, physicsWorld, pending.FreeForAll, targets);
+            bool hit = TryMeleeAttack(shooter, pending.WeaponDef, pending.IsSecondaryHeavy, physicsWorld, pending.FreeForAll, targets, pending.DamageMultiplier);
             if (hit)
             {
                 // 对齐官方 KnifeLeftAction / KnifeRightAction 命中玩家后的攻击硬直追加
@@ -256,13 +257,14 @@ namespace SSJJ.Server.QuakeServer
                         WeaponSlot = shooter.CurrentWeapon,
                         WeaponName = wName,
                         WeaponDef = tblDef,
-                        FreeForAll = freeForAll
+                        FreeForAll = freeForAll,
+                        DamageMultiplier = damageMultiplier
                     };
                     anyHit = false;
                 }
                 else
                 {
-                    anyHit = TryMeleeAttack(shooter, tblDef, secondaryDown, physicsWorld, freeForAll, targets);
+                    anyHit = TryMeleeAttack(shooter, tblDef, secondaryDown, physicsWorld, freeForAll, targets, damageMultiplier);
                 }
                 return true;
             }
@@ -399,7 +401,12 @@ namespace SSJJ.Server.QuakeServer
                     bestDamageScale = wallScale;
                 }
 
-                if (bestHitTarget != null)
+                if (!shooter.IsBot && physicsWorld?.Industrial?.TryHitWall(shooter, rayOrigin, forward, minHitDistance,
+                    Math.Max(1, (int)MathF.Round(baseDmg * damageMultiplier)), wName) == true)
+                {
+                    anyHit = true;
+                }
+                else if (bestHitTarget != null)
                 {
                     float rangeMeters = minHitDistance / 100f;
                     float falloffPerMeter = tblDef?.RangeFalloffPerMeter ?? 0.996f;
@@ -510,7 +517,8 @@ namespace SSJJ.Server.QuakeServer
                         WeaponSlot = p.CurrentWeapon,
                         WeaponName = tblDef.Name,
                         WeaponDef = tblDef,
-                        FreeForAll = freeForAll
+                        FreeForAll = freeForAll,
+                        DamageMultiplier = 1f
                     };
                 }
                 else
@@ -535,7 +543,8 @@ namespace SSJJ.Server.QuakeServer
             bool isSecondaryHeavy,
             OfficialPhysicsWorld? physicsWorld,
             bool freeForAll,
-            IReadOnlyList<PlayerBasicInfo> targets)
+            IReadOnlyList<PlayerBasicInfo> targets,
+            float damageMultiplier = 1f)
         {
             float slashSec = tblDef != null ? Math.Max(0.25f, tblDef.SlashSlashMs / 1000f) : 0.40f;
             float stabSec = tblDef != null ? Math.Max(0.55f, tblDef.StabStabMs / 1000f) : 0.85f;
@@ -645,6 +654,12 @@ namespace SSJJ.Server.QuakeServer
                 bestPart = candPart;
             }
 
+            if (!shooter.IsBot && physicsWorld?.Industrial?.TryHitWall(shooter, rayOrigin, forward,
+                Math.Min(bestDist, meleeRange), Math.Max(1, (int)MathF.Round(baseMeleeDmg * Math.Max(0.1f, damageMultiplier))), shooter.CurrentWeaponName) == true)
+            {
+                return true;
+            }
+
             if (best != null)
             {
                 // 对齐官方近战实测部位倍率：头 4.0x、胸 1.0x、腹 1.25x、臂 1.0x、腿脚 0.75x
@@ -674,7 +689,7 @@ namespace SSJJ.Server.QuakeServer
                     ? (tblDef?.ArmorPenetration ?? 1.00f)
                     : 1.0f;
 
-                int finalMeleeDmg = Math.Max(1, (int)MathF.Round(baseMeleeDmg * meleePartMul * backstabMul * armorMul));
+                int finalMeleeDmg = Math.Max(1, (int)MathF.Round(baseMeleeDmg * meleePartMul * backstabMul * armorMul * Math.Max(0.1f, damageMultiplier)));
 
                 // 已在上方精确结算近战部位倍率与背刺/护甲，传入 ignoreArmor: true 避免 G_Combat 重复乘算
                 G_Combat.ApplyDamage(best, shooter, finalMeleeDmg, bestPart, shooter.CurrentWeaponName, ignoreArmor: true);

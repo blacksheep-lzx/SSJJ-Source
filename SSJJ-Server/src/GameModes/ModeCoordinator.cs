@@ -35,28 +35,35 @@ namespace SSJJ.Server.GameModes
 
         public int RaceType { get; }
         public BiohazardRound? Biohazard { get; }
+        internal KingOfGunMatch? KingOfGun { get; }
+        internal BladeRound? Blade { get; }
         public bool IsExplode => RaceType == 2;
         public bool IsFreeForAll => ServerConfig.IsFreeForAll(RaceType);
-        public bool IsMeleeOnly => ServerConfig.IsMeleeOnly(RaceType);
+        public bool IsMeleeOnly => _cfg.MeleeOnly;
         public bool IsWeaponMaster => RaceType == 64;
         public bool IsFlyKnife => RaceType == 74;
         public bool IsBigHead => RaceType == 2019;
         public bool IsPve => ServerConfig.IsPve(RaceType);
-        public bool AllowRespawn => !IsExplode && !IsPve && Biohazard == null;
+        public bool AllowRespawn => !IsExplode && !IsPve && Biohazard == null && Blade == null;
 
-        public int PveStage { get; private set; } = 1;
-        public int PveStageRemaining { get; private set; } = 4;
-        public int PveTaskNow { get; private set; } = 209;
+        internal Industrial01? Industrial { get; }
+        public int PveWinStage => IsPve ? Industrial01.GetLayout(RaceType).Stages.Length : 0;
+        public int PveStage => Industrial?.Stage ?? 1;
+        public int PveStageRemaining => Industrial?.Alive ?? 0;
+        public int PveTaskNow => Industrial?.Task ?? 0;
         private BotDirector? _bots;
-        private readonly List<PveTowerEntityData> _pveTowers = new List<PveTowerEntityData>();
-        private readonly List<int> _pendingDeletedEntityIds = new List<int>();
 
         public int Team1Score { get; set; }
         public int Team2Score { get; set; }
         public int Team1Kills { get; set; }
         public int Team2Kills { get; set; }
         public int WinScore { get; }
-        public bool MatchOver { get; private set; }
+        private bool _matchOver;
+        public bool MatchOver { get => _matchOver || Industrial?.Finished == true; private set => _matchOver = value; }
+        public bool IsWarmup { get; private set; }
+        internal bool CanUseWeaponSkills => !IsWarmup && !MatchOver
+            && (!IsExplode || _explodePhase == ExplodeRoundPhase.Playing)
+            && Blade?.InIntermission != true && Biohazard?.InIntermission != true;
         public float MatchRemainingSec => Math.Max(0f, TcpBattleGateway.GetSectionTimeMs(RaceType) / 1000f - _matchElapsedSec);
         public bool HasSpawnProtection => AllowRespawn && !IsExplode && !IsPve && Biohazard == null;
 
@@ -64,6 +71,58 @@ namespace SSJJ.Server.GameModes
         public event Action? OnRoundEnded;
         public event Action? OnExplodeRoundStarted;
         public event Action<PlayerBasicInfo, BspSpawnPoint, float>? OnExplodeHumanSpawned;
+
+        internal static LastMvpData BuildRoundMvp(IReadOnlyList<PlayerBasicInfo> players,
+            IReadOnlyDictionary<int, int> damage, IReadOnlyDictionary<int, int> kills, IReadOnlyDictionary<int, int> revives)
+        {
+            (string Name, int Amount) Top(IReadOnlyDictionary<int, int> counts)
+            {
+                var player = players.Where(p => counts.GetValueOrDefault(p.Id) > 0)
+                    .OrderByDescending(p => counts[p.Id]).ThenBy(p => p.Id).FirstOrDefault();
+                return player == null ? ("", 0) : (player.PlayerName, counts[player.Id]);
+            }
+            var topDamage = Top(damage);
+            var topKills = Top(kills);
+            var topRevives = Top(revives);
+            return new LastMvpData
+            {
+                DamagePlayerName = topDamage.Name, DamageData = topDamage.Amount,
+                KillPlayerName = topKills.Name, KillData = topKills.Amount,
+                RelivePlayerName = topRevives.Name, ReliveData = topRevives.Amount
+            };
+        }
+
+        internal bool TryBroadcastModeResult(TcpBattleGateway tcp, out bool sentWin)
+        {
+            sentWin = false;
+            if (!MatchOver) return false;
+            if (KingOfGun?.WinnerName is { } gunKing)
+            {
+                tcp.BroadcastMissionResult(true, gunKing);
+                return true;
+            }
+            if (Blade == null && !IsPve && !_cfg.IsKnifeSubMode && !_cfg.CapturedExplode) return false;
+            if (IsPve)
+            {
+                tcp.BroadcastPveScore(0f, PveWinStage, PveStage);
+                tcp.BroadcastMissionResult(true, "");
+            }
+            tcp.BroadcastWin();
+            sentWin = true;
+            return true;
+        }
+
+        public int RemainingSectionTimeMs
+        {
+            get
+            {
+                if (IsWarmup || _cfg.IsKnifeSubMode) return 0;
+                if (Blade != null) return Blade.RemainingMs;
+                int total = IsExplode ? ExplodeRules.RoundMs : (_cfg.Biohazard?.RoundMs ?? TcpBattleGateway.GetSectionTimeMs(RaceType));
+                float elapsed = IsExplode ? _roundElapsedSec : _matchElapsedSec;
+                return Math.Max(1000, total - (int)(elapsed * 1000f));
+            }
+        }
 
         // 爆破模式 C4 与回合状态
         public bool C4Planted { get; private set; }
@@ -73,6 +132,7 @@ namespace SSJJ.Server.GameModes
         public float C4Z { get; private set; }
         public float C4ElapsedSec { get; private set; }
         public const float C4DetonateSec = 40.0f;
+        private ExplodeMatchConfig ExplodeRules => _cfg.Explode ?? throw new InvalidOperationException("Missing explode rules");
 
         private ExplodeRoundPhase _explodePhase = ExplodeRoundPhase.Playing;
         private float _roundEndTimer;
@@ -81,17 +141,20 @@ namespace SSJJ.Server.GameModes
         private float _defuseProgressSec;
         private float _botPlantProgressSec;
         private float _botDefuseProgressSec;
-        private int _botPlantActorId;
         private float _c4BroadcastAcc;
         private float _c4DropCooldownSec;
         private int _c4DropperId;
         private int _plantActorId;
         private int _defuseActorId;
+        private int _botPlantActorId;
+        private int _botDefuseActorId;
         private string _plantActorName = "";
         private string _defuseActorName = "";
         private int _c4PlanterId;
         private bool _plantProgressActive;
         private bool _defuseProgressActive;
+        private bool _botPlantProgressActive;
+        private bool _botDefuseProgressActive;
         private readonly List<SceneWeaponDrop> _sceneDrops = new List<SceneWeaponDrop>();
         private readonly int _c4DropEntityId = 49999;
 
@@ -106,22 +169,24 @@ namespace SSJJ.Server.GameModes
             _bsp = bsp;
             _officialPhysics = officialPhysics;
             RaceType = cfg.EffectiveRaceType;
+            if (IsPve) Industrial = new Industrial01(cfg, officialPhysics);
+            if (RaceType == 9) KingOfGun = new KingOfGunMatch(tables, cfg.KingOfGunKillsPerStage);
+            if (RaceType == 15) Blade = new BladeRound(bsp, cfg.BladeReviveMs);
             if (ServerConfig.IsBiohazard(RaceType))
             {
-                Biohazard = new BiohazardRound(cfg.Biohazard!, cfg.Seed);
+                Biohazard = new BiohazardRound(cfg.Biohazard!, cfg.Seed, capturedRules: cfg.MapId == 129);
             }
-            WinScore = cfg.WinScoreOverride > 0 ? cfg.WinScoreOverride : TcpBattleGateway.GetWinScore(RaceType);
+            WinScore = IsPve ? (RaceType == 1001 ? 1 : Industrial01.GetLayout(RaceType).Stages.Length) : cfg.WinScoreOverride > 0 ? cfg.WinScoreOverride : ((IsExplode ? cfg.Explode?.WinScore : cfg.ModeRules?.WinScore) ?? TcpBattleGateway.GetWinScore(RaceType, cfg.MapId));
         }
 
         public IReadOnlyList<SceneWeaponDrop> GetSceneDrops() => _sceneDrops;
-        public IReadOnlyList<PveTowerEntityData> GetPveTowers() => _pveTowers;
+        public IReadOnlyList<PveTowerEntityData> GetPveTowers() => Industrial?.Towers ?? Array.Empty<PveTowerEntityData>();
 
         public List<int> DrainDeletedEntityIds()
         {
-            if (_pendingDeletedEntityIds.Count == 0) return new List<int>();
-            var copy = new List<int>(_pendingDeletedEntityIds);
-            _pendingDeletedEntityIds.Clear();
-            return copy;
+            var result = new List<int>();
+            Industrial?.DrainDeleted(result);
+            return result;
         }
 
         public void InitializeMatch(PlayerBasicInfo localPlayer, BotDirector bots)
@@ -144,42 +209,22 @@ namespace SSJJ.Server.GameModes
 
             if (IsPve)
             {
+                IsWarmup = false;
                 for (int i = 0; i < humanPlayers.Count; i++)
                 {
                     humanPlayers[i].Hp = 1000;
                     humanPlayers[i].MaxHp = 1000;
                 }
-                PveStage = 1;
-                PveStageRemaining = Math.Max(1, bots.Agents.Count);
-                PveTaskNow = 209;
-                Team1Score = 1;
-                Team2Score = PveStageRemaining;
-                _pveTowers.Clear();
-                _pendingDeletedEntityIds.Clear();
-                _pveTowers.Add(new PveTowerEntityData
-                {
-                    Id = 6327907,
-                    EType = 9,
-                    Hp = 1f,
-                    MaxHp = 1f,
-                    X = 5328f,
-                    Y = 2412f,
-                    Z = 522f,
-                    FileName = "genpve_door4_roadBlock"
-                });
-                _pveTowers.Add(new PveTowerEntityData
-                {
-                    Id = 6327908,
-                    EType = 9,
-                    Hp = 1f,
-                    MaxHp = 1f,
-                    X = 3312f,
-                    Y = 7581f,
-                    Z = 517f,
-                    FileName = "genpve_door4_roadBlock"
-                });
+                Industrial!.Initialize(bots);
                 return;
             }
+
+            var initialEntities = new List<PlayerBasicInfo>(humanPlayers.Count + bots.Agents.Count);
+            initialEntities.AddRange(humanPlayers);
+            foreach (var b in bots.Agents) initialEntities.Add(b.Snap);
+            IsWarmup = !_cfg.Headless && !_cfg.JumpPractice && !HasOpponentsPresent(initialEntities);
+            _matchElapsedSec = 0f;
+            KingOfGun?.Reset(initialEntities);
 
             if (IsExplode)
             {
@@ -204,6 +249,7 @@ namespace SSJJ.Server.GameModes
             existingHumans ??= Array.Empty<PlayerBasicInfo>();
             _weaponTier[joiningPlayer.Id] = 0;
             _bigHeadXp[joiningPlayer.Id] = 0;
+            KingOfGun?.Equip(joiningPlayer, playRaise: false);
 
             if (IsPve)
             {
@@ -263,6 +309,8 @@ namespace SSJJ.Server.GameModes
 
         public void OnHumanRemoved(PlayerBasicInfo player, TcpBattleGateway tcp)
         {
+            KingOfGun?.Remove(player.Id);
+            Blade?.Remove(player, tcp);
             if (_plantActorId == player.Id) CancelPlantProgress(tcp);
             if (_defuseActorId == player.Id) CancelDefuseProgress(tcp);
             if (IsExplode && player.HasC4 && !C4Planted)
@@ -304,13 +352,17 @@ namespace SSJJ.Server.GameModes
             {
                 if (!_plantProgressActive || _plantActorId != p.Id)
                 {
+                    if (_botPlantActorId != 0) CancelBotPlantProgress(tcp, restoreWeapon: true);
                     _plantProgressActive = true;
                     _plantActorId = p.Id;
                     _plantActorName = p.PlayerName;
-                    tcp.BroadcastProgress(ProgressType.ACTIVE, 3000, p.PlayerName, "", 1f, _plantProgressSec * 1000f);
+                    // The captured C4 weapon plays TORSO_ATTACK (15) for 3999 ms,
+                    // then the normal c4 TORSO_PULL_CHARGER (18) clip before idle.
+                    CombatAnimation.StartAttack(p, _tables, _tables.GetWeapon("c4"), secondary: false);
+                    tcp.BroadcastC4Progress(ProgressType.ACTIVE, ExplodeRules.PlantMs);
                 }
                 _plantProgressSec += dt;
-                if (_plantProgressSec >= 3.0f)
+                if (_plantProgressSec * 1000f >= ExplodeRules.PlantMs)
                 {
                     PlantC4At(p, tcp);
                 }
@@ -328,13 +380,16 @@ namespace SSJJ.Server.GameModes
             {
                 if (!_defuseProgressActive || _defuseActorId != p.Id)
                 {
+                    if (_botDefuseActorId != 0) CancelBotDefuseProgress(tcp);
                     _defuseProgressActive = true;
                     _defuseActorId = p.Id;
                     _defuseActorName = p.PlayerName;
-                    tcp.BroadcastProgress(ProgressType.DEMOLITION, 5000, p.PlayerName, "", 1f, _defuseProgressSec * 1000f);
+                    // The client source maps DEMOLITION to the C4 progress UI only;
+                    // there is no dedicated defuse pose handler. Keep the equipped pose.
+                    tcp.BroadcastC4Progress(ProgressType.DEMOLITION, ExplodeRules.DefuseMs);
                 }
                 _defuseProgressSec += dt;
-                if (_defuseProgressSec >= 5.0f)
+                if (_defuseProgressSec * 1000f >= ExplodeRules.DefuseMs)
                 {
                     DefuseC4(p, tcp);
                 }
@@ -352,7 +407,7 @@ namespace SSJJ.Server.GameModes
             if (_plantProgressActive)
             {
                 _plantProgressActive = false;
-                tcp?.BroadcastProgress(ProgressType.ACTIVE, 0, _plantActorName, "", 0f, 0f);
+                tcp?.BroadcastC4Progress(ProgressType.ACTIVE, 0);
                 _plantActorName = "";
             }
         }
@@ -364,8 +419,33 @@ namespace SSJJ.Server.GameModes
             if (_defuseProgressActive)
             {
                 _defuseProgressActive = false;
-                tcp?.BroadcastProgress(ProgressType.DEMOLITION, 0, _defuseActorName, "", 0f, 0f);
+                tcp?.BroadcastC4Progress(ProgressType.DEMOLITION, 0);
                 _defuseActorName = "";
+            }
+        }
+
+        private void CancelBotPlantProgress(TcpBattleGateway? tcp, bool restoreWeapon)
+        {
+            int actorId = _botPlantActorId;
+            _botPlantActorId = 0;
+            _botPlantProgressSec = 0f;
+            if (_botPlantProgressActive)
+            {
+                _botPlantProgressActive = false;
+                tcp?.BroadcastC4Progress(ProgressType.ACTIVE, 0);
+            }
+            if (restoreWeapon && actorId != 0 && _bots?.FindBot(actorId) is { } bot)
+                bot.RestoreAfterC4(playRaise: true);
+        }
+
+        private void CancelBotDefuseProgress(TcpBattleGateway? tcp)
+        {
+            _botDefuseActorId = 0;
+            _botDefuseProgressSec = 0f;
+            if (_botDefuseProgressActive)
+            {
+                _botDefuseProgressActive = false;
+                tcp?.BroadcastC4Progress(ProgressType.DEMOLITION, 0);
             }
         }
 
@@ -373,9 +453,12 @@ namespace SSJJ.Server.GameModes
         {
             CancelPlantProgress(tcp);
             CancelDefuseProgress(tcp);
+            CancelBotPlantProgress(tcp, restoreWeapon: true);
+            CancelBotDefuseProgress(tcp);
         }
 
-        public bool TryFlyKnifeAttack(PlayerBasicInfo shooter, bool attack1, bool attack2, IReadOnlyList<PlayerBasicInfo> targets)
+        public bool TryFlyKnifeAttack(PlayerBasicInfo shooter, bool attack1, bool attack2, IReadOnlyList<PlayerBasicInfo> targets,
+            float damageMultiplier = 1f)
         {
             if (!IsFlyKnife || (!attack1 && !attack2) || shooter.IsDead) return false;
             // 飞刀模式允许远程投掷飞刀命中（射线 2600cm + BSP 遮挡检验）
@@ -410,7 +493,7 @@ namespace SSJJ.Server.GameModes
             }
             if (best != null)
             {
-                G_Combat.ApplyDamage(best, shooter, 110, bestPart, shooter.CurrentWeaponName, ignoreArmor: true);
+                G_Combat.ApplyDamage(best, shooter, (int)MathF.Round(110 * damageMultiplier), bestPart, shooter.CurrentWeaponName, ignoreArmor: true);
                 return true;
             }
             return false;
@@ -422,7 +505,9 @@ namespace SSJJ.Server.GameModes
 
             if (IsPve)
             {
-                HandlePveEntityKilled(killer, victim, tcp);
+                Industrial!.RecordKill(victim, tcp);
+                Team1Kills = Industrial.Kills;
+                Team2Score = Industrial.Alive;
                 return;
             }
 
@@ -431,17 +516,45 @@ namespace SSJJ.Server.GameModes
                 if (victim != null && bio.RecordKill(killer, victim,
                     !string.IsNullOrEmpty(weaponName) && _tables.GetWeapon(weaponName).IsMelee) is { } message)
                 {
-                    Team2Kills++;
+                    if (bio.HumanSide == 1) Team1Kills++;
+                    else Team2Kills++;
                     tcp.BroadcastBioGrowth(bio.GrowthLevel);
                     tcp.BroadcastBioMessage(message, killer!.PlayerName, victim.PlayerName);
+                    if (bio.AdvanceDeathLevel(victim) is { } evolution)
+                        tcp.SendBioLvUp(victim.Id, evolution.Level, evolution.ExtraHp, deadLvUp: true);
                 }
                 return;
             }
 
-            if (victim != null && victim.HasC4 && IsExplode && !C4Planted)
+            if (victim != null && IsExplode)
             {
                 if (_plantActorId == victim.Id) CancelPlantProgress(tcp);
-                DropC4At(victim.PosX, victim.PosY, victim.PosZ, victim, tcp);
+                if (_botPlantActorId == victim.Id) CancelBotPlantProgress(tcp, restoreWeapon: false);
+                if (_botDefuseActorId == victim.Id) CancelBotDefuseProgress(tcp);
+                if (_defuseActorId == victim.Id) CancelDefuseProgress(tcp);
+                if (victim.HasC4 && !C4Planted)
+                    DropC4At(victim.PosX, victim.PosY, victim.PosZ, victim, tcp);
+            }
+
+            if (IsWarmup)
+            {
+                return;
+            }
+
+            if (KingOfGun is { } kingOfGun)
+            {
+                kingOfGun.RecordKill(killer, victim, allPlayers, tcp);
+                MatchOver = kingOfGun.WinnerName != null;
+                return;
+            }
+            if (Blade != null)
+            {
+                if (killer != null && killer.Id != victim?.Id && killer.Team != victim?.Team)
+                {
+                    if (killer.Team == 1) Team1Kills++;
+                    else if (killer.Team == 2) Team2Kills++;
+                }
+                return;
             }
 
             if (killer != null)
@@ -497,100 +610,17 @@ namespace SSJJ.Server.GameModes
 
             if (!IsExplode && !IsWeaponMaster && !MatchOver)
             {
-                if (Team1Score >= WinScore || Team2Score >= WinScore || (IsFreeForAll && killer != null && killer.Kills >= WinScore))
+                if (IsFreeForAll && _cfg.IsKnifeSubMode ? killer?.Kills >= WinScore
+                    : Team1Score >= WinScore || Team2Score >= WinScore || (IsFreeForAll && killer != null && killer.Kills >= WinScore))
                 {
                     MatchOver = true;
                 }
             }
         }
 
-        private void HandlePveEntityKilled(PlayerBasicInfo? killer, PlayerBasicInfo? victim, TcpBattleGateway tcp)
-        {
-            if (victim == null || victim.Team != 2) return;
-
-            Team1Kills++;
-            PveTaskNow++;
-            tcp.BroadcastRpgCounterUpdate(PveTaskNow);
-            tcp.BroadcastPveExp(5 + Team1Kills * 2);
-            tcp.BroadcastPlayerLogout(victim.Id, victim.PlayerName);
-
-            PveStageRemaining = Math.Max(0, PveStageRemaining - 1);
-            Team2Score = PveStageRemaining;
-
-            bool isBossKill = string.Equals(victim.Career, "boss1001", StringComparison.OrdinalIgnoreCase);
-            if (PveStage >= 4 && (isBossKill || PveStageRemaining == 0))
-            {
-                if (_bots != null)
-                {
-                    foreach (var b in _bots.Agents)
-                    {
-                        if (!b.Snap.IsDead && b.Id != victim.Id)
-                        {
-                            G_Combat.BeginDeath(b.Snap, null, headshot: false);
-                            _officialPhysics.SetPlayerDead(b.Id, true);
-                            tcp.BroadcastKillNotice(0, "", b.Id, b.Snap.PlayerName, "accident", "", false, 0, 0, 2);
-                            tcp.BroadcastPlayerLogout(b.Id, b.Snap.PlayerName);
-                        }
-                    }
-                }
-                PveStageRemaining = 0;
-                Team2Score = 0;
-                Team1Score = WinScore;
-                MatchOver = true;
-                tcp.BroadcastPveScore(0f, WinScore, 4);
-                tcp.BroadcastRpgTipsHide(-3011);
-                return;
-            }
-
-            if (PveStageRemaining == 0 && PveStage < 4)
-            {
-                PveStage++;
-                if (PveStage == 2)
-                {
-                    _pveTowers.RemoveAll(t => t.Id == 6327907);
-                    _pendingDeletedEntityIds.Add(6327907);
-                    tcp.BroadcastPveMessage(46);
-                }
-                else if (PveStage == 4)
-                {
-                    _pveTowers.RemoveAll(t => t.Id == 6327908);
-                    _pendingDeletedEntityIds.Add(6327908);
-                }
-                tcp.BroadcastPveMessage(47);
-                tcp.BroadcastPveMessage(48);
-                tcp.BroadcastRpgTipsHide(-3011);
-
-                if (_bots != null)
-                {
-                    _bots.SpawnPveStageWave(PveStage);
-                    foreach (var b in _bots.Agents)
-                    {
-                        long botCid = 100000L + b.Id;
-                        tcp.BroadcastPlayerLogin(b.Id, b.Snap.PlayerName, b.Team, botCid, isBot: true);
-                        tcp.BroadcastPlayerInfo(botCid);
-                    }
-                    PveStageRemaining = Math.Max(1, _bots.Agents.Count);
-                }
-                else
-                {
-                    PveStageRemaining = 4;
-                }
-
-                Team1Score = PveStage;
-                Team2Score = PveStageRemaining;
-                tcp.BroadcastPveScore(PveStageRemaining, WinScore, PveStage);
-                if (PveStage == 4)
-                {
-                    tcp.BroadcastPveMessage(59);
-                }
-                return;
-            }
-
-            tcp.BroadcastPveScore(PveStageRemaining, WinScore, PveStage);
-        }
-
         public IReadOnlyList<SceneBufEntityData> GetBioSceneBuffs()
         {
+            if (Blade != null) return Blade.SupplyPoints;
             if (Biohazard is not { } bio || bio.SupplyCrates.Count == 0)
                 return Array.Empty<SceneBufEntityData>();
             var list = new List<SceneBufEntityData>(bio.SupplyCrates.Count);
@@ -611,10 +641,127 @@ namespace SSJJ.Server.GameModes
             return list;
         }
 
+        public bool HasOpponentsPresent(IReadOnlyList<PlayerBasicInfo> entities)
+        {
+            if (IsPve || _cfg.JumpPractice || RaceType == 30) return true;
+            if (IsFreeForAll || Biohazard != null) return entities.Count >= 2;
+            bool hasT1 = false, hasT2 = false;
+            for (int i = 0; i < entities.Count; i++)
+            {
+                if (entities[i].Team == 1) hasT1 = true;
+                else if (entities[i].Team == 2) hasT2 = true;
+                if (hasT1 && hasT2) return true;
+            }
+            return false;
+        }
+
+        public bool CheckAndTransitionWarmup(
+            IReadOnlyList<PlayerBasicInfo> allEntities,
+            IReadOnlyList<PlayerBasicInfo> humanPlayers,
+            BotDirector bots,
+            TcpBattleGateway tcp,
+            Action resetHumansForMatch)
+        {
+            if (!IsWarmup || !HasOpponentsPresent(allEntities)) return false;
+
+            IsWarmup = false;
+            Team1Score = 0;
+            Team2Score = 0;
+            Team1Kills = 0;
+            Team2Kills = 0;
+            MatchOver = false;
+            _matchElapsedSec = 0f;
+            _roundElapsedSec = 0f;
+
+            for (int i = 0; i < allEntities.Count; i++)
+            {
+                var e = allEntities[i];
+                e.Kills = 0;
+                e.Deaths = 0;
+                e.Assists = 0;
+                e.Score = 0;
+                _weaponTier[e.Id] = 0;
+                _bigHeadXp[e.Id] = 0;
+                e.HeadEnlarge = 0f;
+                e.OtherHeadEnlarge = 0f;
+            }
+
+            resetHumansForMatch();
+            bots.RespawnAll();
+
+            if (IsExplode)
+            {
+                SetupExplodeRound(humanPlayers, bots, broadcast: true, tcp: tcp);
+            }
+            else if (Biohazard != null)
+            {
+                Biohazard.Begin(QuakeServer.G_Combat.CurrentServerTimeMs);
+                tcp.BroadcastClearForNewSection();
+                tcp.BroadcastBioGrowth(Biohazard.UsesCapturedRules ? -2 : 0);
+                tcp.BroadcastTeamScore(0, 0, WinScore, 0, 0);
+                tcp.BroadcastScoreBoard(allEntities);
+                tcp.BroadcastStartNewSection(tcp.GetConfiguredSectionTimeMs());
+            }
+            else if (KingOfGun != null)
+            {
+                KingOfGun.Reset(allEntities);
+            }
+            else
+            {
+                tcp.BroadcastClearForNewSection();
+                tcp.BroadcastTeamScore(0, 0, WinScore, 0, 0);
+                tcp.BroadcastScoreBoard(allEntities);
+                tcp.BroadcastStartNewSection(tcp.GetConfiguredSectionTimeMs());
+            }
+            Console.WriteLine($"[SSJJ-Server] Warmup ended -> Full match started! (players={allEntities.Count}, mode={RaceType})");
+            return true;
+        }
+
+        public void TickTeamClock(float dt, TcpBattleGateway tcp)
+        {
+            if (IsWarmup || _cfg.IsKnifeSubMode || IsPve || IsExplode || Biohazard != null || KingOfGun != null || Blade != null || MatchOver) return;
+            _matchElapsedSec += dt;
+            float limitSec = TcpBattleGateway.GetSectionTimeMs(RaceType) / 1000f;
+            if (limitSec > 0f && _matchElapsedSec >= limitSec)
+            {
+                MatchOver = true;
+            }
+        }
+
+        internal void TickBlade(int elapsedMs, IReadOnlyList<PlayerBasicInfo> players, TcpBattleGateway tcp, Action resetPlayers)
+        {
+            if (Blade == null || IsWarmup || MatchOver) return;
+            int winner = Blade.Tick(elapsedMs, players, tcp, () =>
+            {
+                tcp.BroadcastClearForNewSection();
+                OnRoundEnded?.Invoke();
+                resetPlayers();
+                tcp.BroadcastScoreBoard(players);
+                tcp.BroadcastStartNewSection(BladeRound.RoundMs);
+            });
+            if (winner == 0) return;
+            if (winner == 1) Team1Score++;
+            else if (winner == 2) Team2Score++;
+            tcp.BroadcastTeamScore(Team1Score, Team2Score, WinScore, Team1Kills, Team2Kills);
+            if (winner == -1)
+            {
+                foreach (var session in tcp.Sessions.Snapshot().Where(s => s.IsSpawned))
+                    tcp.SendMissionResult(session, win: false, "平局");
+            }
+            else
+            {
+                string winnerName = winner == 1 ? "风暴联盟" : "雷霆战警";
+                foreach (var session in tcp.Sessions.Snapshot().Where(s => s.IsSpawned))
+                    tcp.SendMissionResult(session, session.Team == winner, winnerName);
+            }
+            MatchOver = Team1Score >= WinScore || Team2Score >= WinScore;
+            if (MatchOver) OnRoundEnded?.Invoke();
+        }
+
         public void TickBiohazard(int now, IReadOnlyList<PlayerBasicInfo> players, TcpBattleGateway tcp,
             Action<PlayerBasicInfo> changeRole, Action resetRound, float dt = 0.033f)
         {
-            if (Biohazard is not { } bio || MatchOver) return;
+            if (Biohazard is not { } bio || MatchOver || IsWarmup) return;
             if (!bio.HasStarted)
             {
                 bio.Begin(now);
@@ -630,13 +777,14 @@ namespace SSJJ.Server.GameModes
                 resetRound();
                 bio.Begin(now);
                 tcp.BroadcastClearForNewSection();
-                tcp.BroadcastBioGrowth(0);
+                tcp.BroadcastBioGrowth(bio.UsesCapturedRules ? -2 : 0);
                 tcp.BroadcastStartNewSection(tcp.GetConfiguredSectionTimeMs());
                 return;
             }
             if (bio.SelectMother(now, players) is { } mother)
             {
                 changeRole(mother);
+                if (bio.UsesCapturedRules) tcp.BroadcastBioGrowth(0);
                 tcp.BroadcastBioMessage(BioMessageType.DOUNCHANGED, mother.PlayerName);
             }
 
@@ -660,11 +808,11 @@ namespace SSJJ.Server.GameModes
 
             if (bio.TryFinish(now, players) is int winner)
             {
-                if (winner == BiohazardRound.InfectedTeam) Team1Score++;
+                if (winner == 1) Team1Score++;
                 else Team2Score++;
                 OnRoundEnded?.Invoke();
                 tcp.BroadcastTeamScore(Team1Score, Team2Score, WinScore, Team1Kills, Team2Kills);
-                tcp.BroadcastMissionResult(winner == BiohazardRound.HumanTeam, "");
+                tcp.BroadcastMissionResult(winner == bio.HumanSide, "");
             }
         }
 
@@ -685,26 +833,19 @@ namespace SSJJ.Server.GameModes
             TcpBattleGateway tcp,
             List<GrenadeExplosionEventData> explosionsOut)
         {
-            if (!IsExplode)
-            {
-                if (!IsPve && Biohazard == null && !MatchOver)
-                {
-                    _matchElapsedSec += dt;
-                    float matchLimitSec = TcpBattleGateway.GetSectionTimeMs(RaceType) / 1000f;
-                    if (matchLimitSec > 0f && _matchElapsedSec >= matchLimitSec)
-                    {
-                        MatchOver = true;
-                        Console.WriteLine($"[SSJJ-Server][MODE] Match time limit ({matchLimitSec:F0}s) reached! Scores: T1={Team1Score} T2={Team2Score}");
-                    }
-                }
-                return;
-            }
+            if (!IsExplode || IsWarmup || MatchOver) return;
 
             if (_explodePhase == ExplodeRoundPhase.RoundEndFreeze)
             {
                 _roundEndTimer -= dt;
                 if (_roundEndTimer <= 0f)
                 {
+                    if (_cfg.CapturedExplode)
+                    {
+                        tcp.BroadcastClearForNewSection();
+                        OnRoundEnded?.Invoke();
+                        tcp.BroadcastTeamScore(Team1Score, Team2Score, WinScore, Team1Kills, Team2Kills);
+                    }
                     if (Team1Score >= WinScore || Team2Score >= WinScore)
                     {
                         MatchOver = true;
@@ -752,12 +893,12 @@ namespace SSJJ.Server.GameModes
             {
                 C4ElapsedSec += dt;
                 _c4BroadcastAcc += dt;
-                if (_c4BroadcastAcc >= 1.0f)
+                if (_c4BroadcastAcc >= 1.0f && C4ElapsedSec * 1000f < ExplodeRules.FuseMs)
                 {
                     _c4BroadcastAcc = 0f;
                     tcp.BroadcastC4State(true, (int)(C4ElapsedSec * 1000f));
                 }
-                if (C4ElapsedSec >= C4DetonateSec)
+                if (C4ElapsedSec * 1000f >= ExplodeRules.FuseMs)
                 {
                     explosionsOut.Add(new GrenadeExplosionEventData
                     {
@@ -767,6 +908,10 @@ namespace SSJJ.Server.GameModes
                         PosY = C4Y,
                         PosZ = C4Z
                     });
+                    // Inferred from the client's C4Active and explosion handlers. Awaiting a detonation capture.
+                    C4Planted = false;
+                    _sceneDrops.Clear();
+                    tcp.BroadcastC4State(false, 0);
                     EndExplodeRound(winnerTeam: 1, reason: "C4 爆炸", tcp: tcp);
                     return;
                 }
@@ -775,24 +920,32 @@ namespace SSJJ.Server.GameModes
             if (waitingForHumans) return;
 
             // 回合胜负判定（歼灭 / 超时）
-            int aliveT = 0, aliveCt = 0;
+            int aliveT = 0, aliveCt = 0, team1Members = 0, team2Members = 0;
             for (int i = 0; i < allEntities.Count; i++)
             {
                 var p = allEntities[i];
-                if (p.IsDead) continue;
-                if (p.Team == 1) aliveT++;
-                else if (p.Team == 2) aliveCt++;
+                if (p.Team == 1)
+                {
+                    team1Members++;
+                    if (!p.IsDead) aliveT++;
+                }
+                else if (p.Team == 2)
+                {
+                    team2Members++;
+                    if (!p.IsDead) aliveCt++;
+                }
             }
 
-            if (aliveT == 0 && !C4Planted)
+            bool bothSidesPresent = _cfg.Headless || (team1Members > 0 && team2Members > 0);
+            if (bothSidesPresent && aliveT == 0 && !C4Planted)
             {
                 EndExplodeRound(winnerTeam: 2, reason: "CT 全歼 T", tcp: tcp);
             }
-            else if (aliveCt == 0)
+            else if (bothSidesPresent && aliveCt == 0)
             {
                 EndExplodeRound(winnerTeam: 1, reason: "T 全歼 CT", tcp: tcp);
             }
-            else if (!C4Planted && _roundElapsedSec >= 150.0f)
+            else if (!C4Planted && _roundElapsedSec * 1000f >= ExplodeRules.RoundMs)
             {
                 EndExplodeRound(winnerTeam: 2, reason: "回合时间耗尽", tcp: tcp);
             }
@@ -846,7 +999,7 @@ namespace SSJJ.Server.GameModes
                 var b = bots.Agents[i];
                 if (b.Snap.IsDead || b.IsStatic) continue;
 
-                if (b.Team == 1 && b.Snap.HasC4 && !C4Planted)
+                if (_plantActorId == 0 && b.Team == 1 && b.Snap.HasC4 && !C4Planted)
                 {
                     if (IsInsideAnyBombSite(b.Snap.PosX, b.Snap.PosY, b.Snap.PosZ, out var site))
                     {
@@ -860,12 +1013,12 @@ namespace SSJJ.Server.GameModes
                         }
                     }
                 }
-                else if (b.Team == 2 && C4Planted)
+                else if (_defuseActorId == 0 && b.Team == 2 && C4Planted)
                 {
                     float dx = b.Snap.PosX - C4X;
                     float dy = b.Snap.PosY - C4Y;
                     float dSq = dx * dx + dy * dy;
-                    if (dSq <= 140f * 140f && dSq < bestDefuseDistSq)
+                    if (dSq <= 140f * 140f && Math.Abs(b.Snap.PosZ - C4Z) <= 140f && dSq < bestDefuseDistSq)
                     {
                         bestDefuseDistSq = dSq;
                         bestDefuser = b;
@@ -874,46 +1027,46 @@ namespace SSJJ.Server.GameModes
             }
 
             // 单帧最多仅取最近 1 名有效安/拆包 Bot 推进进度，避免多 Bot 叠加速度
-            if (bestPlanter != null)
+            if (bestPlanter == null)
+            {
+                CancelBotPlantProgress(tcp, restoreWeapon: true);
+            }
+            else
             {
                 if (_botPlantActorId != bestPlanter.Id)
                 {
-                    if (_botPlantActorId != 0)
-                    {
-                        bots.FindBot(_botPlantActorId)?.RestoreAfterC4(playRaise: true);
-                    }
+                    CancelBotPlantProgress(tcp, restoreWeapon: true);
                     _botPlantActorId = bestPlanter.Id;
-                    _botPlantProgressSec = 0f;
+                    _botPlantProgressActive = true;
                     bestPlanter.BeginC4Planting();
+                    tcp.BroadcastC4Progress(ProgressType.ACTIVE, ExplodeRules.PlantMs);
                 }
+
                 _botPlantProgressSec += dt;
-                if (_botPlantProgressSec >= 3.0f)
+                if (_botPlantProgressSec * 1000f >= ExplodeRules.PlantMs)
                 {
-                    _botPlantActorId = 0;
                     PlantC4At(bestPlanter.Snap, tcp);
+                    return;
                 }
-            }
-            else
-            {
-                if (_botPlantActorId != 0)
-                {
-                    bots.FindBot(_botPlantActorId)?.RestoreAfterC4(playRaise: true);
-                    _botPlantActorId = 0;
-                }
-                _botPlantProgressSec = 0f;
             }
 
-            if (bestDefuser != null)
+            if (bestDefuser == null)
             {
-                _botDefuseProgressSec += dt;
-                if (_botDefuseProgressSec >= 5.0f)
-                {
-                    DefuseC4(bestDefuser.Snap, tcp);
-                }
+                CancelBotDefuseProgress(tcp);
             }
             else
             {
-                _botDefuseProgressSec = 0f;
+                if (_botDefuseActorId != bestDefuser.Id)
+                {
+                    CancelBotDefuseProgress(tcp);
+                    _botDefuseActorId = bestDefuser.Id;
+                    _botDefuseProgressActive = true;
+                    tcp.BroadcastC4Progress(ProgressType.DEMOLITION, ExplodeRules.DefuseMs);
+                }
+
+                _botDefuseProgressSec += dt;
+                if (_botDefuseProgressSec * 1000f >= ExplodeRules.DefuseMs)
+                    DefuseC4(bestDefuser.Snap, tcp);
             }
         }
 
@@ -923,8 +1076,8 @@ namespace SSJJ.Server.GameModes
             C4Dropped = false;
             planter.HasC4 = false;
             _c4PlanterId = planter.Id;
-            CancelPlantProgress(tcp);
-            _botPlantProgressSec = 0f;
+            if (planter.IsBot) CancelBotPlantProgress(tcp, restoreWeapon: false);
+            else CancelPlantProgress(tcp);
             C4X = planter.PosX;
             C4Y = planter.PosY;
             C4Z = planter.PosZ;
@@ -947,18 +1100,20 @@ namespace SSJJ.Server.GameModes
             }
 
             tcp.BroadcastC4State(true, 0);
-            tcp.BroadcastC4Message(C4MessageType.ACTIVE, planter.PlayerName, C4X, C4Y, C4Z);
+            if (_cfg.CapturedExplode) tcp.BroadcastC4Message(C4MessageType.ACTIVE, planter.PlayerName);
+            else tcp.BroadcastC4Message(C4MessageType.ACTIVE, planter.PlayerName, C4X, C4Y, C4Z);
             var msg = new SimpleProto { Key = 1 };
-            msg.Ss.Add($"{planter.PlayerName} 已安放 C4！倒计时 40 秒");
+            msg.Ss.Add($"{planter.PlayerName} 已安放 C4！倒计时 {ExplodeRules.FuseMs / 1000f:g} 秒");
             tcp.BroadcastSimpleProto(msg);
             Console.WriteLine($"[SSJJ-Server][EXPLODE] C4 planted by {planter.PlayerName} at ({C4X:F0},{C4Y:F0},{C4Z:F0})");
         }
 
         private void DefuseC4(PlayerBasicInfo defuser, TcpBattleGateway tcp)
         {
+            // DEMOLITIONSUCCESS is handled by the client. Awaiting a completed defusal capture.
             C4Planted = false;
-            CancelDefuseProgress(tcp);
-            _botDefuseProgressSec = 0f;
+            if (defuser.IsBot) CancelBotDefuseProgress(tcp);
+            else CancelDefuseProgress(tcp);
             _sceneDrops.Clear();
             tcp.BroadcastC4State(false, 0);
             tcp.BroadcastC4Message(C4MessageType.DEMOLITIONSUCCESS, defuser.PlayerName, C4X, C4Y, C4Z);
@@ -973,7 +1128,7 @@ namespace SSJJ.Server.GameModes
                 carrier.HasC4 = false;
                 if (carrier.CurrentWeapon == 5)
                 {
-                    RestorePrimaryAfterC4(carrier);
+                    RestorePrimaryAfterC4(carrier, playRaise: !carrier.IsDead);
                 }
             }
             _c4DropperId = carrier?.Id ?? 0;
@@ -1000,13 +1155,20 @@ namespace SSJJ.Server.GameModes
             if (_explodePhase == ExplodeRoundPhase.RoundEndFreeze) return;
             CancelActiveProgress(tcp);
             _explodePhase = ExplodeRoundPhase.RoundEndFreeze;
-            _roundEndTimer = 4.0f;
+            _roundEndTimer = ExplodeRules.RoundResetMs / 1000f;
 
             if (winnerTeam == 1) Team1Score++;
             else Team2Score++;
-            OnRoundEnded?.Invoke();
-
-            tcp.BroadcastTeamScore(Team1Score, Team2Score, WinScore, Team1Kills, Team2Kills);
+            if (_cfg.CapturedExplode)
+            {
+                if (C4Planted) tcp.BroadcastC4State(true, (int)(C4ElapsedSec * 1000f));
+                tcp.SendExplodeRoundResult(winnerTeam);
+            }
+            else
+            {
+                OnRoundEnded?.Invoke();
+                tcp.BroadcastTeamScore(Team1Score, Team2Score, WinScore, Team1Kills, Team2Kills);
+            }
             var msg = new SimpleProto { Key = 1 };
             msg.Ss.Add($"第 {Team1Score + Team2Score} 回合结束：Team {winnerTeam} 胜 ({reason})");
             tcp.BroadcastSimpleProto(msg);
@@ -1021,14 +1183,17 @@ namespace SSJJ.Server.GameModes
             _defuseProgressSec = 0f;
             _botPlantProgressSec = 0f;
             _botDefuseProgressSec = 0f;
-            _botPlantActorId = 0;
             _plantActorId = 0;
             _defuseActorId = 0;
+            _botPlantActorId = 0;
+            _botDefuseActorId = 0;
             _plantActorName = "";
             _defuseActorName = "";
             _c4PlanterId = 0;
             _plantProgressActive = false;
             _defuseProgressActive = false;
+            _botPlantProgressActive = false;
+            _botDefuseProgressActive = false;
             C4Planted = false;
             C4Dropped = false;
             C4ElapsedSec = 0f;
@@ -1106,30 +1271,50 @@ namespace SSJJ.Server.GameModes
 
             if (broadcast && tcp != null)
             {
-                tcp.BroadcastProgress(ProgressType.ACTIVE, 0, "", "", 0f, 0f);
+                tcp.BroadcastC4Progress(ProgressType.ACTIVE, 0);
                 tcp.BroadcastC4State(false, 0);
-                tcp.BroadcastClearForNewSection();
-                tcp.BroadcastStartNewSection(TcpBattleGateway.GetSectionTimeMs(RaceType));
-                tcp.BroadcastTeamScore(Team1Score, Team2Score, WinScore, Team1Kills, Team2Kills);
+                if (!_cfg.CapturedExplode) tcp.BroadcastClearForNewSection();
+                tcp.BroadcastStartNewSection(ExplodeRules.RoundMs);
+                if (!_cfg.CapturedExplode)
+                    tcp.BroadcastTeamScore(Team1Score, Team2Score, WinScore, Team1Kills, Team2Kills);
             }
         }
 
-        private void RestorePrimaryAfterC4(PlayerBasicInfo player)
+        private void RestorePrimaryAfterC4(PlayerBasicInfo player, bool playRaise = true)
         {
-            if (player.IsBot)
-            {
-                var botAgent = _bots?.FindBot(player.Id);
-                if (botAgent != null && botAgent.RestoreAfterC4(playRaise: true))
-                {
-                    return;
-                }
-            }
+            if (player.IsBot && _bots?.FindBot(player.Id) is { } bot && bot.RestoreAfterC4(playRaise))
+                return;
+
+            int savedTorsoAnim = player.TorsoAnim;
+            float savedTorsoStart = player.TorsoAnimStartTime;
+            int savedTorsoRemain = player.TorsoAnimRemainMs;
+            int savedViewAnim = player.ViewAnim;
+            int savedViewRemain = player.ViewAnimRemainMs;
+            float savedViewSpeed = player.ViewAnimSpeed;
+            int savedLeftViewAnim = player.LeftViewAnim;
+            float savedLeftViewSpeed = player.LeftViewAnimSpeed;
+            bool preserveDeathPose = player.IsDead;
             var bags = player.IsBot ? _cfg.Bags : _cfg.GetHumanBags(player.CharacterId);
             int bagIdx = Math.Clamp(player.CurrentBagId - 1, 0, bags.Count - 1);
             var bag = bags[bagIdx];
             string weaponName = string.IsNullOrWhiteSpace(bag.Primary) ? "m4a1" : bag.Primary;
             if (player.Loadout != null && player.Loadout.Switch(player, bagIdx + 1, 1, 1, 1, _tables, playRaise: false))
             {
+                if (!playRaise)
+                {
+                    if (preserveDeathPose)
+                    {
+                        player.TorsoAnim = savedTorsoAnim;
+                        player.TorsoAnimStartTime = savedTorsoStart;
+                        player.TorsoAnimRemainMs = savedTorsoRemain;
+                        player.ViewAnim = savedViewAnim;
+                        player.ViewAnimRemainMs = savedViewRemain;
+                        player.ViewAnimSpeed = savedViewSpeed;
+                        player.LeftViewAnim = savedLeftViewAnim;
+                        player.LeftViewAnimSpeed = savedLeftViewSpeed;
+                    }
+                    return;
+                }
                 var def = _tables.GetWeapon(player.CurrentWeaponName);
                 int raiseMs = Math.Max(350, PlayerPredictionEngine.GetDefaultViewAnimDurationMs(def, 16));
                 player.ViewAnim = player.LeftViewAnim = 16;

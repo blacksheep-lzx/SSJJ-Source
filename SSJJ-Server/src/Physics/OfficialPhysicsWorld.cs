@@ -476,6 +476,7 @@ namespace SSJJ.Server.Physics
         private float[] _maxBound = new float[3];
 
         public bool IsReady { get; private set; }
+        internal GameModes.Industrial01? Industrial { get; set; }
         internal bool IsBelowScene(float z) => IsReady && z < _minBound[2];
 
         public bool Initialize(int mapId, byte[]? bspBytes)
@@ -769,7 +770,18 @@ namespace SSJJ.Server.Physics
                 }
 
                 // 2. 与客户端 PlayerMovePredicationSystem.MovePredication (L250-258) 顺序 1:1 对齐：先 SetMove，再 Duck！
+                var from = new Vector3f((float)adapter.X, (float)adapter.Y, (float)adapter.Z);
                 _weEngine.GetPmove()?.SetMove(adapter, cmd, speed);
+                if (Industrial is { } industrial)
+                {
+                    var to = new Vector3f((float)adapter.X, (float)adapter.Y, (float)adapter.Z);
+                    if (industrial.BlocksMovement(from, to))
+                    {
+                        adapter.SetPosition(from.X, from.Y, from.Z);
+                        adapter.SetVelocity(0, 0, 0);
+                        adapter.Velocity2D = 0;
+                    }
+                }
                 _weEngine.GetDuckManager()?.Duck(adapter, adapter, cmd);
                 _weEngine.GetEntityManager()?.UpdateEntityNormalBrush(2, adapter);
             }

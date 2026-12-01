@@ -1,0 +1,17 @@
+{
+  "sceneId": 3103,
+  "name": "晨线练习场",
+  "fallBelow": 70,
+  "platforms": [
+    { "role": "start",      "center": [0,     0, 180], "size": [720, 540, 80] },
+    { "role": "platform",   "center": [640,   0, 180], "size": [280, 340, 80] },
+    { "role": "platform",   "center": [1110, 60, 180], "size": [270, 350, 80] },
+    { "role": "checkpoint", "center": [1590, 90, 190], "size": [370, 460, 80] },
+    { "role": "platform",   "center": [2030, 80, 245], "size": [270, 320, 80] },
+    { "role": "platform",   "center": [2430, 50, 300], "size": [260, 340, 80] },
+    { "role": "checkpoint", "center": [2860,  0, 340], "size": [400, 520, 80] },
+    { "role": "platform",   "center": [3310,-100, 340], "size": [300, 360, 80] },
+    { "role": "platform",   "center": [3760, 80, 360], "size": [320, 360, 80] },
+    { "role": "finish",     "center": [4280, 80, 370], "size": [530, 530, 80] }
+  ]
+}

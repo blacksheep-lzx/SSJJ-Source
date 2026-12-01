@@ -28,7 +28,11 @@ namespace SSJJ.Server.Bots
             _bsp = bsp;
             _officialPhysics = officialPhysics;
             _rng = new Random(cfg.Seed);
-            _navGraph.Build(bsp, officialPhysics);
+            var industrialSeeds = ServerConfig.IsPve(cfg.EffectiveRaceType)
+                ? GameModes.Industrial01.GetLayout(cfg.EffectiveRaceType).Stages.SelectMany(s => s).SelectMany(w => w)
+                    .Select(p => new Vector3f(p.X, p.Y, p.Z)).Distinct()
+                : null;
+            _navGraph.Build(bsp, officialPhysics, industrialSeeds);
         }
 
         public BspNavGraph NavGraph => _navGraph;
@@ -38,12 +42,13 @@ namespace SSJJ.Server.Bots
         public void SpawnAll()
         {
             _agents.Clear();
-            if (_cfg.BotMode == "off") return;
             int raceType = _cfg.EffectiveRaceType;
+            if (ServerConfig.IsPve(raceType) || _cfg.BotMode == "off") return;
             bool ffa = ServerConfig.IsFreeForAll(raceType);
-            bool meleeOnly = ServerConfig.IsMeleeOnly(raceType);
+            bool meleeOnly = _cfg.MeleeOnly;
 
-            var activeBag = _cfg.Bags[Math.Clamp(_cfg.ActiveBag - 1, 0, _cfg.Bags.Count - 1)];
+            var humanBags = _cfg.GetHumanBags(0);
+            var activeBag = humanBags[Math.Clamp(_cfg.GetHumanActiveBag(0) - 1, 0, Math.Max(0, humanBags.Count - 1))];
             string meleeWpn = string.IsNullOrWhiteSpace(activeBag.Melee) ? "dagger" : activeBag.Melee;
 
             int botIdx = 0;
@@ -99,46 +104,7 @@ namespace SSJJ.Server.Bots
                 _agents.Add(agent);
             }
 
-            if (ServerConfig.IsPve(raceType))
-            {
-                int count = Math.Max(1, _cfg.EnemyBots);
-                for (int i = 0; i < count; i++)
-                {
-                    int id = FirstBotId + botIdx++;
-                    var sp = _bsp.PickSpawn(2, i, false);
-                    float x = sp.X, y = sp.Y, z = sp.Z;
-                    if (_officialPhysics.IsReady && _officialPhysics.SampleGround(x, y, z, out float gz))
-                    {
-                        z = gz + 2f;
-                    }
-                    GetPveMonsterProfile(1, i, out string mName, out string mCareer, out int mHp);
-                    var agent = new BotAgent(
-                        id: id,
-                        team: 2,
-                        name: mName,
-                        career: mCareer,
-                        weapon: "botweapon",
-                        weaponSkin: "",
-                        x: x,
-                        y: y,
-                        z: z,
-                        yaw: sp.Yaw,
-                        tables: _tables,
-                        officialPhysics: _officialPhysics,
-                        navGraph: _navGraph,
-                        freeForAll: false,
-                        isMeleeOnly: true,
-                        difficulty: _cfg.BotDifficulty,
-                        botMode: _cfg.BotMode,
-                        seed: _cfg.Seed,
-                        encounterBehavior: true);
-                    agent.Snap.Hp = mHp;
-                    agent.Snap.MaxHp = mHp;
-                    _officialPhysics.RegisterEntity(id, 2, mCareer, true, x, y, z);
-                    _agents.Add(agent);
-                }
-            }
-            else if (ffa)
+            if (ffa)
             {
                 int totalBots = Math.Max(0, _cfg.AllyBots + _cfg.EnemyBots);
                 for (int i = 0; i < totalBots; i++)
@@ -190,73 +156,28 @@ namespace SSJJ.Server.Bots
             }
         }
 
-        public void SpawnPveStageWave(int stage)
+        private int _nextIndustrialId = FirstBotId;
+
+        internal BotAgent SpawnIndustrial(GameModes.Industrial01.Spawn spawn, Vector3f point)
         {
-            int baseIdx = Math.Max(0, (stage - 1) * 4);
-            for (int i = 0; i < _agents.Count; i++)
-            {
-                var a = _agents[i];
-                var sp = _bsp.PickSpawn(2, baseIdx + i, false);
-                float x = sp.X, y = sp.Y, z = sp.Z;
-                if (_officialPhysics.IsReady && _officialPhysics.SampleGround(x, y, z, out float gz))
-                {
-                    z = gz + 2f;
-                }
-                GetPveMonsterProfile(stage, i, out string mName, out string mCareer, out int mHp);
-                a.Snap.PlayerName = mName;
-                a.Snap.Career = mCareer;
-                a.Snap.MaxHp = mHp;
-                a.Respawn(x, y, z, sp.Yaw);
-                a.Snap.Hp = mHp;
-                a.Snap.MaxHp = mHp;
-                a.Snap.CurrentWeaponName = "botweapon";
-            }
+            int id = _nextIndustrialId++;
+            var agent = new BotAgent(id, 2, spawn.Name, spawn.Career, "botweapon", "",
+                point.X, point.Y, point.Z, spawn.Yaw, _tables, _officialPhysics, _navGraph,
+                freeForAll: false, isMeleeOnly: true,
+                difficulty: _cfg.BotDifficulty, botMode: _cfg.BotMode, seed: _cfg.Seed,
+                encounterBehavior: true);
+            agent.Snap.Hp = agent.Snap.MaxHp = spawn.Hp;
+            agent.Snap.Zhuangjia = 0;
+            agent.Snap.ExtraLife = spawn.ExtraLife;
+            _officialPhysics.RegisterEntity(id, 2, spawn.Career, true, point.X, point.Y, point.Z);
+            _agents.Add(agent);
+            return agent;
         }
 
-        public static void GetPveMonsterProfile(int stage, int slotIndex, out string name, out string career, out int hp)
+        internal void RetireIndustrial(BotAgent agent)
         {
-            int idx = Math.Abs(slotIndex) % 4;
-            if (stage >= 4)
-            {
-                if (idx == 0)
-                {
-                    name = "雷霆加特林";
-                    career = "boss1001";
-                    hp = 800;
-                }
-                else
-                {
-                    name = "变异工人";
-                    career = "rpg_minion_builder";
-                    hp = 61;
-                }
-                return;
-            }
-            if (stage == 3)
-            {
-                if (idx % 2 == 0) { name = "变异工人"; career = "rpg_minion_builder"; hp = 61; }
-                else { name = "变异佣兵"; career = "mercenary"; hp = 76; }
-                return;
-            }
-            if (stage == 2)
-            {
-                switch (idx)
-                {
-                    case 0: name = "变异工人"; career = "rpg_minion_builder"; hp = 61; break;
-                    case 1: name = "变异保安"; career = "rpg_minion_guard"; hp = 61; break;
-                    case 2: name = "变异工程师"; career = "researcher_1"; hp = 61; break;
-                    default: name = "变异佣兵"; career = "mercenary"; hp = 76; break;
-                }
-                return;
-            }
-            // Stage 1
-            switch (idx)
-            {
-                case 0: name = "变异保安"; career = "rpg_minion_guard"; hp = 61; break;
-                case 1: name = "变异工程师"; career = "researcher_1"; hp = 61; break;
-                case 2: name = "变异保安"; career = "rpg_minion_guard"; hp = 61; break;
-                default: name = "变异佣兵"; career = "mercenary"; hp = 76; break;
-            }
+            _officialPhysics.UnregisterEntity(agent.Id);
+            _agents.Remove(agent);
         }
 
         private static string ResolveSafeBotCareer(string? career, int team)

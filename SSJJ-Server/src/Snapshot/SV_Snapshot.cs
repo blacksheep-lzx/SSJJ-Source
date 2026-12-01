@@ -67,14 +67,15 @@ namespace SSJJ.Server.Snapshot
             int observerTargetId = 0,
             int selfPlayerId = 1,
             IReadOnlyList<SceneSmokeData>? smokeClouds = null,
-            IReadOnlyList<SceneBufEntityData>? sceneBuffs = null)
+            IReadOnlyList<SceneBufEntityData>? sceneBuffs = null,
+            bool spectator = false)
         {
             using var ms = new MemoryStream();
 
             var observer = observerTargetId > 0 ? FindPlayer(players, observerTargetId) : null;
             var bagOwner = observer ?? FindPlayer(players, selfPlayerId);
             int raceType = cfg.EffectiveRaceType;
-            bool meleeOnly = ServerConfig.IsMeleeOnly(raceType);
+            bool meleeOnly = cfg.MeleeOnly;
 
             var bagList = new PlayerBagListData();
             if (bagOwner?.HasC4 == true)
@@ -145,7 +146,7 @@ namespace SSJJ.Server.Snapshot
             {
                 ServerTime = serverTimeMs,
                 Self = selfPlayerId,
-                BagList = bagList,
+                BagList = spectator ? null : bagList,
                 Observer = observerTargetId,
                 SeqId = seqId,
                 Base = -1,
@@ -276,6 +277,23 @@ namespace SSJJ.Server.Snapshot
                         Kind = h.HitPart
                     };
                     WriteEntity(ms, 4, SerializeProto(bh));
+
+                    if (h.AttackerId != selfPlayerId || h.AttackerId == h.VictimId || h.HealthDamage <= 0
+                        || (!ServerConfig.IsBiohazard(raceType) && !ServerConfig.IsPve(raceType))) continue;
+                    var damagePosition = h.VictimDamagePosition;
+                    if (damagePosition == null && FindPlayer(players, h.VictimId) is { } victim)
+                        damagePosition = new Vector3f(victim.PosX, victim.PosY, victim.PosZ + victim.ViewHeight);
+                    if (damagePosition is not { } point) continue;
+                    float displayDamage = h.HealthDamage * (raceType == 1001 ? cfg.ChallengeDamageDisplayScale : ServerConfig.IsPve(raceType) ? cfg.PveDamageDisplayScale : 1f);
+                    WriteEntity(ms, 12, SerializeProto(new ShowDamageEventEntityData
+                    {
+                        BaseEventEntity = new BaseEventEntityData
+                        {
+                            Id = AllocTempEntityId(), EType = 12, OwnerId = 0, Team = -1,
+                            X = point.X, Y = point.Y, Z = point.Z
+                        },
+                        Damage = displayDamage, TargetId = h.VictimId, Headshot = h.IsHeadshot
+                    }));
                 }
             }
 
@@ -394,11 +412,11 @@ namespace SSJJ.Server.Snapshot
                 ResumeZoom = p.ResumeZoom,
                 IsDead = p.IsDead,
                 DeadTimer = p.DeadTimerMs,
-                Moving = p.Moving,
+                Moving = p.Moving || p.Velocity2D > 25f,
                 OnGround = p.OnGround,
                 GroundEntityNum = p.GroundEntityNum,
                 Stamina = p.Stamina,
-                Velocity2D = (int)p.Velocity2D,
+                Velocity2D = Math.Max((int)p.Velocity2D, (int)MathF.Sqrt(p.VelX * p.VelX + p.VelY * p.VelY)),
                 ViewHeight = p.ViewHeight,
                 DuckState = p.DuckState,
                 DuckTime = p.DuckTime,
@@ -431,6 +449,7 @@ namespace SSJJ.Server.Snapshot
                 TorsoAnimStartTime = (int)p.TorsoAnimStartTime
             };
 
+            if (p.ExtraLife > 0) pe.ExtraLife = p.ExtraLife;
             if (p.BioRespawnRemainingMs is int respawnMs)
                 pe.CanReliveTime = respawnMs;
 

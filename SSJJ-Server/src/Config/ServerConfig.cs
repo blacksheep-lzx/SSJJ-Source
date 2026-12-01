@@ -12,6 +12,16 @@ using SSJJ.Data;
 
 namespace SSJJ.Server.Config
 {
+    public sealed class ExplodeMatchConfig
+    {
+        [JsonPropertyName("round_ms")] public int RoundMs { get; set; } = 120_000;
+        [JsonPropertyName("fuse_ms")] public int FuseMs { get; set; } = 44_000;
+        [JsonPropertyName("plant_ms")] public int PlantMs { get; set; } = 5000;
+        [JsonPropertyName("defuse_ms")] public int DefuseMs { get; set; } = 5000;
+        [JsonPropertyName("round_reset_ms")] public int RoundResetMs { get; set; } = 3000;
+        [JsonPropertyName("win_score")] public int WinScore { get; set; } = 13;
+    }
+
     public sealed class BagSlotConfig
     {
         [JsonPropertyName("primary")] public string Primary { get; set; } = "m4a1";
@@ -82,13 +92,16 @@ namespace SSJJ.Server.Config
 
     public sealed class LobbyPlayerConfig
     {
+        [JsonPropertyName("is_observer")] public bool IsObserver { get; set; }
         [JsonPropertyName("name")] public string Name { get; set; } = "";
         [JsonPropertyName("team")] public int Team { get; set; }
         [JsonPropertyName("active_bag")] public int ActiveBag { get; set; }
+        [JsonPropertyName("adventure_active_bag")] public int AdventureActiveBag { get; set; }
         [JsonPropertyName("career")] public string Career { get; set; } = "";
         [JsonPropertyName("career_skin")] public string CareerSkin { get; set; } = "";
         [JsonPropertyName("hand")] public string Hand { get; set; } = "";
         [JsonPropertyName("bags")] public List<BagSlotConfig>? Bags { get; set; }
+        [JsonPropertyName("adventure_bags")] public List<BagSlotConfig>? AdventureBags { get; set; }
         [JsonPropertyName("effect_is_open")] public bool? EffectIsOpen { get; set; }
         [JsonPropertyName("pvp_effect_type")] public int? PvpEffectType { get; set; }
         [JsonPropertyName("pvp_effect_color")] public int? PvpEffectColor { get; set; }
@@ -101,6 +114,30 @@ namespace SSJJ.Server.Config
         [JsonPropertyName("map")] public string Map { get; set; } = "map12";
         [JsonPropertyName("mode")] public string Mode { get; set; } = "team_ai";
         [JsonPropertyName("race_type")] public int RaceType { get; set; } = 0;
+        [JsonPropertyName("sub_race_type")] public int SubRaceType { get; set; }
+        internal BattleModeCapability? ModeRules => SubRaceType > 0 || RaceType > 0
+            ? GameTables.FindMode(EffectiveRaceType, SubRaceType)
+            : BattleCapabilities.Current.FindMode(Mode);
+        // The revive channel is 5000 ms in both directions. RoomData.ReLiveTime is a separate 3000 ms value.
+        [JsonPropertyName("blade_revive_ms")] public int BladeReviveMs { get; set; } = 5000;
+        [JsonPropertyName("blade_observer")] public bool BladeObserver { get; set; }
+        internal bool IsKnifeSubMode => ModeRules is { MeleeWeapons.Length: > 0 };
+        [JsonPropertyName("explode")] public ExplodeMatchConfig? Explode { get; set; }
+        // map1 uses the 11-29 round protocol. Other scenes retain the existing preset.
+        internal bool CapturedExplode => IsExplode(EffectiveRaceType) && MapId == 1;
+        internal bool MeleeOnly => IsMeleeOnly(EffectiveRaceType) || IsKnifeSubMode;
+        [JsonPropertyName("jump_practice")] public bool JumpPractice { get; set; }
+        [JsonPropertyName("king_of_gun_kills_per_stage")] public int KingOfGunKillsPerStage { get; set; } = 5;
+        [JsonPropertyName("challenge_damage_display_scale")] public float ChallengeDamageDisplayScale { get; set; } = 1f;
+        [JsonPropertyName("difficulty_scale")] public float DifficultyScale { get; set; } = 1f;
+        [JsonPropertyName("pve_damage_display_scale")] public float PveDamageDisplayScale { get; set; } = 250f;
+        private int? _pveScavengerProgress;
+        [JsonPropertyName("pve_scavenger_progress")] public int PveScavengerProgress
+        {
+            get => _pveScavengerProgress ?? (EffectiveRaceType == 10001 ? 209 : 0);
+            set => _pveScavengerProgress = value;
+        }
+        [JsonPropertyName("pve_fast_test")] public bool PveFastTest { get; set; }
         [JsonPropertyName("career")] public string Career { get; set; } = "police";
         [JsonPropertyName("career_skin")] public string CareerSkin { get; set; } = "";
         [JsonPropertyName("hand")] public string Hand { get; set; } = "man";
@@ -130,6 +167,8 @@ namespace SSJJ.Server.Config
         [JsonPropertyName("win_score")] public int WinScoreOverride { get; set; } = 0;
         [JsonPropertyName("biohazard")] public BiohazardSettings? Biohazard { get; set; }
         [JsonPropertyName("bags")] public List<BagSlotConfig> Bags { get; set; } = new List<BagSlotConfig>();
+        [JsonPropertyName("adventure_bags")] public List<BagSlotConfig>? AdventureBags { get; set; }
+        [JsonPropertyName("adventure_active_bag")] public int AdventureActiveBag { get; set; }
 
         // Runtime / CLI options
         [JsonIgnore] public int TcpPort { get; set; } = 27100;
@@ -181,19 +220,38 @@ namespace SSJJ.Server.Config
 
         public List<BagSlotConfig> GetHumanBags(long characterId)
         {
-            if (characterId > 0 && LobbyPlayers.TryGetValue(characterId, out var lp) && lp.Bags is { Count: > 0 })
+            LobbyPlayerConfig? lp = characterId > 0 && LobbyPlayers.TryGetValue(characterId, out var playerConfig)
+                ? playerConfig : null;
+            bool adventureMode = EffectiveRaceType is >= 10001 and <= 10003;
+            var bags = adventureMode && lp?.AdventureBags is { Count: > 0 } playerAdventureBags
+                ? playerAdventureBags
+                : adventureMode && AdventureBags is { Count: > 0 } roomAdventureBags
+                    ? roomAdventureBags
+                    : lp?.Bags is { Count: > 0 } playerBags ? playerBags : Bags;
+            if (ModeRules is not { MeleeWeapons.Length: > 0 } mode) return bags;
+            return bags.Select(bag =>
             {
-                return lp.Bags;
-            }
-            return Bags;
+                bool allowed = mode.MeleeWeapons.Contains(bag.Melee, StringComparer.OrdinalIgnoreCase);
+                return new BagSlotConfig
+                {
+                    Primary = "", Secondary = "", Throwable = "", Throwable2 = "", Throwable3 = "",
+                    Melee = allowed ? bag.Melee : mode.MeleeWeapons[0],
+                    MeleeId = allowed ? bag.MeleeId : 0,
+                    MeleeSkin = allowed ? bag.MeleeSkin : ""
+                };
+            }).ToList();
         }
 
         public int GetHumanActiveBag(long characterId)
         {
             var bags = GetHumanBags(characterId);
-            int raw = characterId > 0 && LobbyPlayers.TryGetValue(characterId, out var lp) && lp.ActiveBag > 0
-                ? lp.ActiveBag
-                : ActiveBag;
+            LobbyPlayerConfig? lp = characterId > 0 && LobbyPlayers.TryGetValue(characterId, out var playerConfig)
+                ? playerConfig : null;
+            bool adventureMode = EffectiveRaceType is >= 10001 and <= 10003;
+            int raw = adventureMode && lp?.AdventureActiveBag > 0 ? lp.AdventureActiveBag
+                : adventureMode && lp?.ActiveBag > 0 ? lp.ActiveBag
+                : adventureMode && AdventureActiveBag > 0 ? AdventureActiveBag
+                : lp?.ActiveBag > 0 ? lp.ActiveBag : ActiveBag;
             return Math.Clamp(raw, 1, Math.Max(1, bags.Count));
         }
 
@@ -268,28 +326,11 @@ namespace SSJJ.Server.Config
             return int.TryParse(digits.ToString(), out int id) && id > 0 ? id : 12;
         }
 
-        public static int ModeToRaceType(string? mode)
-        {
-            return (mode ?? "team_ai").Trim().ToLowerInvariant() switch
-            {
-                "explode" or "bomb" or "c4" or "2" => 2,
-                "team" or "group" or "3" => 3,
-                "personal" or "ffa" or "5" => 5,
-                "biohazard" or "biochemical" or "6" => 6,
-                "deathmatch" or "death_match" or "12" => 12,
-                "blade" or "knife" or "15" => 15,
-                "weaponmaster" or "64" => 64,
-                "flyknife" or "74" => 74,
-                "team_ai" or "bot_team" or "2003" => 2003,
-                "bighead" or "bighead_ai" or "2019" => 2019,
-                "blade_ai" or "bot_knife" or "2041" => 2041,
-                "pve" or "rpg" or "adventure" or "industrial_01" or "10001" => 10001,
-                _ => 2003
-            };
-        }
+        public static int ModeToRaceType(string? mode) =>
+            BattleCapabilities.Current.FindMode(string.IsNullOrWhiteSpace(mode) ? "team_ai" : mode)?.Id ?? 2003;
 
         public static bool IsFreeForAll(int raceType) =>
-            raceType == 5 || raceType == 12 || raceType == 64 || raceType == 74;
+            raceType is 5 or 9 or 12 or 30 or 64 or 74;
 
         public static bool IsMeleeOnly(int raceType) =>
             raceType == 15 || raceType == 2041;
@@ -301,7 +342,9 @@ namespace SSJJ.Server.Config
             raceType == 2;
 
         public static bool IsPve(int raceType) =>
-            raceType == 10001;
+            raceType is 1001 or 10001 or 10002 or 10003;
+
+        public static int PveReliveMs(int raceType) => raceType == 1001 ? 5000 : 1000;
 
         public static string? NormalizeBotMode(string? raw)
         {
@@ -336,6 +379,12 @@ namespace SSJJ.Server.Config
 
         public void EnsureDefaults()
         {
+            if (IsExplode(EffectiveRaceType) && Explode == null)
+            {
+                Explode = CapturedExplode
+                    ? new ExplodeMatchConfig()
+                    : new ExplodeMatchConfig { RoundMs = 150_000, FuseMs = 40_000, WinScore = 5, RoundResetMs = 4000 };
+            }
             if (Bags == null) Bags = new List<BagSlotConfig>();
             while (Bags.Count < 5)
             {
@@ -360,8 +409,8 @@ namespace SSJJ.Server.Config
                     RoundMs = 180_000,
                     RespawnMs = 5_000,
                     IntermissionMs = 4_000,
-                    MotherHp = 4000,
-                    InfectedHp = 1500,
+                    MotherHp = MapId == 129 ? 185_000 : 4000,
+                    InfectedHp = MapId == 129 ? 80_000 : 1500,
                     DamagePerPoint = 200
                 };
             }
@@ -370,27 +419,32 @@ namespace SSJJ.Server.Config
                 AllyBots = 0;
                 EnemyBots = 0;
                 BotCount = 0;
-                if (IsPve(EffectiveRaceType))
-                {
-                    if (string.IsNullOrWhiteSpace(Map) || string.Equals(Map, "map12", StringComparison.OrdinalIgnoreCase))
-                    {
-                        Map = "map100001";
-                    }
-                    PlayerTeam = 1;
-                }
-                return;
             }
             if (IsPve(EffectiveRaceType))
             {
                 if (string.IsNullOrWhiteSpace(Map) || string.Equals(Map, "map12", StringComparison.OrdinalIgnoreCase))
                 {
-                    Map = "map100001";
+                    Map = EffectiveRaceType switch
+                    {
+                        1001 => "map47",
+                        10002 => "map100002",
+                        10003 => "map100003",
+                        _ => "map100001"
+                    };
                 }
                 PlayerTeam = 1;
                 AllyBots = 0;
-                if (EnemyBots <= 0) EnemyBots = 4;
+                EnemyBots = 0;
                 return;
             }
+            if (EffectiveRaceType == 30 || JumpPractice)
+            {
+                PlayerTeam = 1;
+                AllyBots = 0;
+                EnemyBots = 0;
+                return;
+            }
+            if (BotMode == "off") return;
             if (BotCount >= 0 && AllyBots == 0 && EnemyBots == 0)
             {
                 if (IsFreeForAll(EffectiveRaceType))
@@ -416,16 +470,23 @@ namespace SSJJ.Server.Config
                 if (args[i] == "--config-json") configJsonPath = args[i + 1];
             }
             bool loadedFromConfigJson = false;
+            bool mapSpecified = false;
+            bool modeSpecified = false;
+            bool cliModeSpecified = false;
             if (!string.IsNullOrEmpty(configJsonPath) && File.Exists(configJsonPath))
             {
                 try
                 {
-                    var loaded = JsonSerializer.Deserialize<ServerConfig>(File.ReadAllText(configJsonPath, Encoding.UTF8));
+                    using var doc = JsonDocument.Parse(File.ReadAllText(configJsonPath, Encoding.UTF8));
+                    var json = doc.RootElement;
+                    var loaded = json.Deserialize<ServerConfig>();
                     if (loaded != null)
                     {
                         cfg = loaded;
                         loadedFromConfigJson = true;
                         cfg.BotConfigSource = "config-json";
+                        mapSpecified = json.TryGetProperty("map", out _);
+                        modeSpecified = json.TryGetProperty("mode", out _);
                     }
                 }
                 catch (Exception ex)
@@ -480,13 +541,23 @@ namespace SSJJ.Server.Config
                     case "--map":
                         if (++i >= args.Length) { error = "--map requires value"; return cfg; }
                         cfg.Map = args[i];
+                        mapSpecified = true;
                         break;
                     case "--mode":
                         if (++i >= args.Length) { error = "--mode requires value"; return cfg; }
                         cfg.Mode = args[i];
+                        modeSpecified = true;
+                        cliModeSpecified = true;
+                        break;
+                    case "--sub-race-type":
+                        if (++i >= args.Length || !int.TryParse(args[i], out int sub) || sub < 0) { error = "--sub-race-type requires a nonnegative ID"; return cfg; }
+                        cfg.SubRaceType = sub;
+                        break;
+                    case "--blade-observer":
+                        cfg.BladeObserver = true;
                         break;
                     case "--race-type":
-                        if (++i >= args.Length || !int.TryParse(args[i], out int rt)) { error = "--race-type requires int"; return cfg; }
+                        if (++i >= args.Length || !int.TryParse(args[i], out int rt) || rt <= 0) { error = "--race-type requires a positive ID"; return cfg; }
                         cfg.RaceType = rt;
                         break;
                     case "--bots":
@@ -655,6 +726,65 @@ namespace SSJJ.Server.Config
             if (!loadedFromConfigJson && cfg.BotConfigSource == "config-json")
             {
                 cfg.BotConfigSource = "default";
+            }
+
+            try
+            {
+                var catalog = BattleCapabilities.Current;
+                var named = catalog.FindMode(cfg.Mode);
+                int id = cfg.RaceType > 0 ? cfg.RaceType : named?.Id ?? 0;
+                int subType = cfg.SubRaceType;
+                if (subType == 0 && (modeSpecified || cfg.RaceType == 0) && named?.Id == id)
+                    subType = named.SubRaceType;
+                var mode = catalog.FindMode(id, subType);
+                if (mode == null)
+                {
+                    error = cfg.RaceType == 0 ? $"Unsupported battle mode '{cfg.Mode}'." : $"Unsupported battle race_type={cfg.RaceType}.";
+                    return cfg;
+                }
+                if (cliModeSpecified && (named?.Id != mode.Id || (named != catalog.FindMode(mode.Id) && named?.SubRaceType != mode.SubRaceType)))
+                {
+                    error = $"Mode '{cfg.Mode}' conflicts with race_type={mode.Id}.";
+                    return cfg;
+                }
+                if (!mapSpecified && (mode.OnlyScene ?? mode.DefaultScene) is int defaultScene)
+                    cfg.Map = $"map{defaultScene}";
+                int scene = ParseMapId(cfg.Map);
+                error = catalog.CheckPair(cfg.JumpPractice ? "jump_practice" : "direct", mode, scene);
+                if (error != null) return cfg;
+                cfg.Map = $"map{scene}";
+                cfg.Mode = mode.Key;
+                cfg.RaceType = mode.Id;
+                cfg.SubRaceType = mode.SubRaceType;
+                if ((mode.Id == 15 && cfg.BladeReviveMs < 1) || (cfg.BladeObserver && (mode.Id != 15 || cfg.MaxHumanPlayers != 1)))
+                {
+                    error = "blade_revive_ms must be positive; blade_observer requires a single-seat Blade room.";
+                    return cfg;
+                }
+                if (cfg.Explode is { } explode && (explode.RoundMs < 1000 || explode.FuseMs < 1000
+                    || explode.PlantMs < 1 || explode.DefuseMs < 1 || explode.RoundResetMs < 1 || explode.WinScore < 1))
+                {
+                    error = "explode requires positive timing and score settings.";
+                    return cfg;
+                }
+                if (mode.Id == 9 && cfg.KingOfGunKillsPerStage <= 0)
+                {
+                    error = "king_of_gun_kills_per_stage must be positive.";
+                    return cfg;
+                }
+                if (IsPve(mode.Id) && (!float.IsFinite(cfg.PveDamageDisplayScale) || cfg.PveDamageDisplayScale <= 0
+                    || cfg.PveDamageDisplayScale > 10_000 || !float.IsFinite(cfg.ChallengeDamageDisplayScale)
+                    || cfg.ChallengeDamageDisplayScale is <= 0 or > 10_000 || !float.IsFinite(cfg.DifficultyScale)
+                    || cfg.DifficultyScale is <= 0 or > 100 || cfg.PveScavengerProgress is < 0 or > 1000))
+                {
+                    error = "Invalid PvE display scale or scavenger progress.";
+                    return cfg;
+                }
+            }
+            catch (Exception ex) when (ex is IOException or InvalidDataException or JsonException or UnauthorizedAccessException)
+            {
+                error = $"Could not load battle capabilities: {ex.Message}";
+                return cfg;
             }
 
             cfg.EnsureDefaults();

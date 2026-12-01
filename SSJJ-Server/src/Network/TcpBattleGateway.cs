@@ -33,6 +33,8 @@ namespace SSJJ.Server.Network
 
         public ClientSessionRegistry Sessions { get; }
         public bool IsClientSpawned => Sessions.Snapshot().Any(s => s.IsSpawned);
+        internal Func<bool>? IsWarmupActive;
+        internal Func<int>? GetRemainingSectionTimeMs;
 
         public event Action<TcpClient>? OnClientConnected;
         public event Action<ClientSession>? OnPlayerSpawned;
@@ -148,7 +150,9 @@ namespace SSJJ.Server.Network
                                 defaultCid,
                                 Sessions.Capacity > 1 ? userId : 0,
                                 oneTeam: isPve,
-                                assignedTeam: lobbyPlayer?.Team is 1 or 2 ? lobbyPlayer.Team : null);
+                                assignedTeam: lobbyPlayer?.Team is 1 or 2 ? lobbyPlayer.Team : null,
+                                isObserver: _cfg.EffectiveRaceType == 15 &&
+                                    (_cfg.LobbyPlayers.GetValueOrDefault(userId)?.IsObserver == true || (_cfg.BladeObserver && userId == defaultCid)));
                         }
                         if (session == null)
                         {
@@ -317,8 +321,10 @@ namespace SSJJ.Server.Network
         {
             int raceType = _cfg.EffectiveRaceType;
             bool isPve = ServerConfig.IsPve(raceType);
-            int sectionMs = GetConfiguredSectionTimeMs();
-            int winScore = _cfg.WinScoreOverride > 0 ? _cfg.WinScoreOverride : GetWinScore(raceType);
+            bool inWarmup = !isPve && (IsWarmupActive?.Invoke() ?? false);
+            bool capturedBio = raceType == 6 && _cfg.MapId == 129;
+            int sectionMs = inWarmup ? 0 : GetConfiguredSectionTimeMs();
+            int winScore = _cfg.WinScoreOverride > 0 ? _cfg.WinScoreOverride : (ServerConfig.IsExplode(raceType) ? _cfg.Explode?.WinScore : _cfg.ModeRules?.WinScore) ?? GetWinScore(raceType, _cfg.MapId);
             int playerNum = isPve ? Math.Max(1, Sessions.Capacity) : Math.Max(2, Sessions.Capacity + _cfg.AllyBots + _cfg.EnemyBots);
 
             Console.WriteLine($"[SSJJ-Server] -> Sending Dynamic Handshake to P{session.PlayerId} (map={_cfg.MapId}, raceType={raceType}, team={session.Team}, cid={session.CharacterId}, bags={_cfg.GetHumanBags(session.CharacterId).Count})");
@@ -334,14 +340,14 @@ namespace SSJJ.Server.Network
             {
                 RaceType = raceType,
                 SceneId = _cfg.MapId,
-                WinCondition = isPve ? 0 : 1,
-                WinScore = isPve ? 0 : winScore,
-                SubRaceType = 0,
-                SectionTime = isPve ? 0 : sectionMs,
-                ReLiveTime = ReliveTimeMs,
-                PlayerNum = playerNum,
-                PveLevel = isPve ? 1 : 0,
-                ChannelData = isPve ? 0 : 1,
+                WinCondition = raceType == 1001 ? 4 : isPve || raceType == 9 ? 0 : raceType is 15 or 30 || capturedBio || _cfg.CapturedExplode ? 3 : 1,
+                WinScore = raceType == 1001 ? 1 : isPve || raceType == 9 ? 0 : winScore,
+                SubRaceType = _cfg.ModeRules?.SubRaceType ?? 0,
+                SectionTime = raceType == 15 ? BladeRound.RoundMs : ServerConfig.IsBiohazard(raceType) ? GetConfiguredSectionTimeMs() : (isPve || inWarmup) ? 0 : sectionMs,
+                ReLiveTime = capturedBio ? 3000 : ReliveTimeMs,
+                PlayerNum = raceType == 1001 ? 6 : _cfg.ModeRules?.PlayerNum ?? playerNum,
+                PveLevel = isPve ? 1 : raceType is 15 or 30 || capturedBio || _cfg.IsKnifeSubMode ? winScore : 0,
+                ChannelData = raceType == 1001 ? 2 : isPve ? 0 : 1,
                 RoomId = (_cfg.RoomId > 0 ? _cfg.RoomId : (isPve ? 11109969719885L : 1001L)).ToString(),
                 UdpOptimize = false,       // 客户端使用 ParseOld 稳定解析路径
                 IsLoadFreeTypeRes = true,  // 允许 Method 100 (FreeEvent / 特效 / 结算 UI) 生效
@@ -358,8 +364,8 @@ namespace SSJJ.Server.Network
             // 5. GameServerSetupData (Method 44)
             SendTo(session, 44, new GameServerSetupData { HitPlayerInfo = !isPve });
 
-            // 6. PVE SceneItemInfoList (Method 74) for map100001 roadblocks
-            if (isPve && _cfg.MapId == 100001)
+            // 6. PVE SceneItemInfoList (Method 74)
+            if (isPve)
             {
                 SendPveRoadBlocks(session);
             }
@@ -368,62 +374,48 @@ namespace SSJJ.Server.Network
         private void SendPveRoadBlocks(ClientSession session)
         {
             var list = new PeekabooItemListTmpData();
-            list.List.Add(new PeekabooItemTmpData
-            {
-                Id = 1,
-                FileName = "genpve_door4_roadBlock",
-                Name = "roadBlock",
-                MinX = -400,
-                MinY = -35,
-                MinZ = 0,
-                MaxX = 400,
-                MaxY = 35,
-                MaxZ = 600,
-                PosX = 5328,
-                PosY = 2412,
-                PosZ = 522
-            });
-            list.List.Add(new PeekabooItemTmpData
-            {
-                Id = 2,
-                FileName = "genpve_door4_roadBlock",
-                Name = "roadBlock",
-                MinX = -400,
-                MinY = -35,
-                MinZ = 0,
-                MaxX = 400,
-                MaxY = 35,
-                MaxZ = 600,
-                PosX = 3312,
-                PosY = 7581,
-                PosZ = 517
-            });
+            var layout = Industrial01.GetLayout(_cfg.EffectiveRaceType);
+            list.List.AddRange(layout.SceneItems);
+            foreach (var wall in layout.SceneItems.Length == 0 ? layout.Walls : [])
+                list.List.Add(new PeekabooItemTmpData
+                {
+                    Id = wall.ItemId, FileName = wall.File, Name = "roadBlock",
+                    MinX = wall.Min[0], MinY = wall.Min[1], MinZ = wall.Min[2],
+                    MaxX = wall.Max[0], MaxY = wall.Max[1], MaxZ = wall.Max[2],
+                    PosX = wall.X, PosY = wall.Y, PosZ = wall.Z
+                });
             SendTo(session, 74, list);
         }
 
         private OnGameinitData BuildOnGameInitData(int raceType, ClientSession session)
         {
             bool isPve = ServerConfig.IsPve(raceType);
-            bool isWeSceMap = _cfg.MapId == 100001;
+            var seed = BspMapData.GetObfuscatorSeed(_cfg.MapId);
             string handName = _cfg.GetHumanHand(session.CharacterId);
+            bool isFemaleHand = string.Equals(handName, "woman", StringComparison.OrdinalIgnoreCase)
+                || handName.Contains("woman", StringComparison.OrdinalIgnoreCase)
+                || handName.Contains("pandora", StringComparison.OrdinalIgnoreCase)
+                || handName.StartsWith("acg_", StringComparison.OrdinalIgnoreCase);
             var init = new OnGameinitData
             {
                 SceneId = _cfg.MapId,
-                IsObserver = false,
-                Team = session.Team,
-                IsWoman = string.Equals(handName, "woman", StringComparison.OrdinalIgnoreCase),
+                IsObserver = session.IsObserver,
+                Team = raceType == 6 && _cfg.MapId == 129 ? 1 : session.Team,
+                IsWoman = isFemaleHand,
                 Debug = false,
                 DefaultUseTcp = false,
-                EngineID = isWeSceMap ? 4 : 0,
+                EngineID = seed != null || _cfg.MapId == 100003 ? 4 : 0,
                 BspAsTriMesh = false
             };
-            if (isWeSceMap)
+            if (seed != null)
             {
-                init.ObfuscatorSeed = new Vector3DData { X = -4392f, Y = -4944f, Z = -3319f };
-                init.SceneObjectList.Add("genpve_door4_roadBlock");
+                init.ObfuscatorSeed = new Vector3DData { X = seed[0], Y = seed[1], Z = seed[2] };
             }
             if (isPve)
             {
+                var layout = Industrial01.GetLayout(raceType);
+                init.SceneObjectList.AddRange(layout.Walls.Select(x => x.File)
+                    .Concat(layout.SceneItems.Select(x => x.FileName)).Distinct());
                 init.NewbieGuide = -1;
                 init.NewbieGuideBag = -1;
                 init.BossTipsHpRage = 0.8f;
@@ -432,7 +424,7 @@ namespace SSJJ.Server.Network
             }
             init.HandName.Add(string.IsNullOrWhiteSpace(handName) ? "man" : handName);
 
-            var careers = new HashSet<string>(_botCareers, StringComparer.OrdinalIgnoreCase) { "police", "pandora_t" };
+            var careers = new HashSet<string>(_botCareers, StringComparer.OrdinalIgnoreCase) { "police", "pandora_t", "baofeng" };
             if (!string.IsNullOrWhiteSpace(_cfg.Career)) careers.Add(_cfg.Career);
             if (!string.IsNullOrWhiteSpace(_cfg.BotCareer)) careers.Add(_cfg.BotCareer);
             var careerSkins = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -447,21 +439,33 @@ namespace SSJJ.Server.Network
                 string[] pveCareers =
                 {
                     "boss1001", "type2", "researcher", "mercenary",
-                    "rpg_minion_builder", "mercenary_2", "rpg_minion_guard", "researcher_1"
+                    "rpg_minion_builder", "mercenary_2", "rpg_minion_guard", "researcher_1", "pvepetrified"
                 };
-                foreach (var pc in pveCareers) careers.Add(pc);
+                var layout = Industrial01.GetLayout(raceType);
+                careers.UnionWith(raceType == 10001 ? pveCareers : layout.PlayerList);
+                careers.UnionWith(layout.Stages.SelectMany(s => s).SelectMany(w => w).Select(s => s.Career));
             }
             if (ServerConfig.IsBiohazard(raceType))
             {
                 careers.Add(BiohazardRound.Mother);
                 careers.Add(BiohazardRound.Infected);
                 careers.Add(BiohazardRound.HeroCareer);
+                if (_cfg.MapId == 129)
+                {
+                    careers.Add(BiohazardRound.CapturedMother);
+                    careers.UnionWith(BiohazardRound.VariantCareers);
+                }
             }
             foreach (var c in careers) init.PlayerList.Add(c);
             foreach (var cs in careerSkins) init.CareerSkinList.Add(cs);
 
-            init.HandNameList.Add("man");
-            init.HandNameList.Add("woman");
+            var hands = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "man", "woman" };
+            if (!string.IsNullOrWhiteSpace(handName)) hands.Add(handName.Trim());
+            foreach (var lp in _cfg.LobbyPlayers.Values)
+            {
+                if (!string.IsNullOrWhiteSpace(lp.Hand)) hands.Add(lp.Hand.Trim());
+            }
+            foreach (var h in hands) init.HandNameList.Add(h);
 
             var weapons = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
             {
@@ -471,16 +475,24 @@ namespace SSJJ.Server.Network
             {
                 weapons.Add("c4");
             }
+            if (raceType == 9) weapons.UnionWith(KingOfGunMatch.Weapons);
+            if (_cfg.ModeRules is { MeleeWeapons.Length: > 0 } knife) weapons.UnionWith(knife.MeleeWeapons);
             if (isPve)
             {
                 weapons.Add("botweapon");
                 weapons.Add("hero");
+                weapons.UnionWith(Industrial01.GetLayout(raceType).WeaponList);
             }
             if (ServerConfig.IsBiohazard(raceType))
             {
                 weapons.Add(BiohazardRound.Mother);
                 weapons.Add(BiohazardRound.Infected);
                 weapons.Add(BiohazardRound.HeroWeapon);
+                if (_cfg.MapId == 129)
+                {
+                    weapons.Add(BiohazardRound.CapturedMother);
+                    weapons.UnionWith(BiohazardRound.VariantCareers);
+                }
             }
 
             var weaponSkins = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -498,9 +510,11 @@ namespace SSJJ.Server.Network
                 }
             }
             AddBagItems(_cfg.Bags);
+            AddBagItems(_cfg.AdventureBags);
             foreach (var lp in _cfg.LobbyPlayers.Values)
             {
                 AddBagItems(lp.Bags);
+                AddBagItems(lp.AdventureBags);
             }
 
             foreach (var w in weapons)
@@ -552,7 +566,17 @@ namespace SSJJ.Server.Network
             Console.WriteLine($"[SSJJ-Server] -> Client P{session.PlayerId} ({playerName}) Map Loading Complete (Method 3)! Dispatching PlayerLogin + StartNewSection...");
 
             // 1. PlayerLoginOnInitData (Method 232)
-            SendTo(session, 232, BuildOnGameInitData(raceType, session));
+            var init = BuildOnGameInitData(raceType, session);
+            if (isPve)
+            {
+                // PlayerLoginOnInitData (232) carries resources, with the scene ID
+                // omitted in all Industrial01 samples. Method 3 owns scene loading.
+                var resources = new OnGameinitData();
+                resources.PlayerList.AddRange(init.PlayerList);
+                resources.WeaponList.AddRange(init.WeaponList);
+                SendTo(session, 232, resources);
+            }
+            else if (!session.IsObserver) SendTo(session, 232, init);
 
             // 1.5 SceneMapInfoData (Method 111): 显式同步重力 2032 与起跳速度 681，确保所有模式与服务端 SceneMoveData 1:1 对齐
             SendTo(session, 111, new SceneMapInfoData
@@ -562,36 +586,40 @@ namespace SSJJ.Server.Network
                 HumanityJumpVelocity = 681,
                 DounJumpVelocity = 681,
                 HeroJumpVelocity = 681,
-                JumpDamage = !isPve
+                JumpDamage = !isPve && raceType != 30 && !(raceType == 6 && _cfg.MapId == 129)
             });
 
             if (isPve)
             {
-                // PVE init sequence from industrial_01.pcapng
+                // Method 202/276/341 were absent from the November 29 PvE captures; await a recording before emitting them.
                 SendTo(session, 71, new PveMessageData
                 {
-                    Type = (TowerDefenseMessageType)3,
-                    Time = -2121
+                    Type = TowerDefenseMessageType.GAMESTART,
+                    Time = Math.Max(0, Industrial01.GetLayout(raceType).PreparationMs)
                 });
 
-                var counterList = new RpgCounterListData();
-                counterList.List.Add(new RpgCounterData
+                if (raceType != 1001)
                 {
-                    Type = 101,
-                    Id = 20320001,
-                    Now = 209,
-                    Max = 1000,
-                    Name = "清道夫训练1"
-                });
-                SendTo(session, 126, counterList);
+                    int lesson = raceType - 10000;
+                    var counterList = new RpgCounterListData();
+                    counterList.List.Add(new RpgCounterData
+                    {
+                        Type = 101,
+                        Id = 20320000 + lesson,
+                        Now = _cfg.PveScavengerProgress,
+                        Max = 1000,
+                        Name = $"清道夫训练{lesson}"
+                    });
+                    SendTo(session, 126, counterList);
+                }
             }
 
-            // 2. PlayerLogin (Method 9) for local player
-            SendTo(session, 9, new PlayerLoginData
+            // 2. PlayerLogin (Method 9) for the local playing seat
+            if (!session.IsObserver) SendTo(session, 9, new PlayerLoginData
             {
                 Id = session.PlayerId,
                 PlayerName = playerName,
-                Team = session.Team,
+                Team = raceType == 6 && _cfg.MapId == 129 ? 1 : session.Team,
                 CharacterId = session.CharacterId,
                 IsObserver = false,
                 IsBot = false,
@@ -602,11 +630,12 @@ namespace SSJJ.Server.Network
 
             if (isPve)
             {
-                SendTo(session, 21, new ResetYawData { Yaw = 180f });
+                float yaw = Industrial01.GetLayout(raceType).Player?.Yaw ?? 180f;
+                SendTo(session, 21, new ResetYawData { Yaw = yaw });
             }
 
             // 2b. PlayerInfo (Method 61) -> 必须下发，否则客户端 PlayerOrientationPredicationSystem.OnPredicate 找不到 Cid 导致无法本地预测 Yaw
-            SendTo(session, 61, new PlayerInfoData
+            if (!session.IsObserver) SendTo(session, 61, new PlayerInfoData
             {
                 Cid = session.CharacterId,
                 MaxReliveTime = reliveMs,
@@ -631,7 +660,12 @@ namespace SSJJ.Server.Network
             }
 
             // 3. StartNewSection (Method 13)
-            SendTo(session, 13, new TimeData { Time = sectionMs });
+            bool inWarmup = !isPve && (IsWarmupActive?.Invoke() ?? false);
+            if (!inWarmup && !_cfg.IsKnifeSubMode)
+            {
+                int remainingMs = Math.Max(1000, GetRemainingSectionTimeMs?.Invoke() ?? sectionMs);
+                SendTo(session, 13, new TimeData { Time = remainingMs });
+            }
             if (!isPve)
             {
                 SendTo(session, 35, new GameMessageData { Type = GameMessageType.GAMESTART });
@@ -650,8 +684,8 @@ namespace SSJJ.Server.Network
                 roomId = _cfg.RoomId > 0 ? _cfg.RoomId : (isPve ? 11109969719885L : 1001L),
                 limitNumber = total,
                 battleType = 3,
-                roomName = isPve ? "工业区01" : $"SSJJ离线-{_cfg.Mode}",
-                channelName = isPve ? "冒险模式" : "离线战场"
+                roomName = _cfg.EffectiveRaceType == 1001 ? "丧尸围城" : isPve ? $"工业区{_cfg.EffectiveRaceType - 10000:00}" : $"SSJJ离线-{_cfg.Mode}",
+                channelName = _cfg.EffectiveRaceType == 1001 ? "挑战模式" : isPve ? "冒险模式" : "离线战场"
             });
             var proxy = new UnityProxyData
             {
@@ -663,12 +697,13 @@ namespace SSJJ.Server.Network
             SendTo(session, 199, proxy);
         }
 
-        private int ReliveTimeMs => ServerConfig.IsPve(_cfg.EffectiveRaceType) ? 1000
+        private int ReliveTimeMs => ServerConfig.IsPve(_cfg.EffectiveRaceType) ? ServerConfig.PveReliveMs(_cfg.EffectiveRaceType)
             : ServerConfig.IsExplode(_cfg.EffectiveRaceType) ? 0
             : ServerConfig.IsBiohazard(_cfg.EffectiveRaceType) ? _cfg.Biohazard?.RespawnMs ?? 0 : 3000;
 
         public int GetConfiguredSectionTimeMs() =>
-            ServerConfig.IsBiohazard(_cfg.EffectiveRaceType) && _cfg.Biohazard is { } bio
+            _cfg.IsKnifeSubMode ? 0 : ServerConfig.IsExplode(_cfg.EffectiveRaceType) && _cfg.Explode is { } explode
+                ? explode.RoundMs : ServerConfig.IsBiohazard(_cfg.EffectiveRaceType) && _cfg.Biohazard is { } bio
                 ? bio.RoundMs : GetSectionTimeMs(_cfg.EffectiveRaceType);
 
         public void BroadcastBioGrowth(int level) => SendProtoActive(23, new IntData { Data = level });
@@ -681,8 +716,33 @@ namespace SSJJ.Server.Network
         public void BroadcastBioLvUp(int lv, int addHp, bool deadLvUp = false) =>
             SendProtoActive(83, new BioLvUpData { Lv = lv, LvUpAddHp = addHp, DeadLvUp = deadLvUp });
 
+        internal void SendBioLvUp(int playerId, int level, int extraHp, bool deadLvUp)
+        {
+            var session = Sessions.Snapshot().FirstOrDefault(s => s.IsSpawned && s.PlayerId == playerId);
+            if (session != null) SendTo(session, 83, new BioLvUpData { Lv = level, LvUpAddHp = extraHp, DeadLvUp = deadLvUp });
+        }
+
+        internal void SendBioVariant(ClientSession session, int current) => SendTo(session, 239, new SelectZombieData
+        {
+            Career1 = BiohazardRound.VariantCareers[0], Career2 = BiohazardRound.VariantCareers[1],
+            Career3 = BiohazardRound.VariantCareers[2], Career4 = BiohazardRound.VariantCareers[3], CurrentId = current
+        });
+
+        internal void SendBioCooldown(ClientSession session, PlayerBasicInfo player, int remaining)
+        {
+            int skill = player.Career switch { "death" => 12, "twine" => 10, "metalman" => 8, "petrified" => 40, _ => 12 };
+            int duration = skill == 40 ? 0 : 12000;
+            SendTo(session, 27, new SkillInfoData
+            {
+                Id = player.Id, SkillName = skill, Type = 106, CdTime = duration, CurrentCdTime = Math.Min(duration, remaining), Kind = 0
+            });
+        }
+
         public static int GetSectionTimeMs(int raceType) => raceType switch
         {
+            9 => 0,
+            15 => BladeRound.RoundMs,
+            30 => 0,
             2 => 150_000,   // 爆破每回合 2分30秒
             5 or 12 => 480_000,
             64 or 74 => 480_000,
@@ -690,11 +750,15 @@ namespace SSJJ.Server.Network
             _ => 600_000    // 团队/刀战 10分钟
         };
 
-        public static int GetWinScore(int raceType) => raceType switch
+        public static int GetWinScore(int raceType, int sceneId = 0) => raceType switch
         {
+            6 when sceneId == 129 => 7,
+            9 => 0,
             2 => 5,   // 爆破抢5回合
             5 => 30,
-            15 or 2041 => 40,
+            15 => 13,
+            30 => 1,
+            2041 => 40,
             10001 => 4, // 工业区01 PVE 4阶段
             _ => 50
         };
@@ -743,14 +807,30 @@ namespace SSJJ.Server.Network
             });
         }
 
-        public void BroadcastPveMessage(int type, int time = 0)
+        internal void SendPveMessageToPlayer(int playerId, TowerDefenseMessageType type)
+        {
+            var session = Sessions.Snapshot().FirstOrDefault(s => s.PlayerId == playerId && s.IsSpawned);
+            if (session != null) SendTo(session, 71, new PveMessageData { Type = type });
+        }
+
+        public void BroadcastPveMessage(int type, int time = 0, int level = 0, int wave = 0)
         {
             var msg = new PveMessageData
             {
                 Type = (TowerDefenseMessageType)type
             };
             if (time != 0) msg.Time = time;
+            if (level != 0) msg.Lv = level;
+            if (wave != 0) msg.Wave = wave;
             SendProtoActive(71, msg);
+        }
+
+        internal void BroadcastPveResources(string career, string weapon)
+        {
+            var resources = new OnGameinitData();
+            resources.PlayerList.Add(career);
+            resources.WeaponList.Add(weapon);
+            SendProtoActive(232, resources);
         }
 
         public void BroadcastRpgCounterUpdate(int now, int max = 1000, int id = 20320001, string name = "清道夫训练1")
@@ -761,7 +841,8 @@ namespace SSJJ.Server.Network
                 Id = id,
                 Now = now,
                 Max = max,
-                Name = name
+                Name = name,
+                Global = false
             });
         }
 
@@ -839,6 +920,44 @@ namespace SSJJ.Server.Network
             if (!string.IsNullOrEmpty(playerName)) msg.PlayerName = playerName;
             if (!string.IsNullOrEmpty(detail)) msg.Detail = detail;
             SendProtoActive(15, msg);
+        }
+
+        // The official C4 capture encodes only type and time (e.g. ACTIVE/5000,
+        // followed by ACTIVE/0). Zero speed is the client's native 1x progress rate.
+        public void BroadcastC4Progress(ProgressType type, int totalTimeMs)
+        {
+            SendProtoActive(15, new ProgressData
+            {
+                Type = type,
+                Time = Math.Max(0, totalTimeMs)
+            });
+        }
+
+        internal void SendBladeReviveProgress(PlayerBasicInfo actor, PlayerBasicInfo target, int timeMs)
+        {
+            foreach (var session in Sessions.Snapshot().Where(s => s.IsSpawned))
+            {
+                bool isActor = session.PlayerId == actor.Id;
+                if (!isActor && session.PlayerId != target.Id) continue;
+                SendTo(session, 15, new ProgressData
+                {
+                    Type = isActor ? ProgressType.MERELIVEPLAYER : ProgressType.PLAYERRELIVEME,
+                    PlayerName = isActor ? target.PlayerName : actor.PlayerName, Time = timeMs
+                });
+            }
+        }
+
+        internal void BroadcastBladeRevive(PlayerBasicInfo actor, PlayerBasicInfo target)
+        {
+            SendProtoActive(56, new DeathMatchMessageData
+            {
+                Type = DeathMatchMessageType.RELIVEPLAYER, PlayerName = actor.PlayerName,
+                TargetPlayerName = target.PlayerName, Team = target.Team
+            });
+            SendProtoActive(56, new DeathMatchMessageData
+            {
+                Type = DeathMatchMessageType.RELIVESOUND, X = target.PosX, Y = target.PosY, Z = target.PosZ
+            });
         }
 
         public void BroadcastC4Message(C4MessageType type, string playerName, float x = 0f, float y = 0f, float z = 0f)
@@ -986,14 +1105,15 @@ namespace SSJJ.Server.Network
 
         public void BroadcastTeamScore(int team1Score, int team2Score, int winScore, int team1Kill, int team2Kill)
         {
+            if (_cfg.EffectiveRaceType is 9 or 30) return;
             SendProtoActive(4, new BroadcastScoreData
             {
                 Team1Score = team1Score,
                 Team2Score = team2Score,
-                WinScore = winScore,
-                CurrentScore = Math.Max(team1Score, team2Score),
-                Team1Kill = team1Kill,
-                Team2Kill = team2Kill
+                WinScore = _cfg.CapturedExplode ? 0 : winScore,
+                CurrentScore = _cfg.CapturedExplode ? 0 : Math.Max(team1Score, team2Score),
+                Team1Kill = _cfg.CapturedExplode ? 0 : team1Kill,
+                Team2Kill = _cfg.CapturedExplode ? 0 : team2Kill
             });
         }
 
@@ -1011,9 +1131,9 @@ namespace SSJJ.Server.Network
             SendFrameActive(62, Array.Empty<byte>());
         }
 
-        public void BroadcastC4State(bool active, int remainingSec)
+        public void BroadcastC4State(bool active, int elapsedMs)
         {
-            SendProtoActive(14, new C4ActiveData { Active = active, Time = remainingSec });
+            SendProtoActive(14, new C4ActiveData { Active = active, Time = elapsedMs });
         }
 
         public void BroadcastSimpleProto(SimpleProto proto)
@@ -1071,6 +1191,10 @@ namespace SSJJ.Server.Network
                     SendFrameActive(18, Array.Empty<byte>());
                     BroadcastFlashGameClose();
                 }
+                else if (_cfg.EffectiveRaceType == 6 && _cfg.MapId == 129)
+                {
+                    SendFrameActive(18, Array.Empty<byte>());
+                }
                 else
                 {
                     SendProtoActive(18, new StringData { Data = winnerName ?? "" });
@@ -1080,6 +1204,12 @@ namespace SSJJ.Server.Network
             {
                 SendFrameActive(19, Array.Empty<byte>());
             }
+        }
+
+        internal void SendExplodeRoundResult(int winnerTeam)
+        {
+            foreach (var session in Sessions.Snapshot().Where(s => s.IsSpawned))
+                SendEmptyTo(session, session.Team == winnerTeam ? 18 : 19);
         }
 
         public void SendMissionResult(ClientSession recipient, bool win, string winnerName)
@@ -1106,6 +1236,8 @@ namespace SSJJ.Server.Network
         {
             SendFrameActive(5, Array.Empty<byte>());
         }
+
+        internal void BroadcastKingOfGunLeader(KingOfGunScoreData score) => SendProtoActive(45, score);
 
         private void SendProtoFlash<T>(int mid, T message)
         {

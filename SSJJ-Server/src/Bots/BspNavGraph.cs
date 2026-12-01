@@ -34,7 +34,7 @@ namespace SSJJ.Server.Bots
 
         public int NodeCount => _nodes.Count;
 
-        public void Build(BspMapData bsp, OfficialPhysicsWorld physics)
+        public void Build(BspMapData bsp, OfficialPhysicsWorld physics, IEnumerable<Vector3f>? extraSeeds = null)
         {
             _nodes.Clear();
             _gridToNode.Clear();
@@ -52,6 +52,10 @@ namespace SSJJ.Server.Bots
             }
 
             foreach (var sp in bsp.Spawns) TrySeed(sp.X, sp.Y, sp.Z);
+            if (extraSeeds != null)
+            {
+                foreach (var seed in extraSeeds) TrySeed(seed.X, seed.Y, seed.Z);
+            }
             foreach (var bs in bsp.BombSites) TrySeed(bs.X, bs.Y, bs.Z);
 
             while (queue.Count > 0 && _nodes.Count < MaxNodes)

@@ -39,14 +39,17 @@ namespace SSJJ.Server.Config
         public byte[]? RawBspBytes { get; init; }
         public List<BspSpawnPoint> Spawns { get; } = new List<BspSpawnPoint>();
         public List<BspBombSite> BombSites { get; } = new List<BspBombSite>();
+        internal List<(Vector3f Position, int Team)> WeaponRechargePoints { get; } = new();
 
-        public static BspMapData Load(int sceneId, string battleClientDir)
+        public static BspMapData Load(int sceneId, string battleClientDir, string? projectRootOverride = null)
         {
             var data = new BspMapData { MapId = sceneId };
             var searchRoots = new List<string>();
             string? envBspDir = Environment.GetEnvironmentVariable("SSJJ_BSP_DIR");
             if (!string.IsNullOrWhiteSpace(envBspDir)) searchRoots.Add(envBspDir);
-            string projectRoot = ServerConfig.ResolveDefaultProjectRoot();
+            string projectRoot = !string.IsNullOrWhiteSpace(projectRootOverride)
+                ? projectRootOverride
+                : ServerConfig.ResolveDefaultProjectRoot();
             searchRoots.Add(Path.Combine(projectRoot, "extracted", "bsp"));
             if (!string.IsNullOrWhiteSpace(battleClientDir))
             {
@@ -58,10 +61,6 @@ namespace SSJJ.Server.Config
             {
                 candidates.Add(Path.Combine(root, $"map{sceneId}", "model.bsp.raw"));
                 candidates.Add(Path.Combine(root, $"map{sceneId}", "data", "model.bsp.raw.bytes"));
-                if (sceneId < 100000)
-                {
-                    candidates.Add(Path.Combine(root, $"map{sceneId % 1000}", "model.bsp.raw"));
-                }
             }
 
             string? path = null;
@@ -82,6 +81,13 @@ namespace SSJJ.Server.Config
             {
                 PopulateIndustrial01Spawns(loaded);
                 Console.WriteLine($"[SSJJ-Server][BSP] map{sceneId}: loaded {bytes.Length / 1024}KB WeSce mesh from {path} | spawns={loaded.Spawns.Count}");
+                return loaded;
+            }
+            int pveRace = sceneId switch { 47 => 1001, 100002 => 10002, 100003 => 10003, _ => 0 };
+            if (pveRace != 0 && GameModes.Industrial01.GetLayout(pveRace).Player is { } player)
+            {
+                loaded.Spawns.Add(new BspSpawnPoint { X = player.X, Y = player.Y, Z = player.Z, Yaw = player.Yaw, TeamFlag = 2 });
+                Console.WriteLine($"[SSJJ-Server][BSP] map{sceneId}: loaded {bytes.Length / 1024}KB with captured PvE spawn.");
                 return loaded;
             }
             if ((sceneId == 101 || sceneId == 129) && bytes.AsSpan().StartsWith("SCE"u8))
@@ -157,6 +163,12 @@ namespace SSJJ.Server.Config
                                  : (cls.Contains("_I", StringComparison.OrdinalIgnoreCase) ? 2 : 0);
                     loaded.Spawns.Add(new BspSpawnPoint { X = x, Y = y, Z = z, Yaw = yaw, TeamFlag = teamFlag });
                 }
+                else if (cls.StartsWith("recharge_weapon_buf", StringComparison.OrdinalIgnoreCase))
+                {
+                    int team = cls.EndsWith("_T", StringComparison.OrdinalIgnoreCase) ? 1
+                        : cls.EndsWith("_CT", StringComparison.OrdinalIgnoreCase) ? 2 : 0;
+                    loaded.WeaponRechargePoints.Add((new Vector3f(x, y, z), team));
+                }
                 else if (cls.Equals("Info_Point_Break", StringComparison.OrdinalIgnoreCase))
                 {
                     float radius = 180f;
@@ -183,6 +195,20 @@ namespace SSJJ.Server.Config
             100002 => new float[] { -5596f, -2712f, -5784f },
             _ => null
         };
+
+        internal string? GetLaunchError(int raceType)
+        {
+            if (RawBspBytes is not { Length: >= 16 })
+                return $"map{MapId} has no readable BSP for its exact scene ID.";
+            if (Spawns.Count == 0)
+                return $"map{MapId} contains no valid player spawn points.";
+            if (!ServerConfig.IsFreeForAll(raceType) && !ServerConfig.IsPve(raceType)
+                && (!Spawns.Any(spawn => spawn.TeamFlag == 0) || !Spawns.Any(spawn => spawn.TeamFlag == 1)))
+                return $"map{MapId} must contain both team spawn pools for race_type={raceType}.";
+            if (BattleCapabilities.Current.FindMode(raceType)?.RequiresBombsites == true && BombSites.Count == 0)
+                return $"map{MapId} has no valid C4 bombsites for race_type={raceType}.";
+            return null;
+        }
 
         public BspSpawnPoint PickSpawn(int team, int index, bool freeForAll)
         {
@@ -235,31 +261,6 @@ namespace SSJJ.Server.Config
         {
             // Authentic player spawn from industrial_01.pcapng (Seq 1, Id=1, floor Z=519.8)
             target.Spawns.Add(new BspSpawnPoint { X = 7509.20f, Y = 1409.09f, Z = 522.0f, Yaw = 180.0f, TeamFlag = 0 });
-
-            // Stage 1..4 monster wave spawns on main floor (Z=522.0) connected via Zone 1 -> Door 1 -> Zone 2
-            // Stage 1 (indices 0..3) - Courtyard Zone 1
-            target.Spawns.Add(new BspSpawnPoint { X = 6252.18f, Y = 1329.36f, Z = 522.0f, Yaw = 0.0f, TeamFlag = 1 });
-            target.Spawns.Add(new BspSpawnPoint { X = 6108.95f, Y = 1239.36f, Z = 522.0f, Yaw = 0.0f, TeamFlag = 1 });
-            target.Spawns.Add(new BspSpawnPoint { X = 6252.18f, Y = 1608.45f, Z = 522.0f, Yaw = 0.0f, TeamFlag = 1 });
-            target.Spawns.Add(new BspSpawnPoint { X = 6453.64f, Y = 1510.99f, Z = 522.0f, Yaw = 0.0f, TeamFlag = 1 });
-
-            // Stage 2 (indices 4..7) - Mid Courtyard approaching Door 1
-            target.Spawns.Add(new BspSpawnPoint { X = 5850.00f, Y = 1750.00f, Z = 522.0f, Yaw = 0.0f, TeamFlag = 1 });
-            target.Spawns.Add(new BspSpawnPoint { X = 5720.00f, Y = 1890.00f, Z = 522.0f, Yaw = 0.0f, TeamFlag = 1 });
-            target.Spawns.Add(new BspSpawnPoint { X = 5980.00f, Y = 1960.00f, Z = 522.0f, Yaw = 0.0f, TeamFlag = 1 });
-            target.Spawns.Add(new BspSpawnPoint { X = 6108.95f, Y = 2068.74f, Z = 522.0f, Yaw = 0.0f, TeamFlag = 1 });
-
-            // Stage 3 (indices 8..11) - Door 1 / Zone 2 Entrance
-            target.Spawns.Add(new BspSpawnPoint { X = 5581.98f, Y = 1893.61f, Z = 522.0f, Yaw = 0.0f, TeamFlag = 1 });
-            target.Spawns.Add(new BspSpawnPoint { X = 5420.00f, Y = 2150.00f, Z = 522.0f, Yaw = 0.0f, TeamFlag = 1 });
-            target.Spawns.Add(new BspSpawnPoint { X = 5328.00f, Y = 2412.00f, Z = 522.0f, Yaw = 0.0f, TeamFlag = 1 });
-            target.Spawns.Add(new BspSpawnPoint { X = 5150.00f, Y = 2550.00f, Z = 522.0f, Yaw = 0.0f, TeamFlag = 1 });
-
-            // Stage 4 Boss 雷霆加特林 + guards (indices 12..15)
-            target.Spawns.Add(new BspSpawnPoint { X = 5581.98f, Y = 1893.61f, Z = 522.0f, Yaw = 0.0f, TeamFlag = 1 });
-            target.Spawns.Add(new BspSpawnPoint { X = 5328.00f, Y = 2412.00f, Z = 522.0f, Yaw = 0.0f, TeamFlag = 1 });
-            target.Spawns.Add(new BspSpawnPoint { X = 4722.27f, Y = 2700.38f, Z = 522.0f, Yaw = 0.0f, TeamFlag = 1 });
-            target.Spawns.Add(new BspSpawnPoint { X = 4722.27f, Y = 3158.36f, Z = 522.0f, Yaw = 0.0f, TeamFlag = 1 });
         }
 
         private static string? Extract(string block, string key)

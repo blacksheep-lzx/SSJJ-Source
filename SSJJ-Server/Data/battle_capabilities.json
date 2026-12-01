@@ -1,0 +1,45 @@
+{
+  "version": 1,
+  "modes": [
+    { "id": 2, "key": "explode", "aliases": ["bomb", "c4"], "requires_bombsites": true },
+    { "id": 3, "key": "team", "aliases": ["group"] },
+    { "id": 4, "sub_race_type": 41, "key": "blade_special", "aliases": ["4.41"], "default_scene": 9, "win_score": 100, "player_num": 8, "melee_weapons": ["sword_hell_snake", "mikaduki_sword_dkl", "blade_strike", "double_fangs_g", "nbr_knife_g"] },
+    { "id": 5, "sub_race_type": 51, "key": "personal", "aliases": ["ffa", "5.51"], "win_score": 40, "player_num": 12 },
+    { "id": 5, "sub_race_type": 52, "key": "blade_personal", "aliases": ["5.52"], "default_scene": 1, "win_score": 50, "player_num": 16, "melee_weapons": ["nbr_knife_g", "double_fangs_g", "blade_strike", "mikaduki_sword_dkl", "sword_hell_snake"] },
+    { "id": 6, "key": "biohazard", "aliases": ["biochemical"] },
+    { "id": 9, "key": "kingofgun", "aliases": ["gun_king"], "only_scene": 1 },
+    { "id": 12, "key": "deathmatch", "aliases": ["death_match"] },
+    { "id": 15, "key": "blade", "aliases": [] },
+    { "id": 30, "key": "parkour", "aliases": ["jump"], "only_scene": 101 },
+    { "id": 64, "key": "weaponmaster", "aliases": [] },
+    { "id": 74, "key": "flyknife", "aliases": [] },
+    { "id": 2003, "key": "team_ai", "aliases": ["bot_team"] },
+    { "id": 2019, "key": "bighead", "aliases": ["bighead_ai"] },
+    { "id": 2041, "key": "blade_ai", "aliases": ["bot_knife"] },
+    { "id": 1001, "key": "challenge", "aliases": [], "only_scene": 47 },
+    { "id": 10001, "key": "pve", "aliases": ["rpg", "adventure", "industrial_01"], "only_scene": 100001 },
+    { "id": 10002, "key": "industrial_02", "aliases": [], "only_scene": 100002 },
+    { "id": 10003, "key": "industrial_03", "aliases": [], "only_scene": 100003 }
+  ],
+  "restricted_scenes": { "47": 1001, "100001": 10001, "100002": 10002, "100003": 10003, "101": 30 },
+  "scene_entries": { "3103": "jump_practice" },
+  "entries": {
+    "direct": {},
+    "local_lobby": {},
+    "cross_net": {},
+    "jump_practice": { "only_mode": 3, "only_scene": 3103 }
+  },
+  "coverage": [
+    { "entry": "local_lobby", "race_type": 2, "scene_id": 2, "status": "experimental", "evidence": "VerifyE2E lobby/Explode protocol coverage" },
+    { "entry": "local_lobby", "race_type": 2003, "scene_id": 12, "status": "experimental", "evidence": "VerifyE2E lobby/Team AI protocol coverage" },
+    { "entry": "direct", "race_type": 6, "scene_id": 12, "status": "experimental", "evidence": "VerifyE2E Biohazard protocol coverage" },
+    { "entry": "direct", "race_type": 64, "scene_id": 12, "status": "experimental", "evidence": "VerifyE2E Weapon Master protocol coverage" },
+    { "entry": "direct", "race_type": 74, "scene_id": 12, "status": "experimental", "evidence": "VerifyE2E Flyknife protocol coverage" },
+    { "entry": "direct", "race_type": 2019, "scene_id": 12, "status": "experimental", "evidence": "VerifyE2E Big Head AI protocol coverage" },
+    { "entry": "direct", "race_type": 2041, "scene_id": 12, "status": "experimental", "evidence": "VerifyE2E Blade AI protocol coverage" },
+    { "entry": "direct", "race_type": 10001, "scene_id": 100001, "status": "experimental", "evidence": "Industrial PvE TCP and snapshot tests" },
+    { "entry": "cross_net", "race_type": 3, "scene_id": 12, "status": "experimental", "evidence": "Classic cross-net room preset" },
+    { "entry": "jump_practice", "race_type": 3, "scene_id": 3103, "status": "experimental", "evidence": "Original jump practice uses the supported team-mode client shell" },
+    { "entry": "local_lobby", "race_type": 30, "scene_id": 3101, "status": "unavailable", "evidence": "Original race type 30 has no implemented server rule" }
+  ]
+}

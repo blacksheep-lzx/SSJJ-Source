@@ -217,7 +217,7 @@ namespace SSJJ.Server.Config
     public sealed class GameTables
     {
         private readonly Dictionary<string, WeaponDef> _weapons = new Dictionary<string, WeaponDef>(StringComparer.OrdinalIgnoreCase);
-        private readonly Dictionary<string, WeaponSkillDef> _skills = new Dictionary<string, WeaponSkillDef>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, List<WeaponSkillDef>> _skills = new Dictionary<string, List<WeaponSkillDef>>(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, WeaponSkinDef> _skins = new Dictionary<string, WeaponSkinDef>(StringComparer.OrdinalIgnoreCase);
         private Dictionary<string, Dictionary<string, int>> _viewAnimations = new();
         private Dictionary<string, Dictionary<string, Dictionary<string, int>>> _torsoAnimations = new();
@@ -225,8 +225,10 @@ namespace SSJJ.Server.Config
         private Dictionary<string, List<string>> _botTeamCareers = new();
 
         public int WeaponCount => _weapons.Count;
-        public int SkillCount => _skills.Count;
+        public int SkillCount => _skills.Values.Sum(rows => rows.Count);
         public int SkinCount => _skins.Count;
+        internal static BattleModeCapability? FindMode(int raceType, int subRaceType = 0) =>
+            BattleCapabilities.Current.FindMode(raceType, subRaceType);
         public WeaponBalanceTable BalanceTable { get; private set; } = new();
 
         public void Load(string projectRoot)
@@ -473,11 +475,14 @@ namespace SSJJ.Server.Config
             if (!File.Exists(path)) return;
             using var doc = JsonDocument.Parse(File.ReadAllText(path));
             if (!doc.RootElement.TryGetProperty("rows", out var rows) || rows.ValueKind != JsonValueKind.Array) return;
+            _skills.Clear();
             foreach (var row in rows.EnumerateArray())
             {
                 string name = Str(row, "Name");
-                if (string.IsNullOrEmpty(name) || string.Equals(name, "string", StringComparison.OrdinalIgnoreCase) || _skills.ContainsKey(name)) continue;
-                _skills[name] = new WeaponSkillDef
+                if (string.IsNullOrEmpty(name) || string.Equals(name, "string", StringComparison.OrdinalIgnoreCase)) continue;
+                if (!_skills.TryGetValue(name, out var variants))
+                    _skills.Add(name, variants = new List<WeaponSkillDef>());
+                variants.Add(new WeaponSkillDef
                 {
                     Id = Int(row, "Id", 0),
                     Name = name,
@@ -492,7 +497,7 @@ namespace SSJJ.Server.Config
                     CdType = Str(row, "Cd", "Normal"),
                     ProgressType = Str(row, "Progress", ""),
                     EffectType = Str(row, "Effect", "")
-                };
+                });
             }
         }
 
@@ -573,8 +578,50 @@ namespace SSJJ.Server.Config
 
         public bool TryGetSkill(string? name, out WeaponSkillDef? skill)
         {
+            skill = !string.IsNullOrEmpty(name) && _skills.TryGetValue(name, out var rows) ? rows[0] : null;
+            return skill != null;
+        }
+
+        public bool TryGetSkill(string? name, int raceType, out WeaponSkillDef? skill)
+        {
             skill = null;
-            return !string.IsNullOrEmpty(name) && _skills.TryGetValue(name, out skill);
+            if (string.IsNullOrEmpty(name) || !_skills.TryGetValue(name, out var rows)) return false;
+            skill = rows.Find(row => SkillModeMatches(row.Mode, raceType));
+            return skill != null;
+        }
+
+        // Visibility predicates for the modes selectable in this server. Preserve table order
+        // because multiple rows can match the same room (e.g. IsGeneralPve and IsPveMode).
+        private static bool SkillModeMatches(string mode, int raceType)
+        {
+            bool adventure = raceType is >= 10001 and <= 10003;
+            bool challenge = raceType == 1001;
+            bool pve = adventure || challenge;
+            bool bio = ServerConfig.IsBiohazard(raceType);
+            bool bighead = raceType == 2019;
+            bool mech = raceType == 29;
+            return mode switch
+            {
+                "IsGeneralPve" or "IsRpgPve" => adventure,
+                "IsOldPve" or "IsTd" => challenge,
+                "IsPveMode" => pve,
+                "IsPvpMode" => !pve,
+                "IsGroup" => raceType is 3 or 12 or 2003,
+                "IsBighead" => bighead,
+                "IsBioMode" => bio,
+                "IsMechMode" => mech,
+                "EndlessMachinegun" or "VoidLink" or "SniperGuard" => pve || bio || bighead,
+                "M4A1Hero" or "Qbz95Hero" or "Rage" => pve || bio || mech,
+                "Mp5Wr" => pve || bio || mech || raceType == 34,
+                "SanDanHero" => pve || bio,
+                "Kriss" => !adventure && raceType is not (25 or 62),
+                "Kriss1" => raceType is not (25 or 62),
+                "" or "None" or "AllMode" or "Deformation" or "SpecialMode"
+                    or "ArcElectricShotgun" or "AwmStrike" or "BreakShotgunPistol" or "DataCube"
+                    or "LightEdgeGrenade" or "MirageDouBladeHero" or "MirageDouBlade" or "Pickaxe"
+                    or "SwordHeavenJudge" or "ThunderScepter" => true,
+                _ => false
+            };
         }
 
         private static string Str(JsonElement row, string key, string fb = "") =>

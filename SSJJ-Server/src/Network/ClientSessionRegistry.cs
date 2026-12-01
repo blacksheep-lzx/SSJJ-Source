@@ -12,7 +12,7 @@ public sealed class ClientSessionRegistry(int capacity = 1)
     public int Capacity { get; } = Math.Clamp(capacity, 1, 16);
 
     internal ClientSession? TryAdd(TcpClient client, int initialTeam, long defaultCharacterId, long requestedCharacterId,
-        bool oneTeam = false, int? assignedTeam = null)
+        bool oneTeam = false, int? assignedTeam = null, bool isObserver = false)
     {
         lock (_gate)
         {
@@ -28,8 +28,8 @@ public sealed class ClientSessionRegistry(int capacity = 1)
                 do { connectionId = RandomNumberGenerator.GetInt32(2, int.MaxValue); }
                 while (_connections.ContainsKey(connectionId));
             }
-            int team = oneTeam ? initialTeam : assignedTeam ?? (playerId % 2 == 1 ? initialTeam : 3 - initialTeam);
-            var session = new ClientSession(client, playerId, connectionId, team, characterId);
+            int team = isObserver ? 0 : oneTeam ? initialTeam : assignedTeam ?? (playerId % 2 == 1 ? initialTeam : 3 - initialTeam);
+            var session = new ClientSession(client, playerId, connectionId, team, characterId, isObserver);
             _connections.Add(connectionId, session);
             return session;
         }

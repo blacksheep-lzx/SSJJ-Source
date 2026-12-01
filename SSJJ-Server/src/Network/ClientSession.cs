@@ -13,7 +13,7 @@ public sealed class ClientSession
     private volatile bool _isSpawned;
     private volatile bool _closed;
 
-    internal ClientSession(TcpClient client, int playerId, int connectionId, int team, long characterId)
+    internal ClientSession(TcpClient client, int playerId, int connectionId, int team, long characterId, bool isObserver = false)
     {
         _client = client;
         Stream = client.GetStream();
@@ -22,12 +22,14 @@ public sealed class ClientSession
         ConnectionId = connectionId;
         Team = team;
         CharacterId = characterId;
+        IsObserver = isObserver;
     }
 
     public int PlayerId { get; }
     public int ConnectionId { get; }
     public int Team { get; }
     public long CharacterId { get; }
+    public bool IsObserver { get; }
     public bool IsSpawned => _isSpawned && !_closed;
     public IPEndPoint? UdpEndPoint => Volatile.Read(ref _udpEndPoint);
     public SnapshotLatencyTracker Latency { get; } = new();
@@ -42,7 +44,7 @@ public sealed class ClientSession
 
     internal void EnqueueCommands(IEnumerable<DecodedUserCmd> commands)
     {
-        if (!IsSpawned) return;
+        if (!IsSpawned || IsObserver) return;
         foreach (var cmd in commands)
             if (!_commands.Writer.TryWrite(cmd)) break;
     }

@@ -785,7 +785,8 @@ namespace SSJJ.Server.Bots
         {
             if (Snap.BlindRemainSec > 0f) return false;
             if (_officialPhysics != null && _officialPhysics.IsReady
-                && !_officialPhysics.TraceRayClear(from.X, from.Y, from.Z, to.X, to.Y, to.Z, out _))
+                && (!_officialPhysics.TraceRayClear(from.X, from.Y, from.Z, to.X, to.Y, to.Z, out _)
+                    || _officialPhysics.Industrial?.BlocksRay(from, to) == true))
             {
                 return false;
             }

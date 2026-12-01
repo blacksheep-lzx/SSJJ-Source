@@ -201,11 +201,15 @@ public sealed class G_Missile
 
         if (physicsWorld?.IsReady == true)
         {
+            if (physicsWorld.Industrial?.TraceGrenade(start, end, out var wall, out var wallNormal) == true)
+                end = wall;
             if (physicsWorld.TraceRayWithNormal(start.X, start.Y, start.Z, end.X, end.Y, end.Z,
                 out _, out float x, out float y, out float z, out float normalX, out float normalY, out float normalZ))
             {
                 return Bounce(missile, new Vector3f(x, y, z), new Vector3f(normalX, normalY, normalZ).Normalized());
             }
+            if (physicsWorld.Industrial?.TraceGrenade(start, missile.Position, out wall, out wallNormal) == true)
+                return Bounce(missile, wall, wallNormal);
         }
         else if (end.Z <= PlayerPhysicsState.FloorElevation && missile.Velocity.Z < 0f)
         {
@@ -277,6 +281,7 @@ public sealed class G_Missile
         }
         else if (missile.Effect == GrenadeEffect.Blast)
         {
+            if (owner is { IsBot: false }) physicsWorld?.Industrial?.SplashWall(owner, position, missile.Flight.WeaponName);
             ApplySplashDamage(missile, owner, players, physicsWorld, freeForAll);
         }
     }
@@ -335,6 +340,7 @@ public sealed class G_Missile
             var delta = new Vector3f(player.PosX, player.PosY, player.PosZ + 90f) - position;
             float distance = delta.Length();
             if (distance > SPLASH_RADIUS) continue;
+            if (physicsWorld?.Industrial?.BlocksRay(position, new Vector3f(player.PosX, player.PosY, player.PosZ + 90f)) == true) continue;
 
             if (physicsWorld != null
                 && !physicsWorld.TraceRayClear(position.X, position.Y, position.Z + 8f,
