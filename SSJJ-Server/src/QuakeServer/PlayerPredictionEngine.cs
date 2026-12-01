@@ -279,8 +279,7 @@ namespace SSJJ.Server.QuakeServer
             else if (((reloadPressed && !(wDef.IsCz75 && attackDown)) || (wDef.IsCz75 && p.CurrentClip <= 0))
                 && !p.IsStartReload && p.MaxClip > 0 && p.CurrentClip < p.MaxClip && p.CurrentCarryClip > 0)
             {
-                if ((p.ViewAnim is share.constant.AnimationConstant.TORSO_RAISE or share.constant.AnimationConstant.TORSO_SPECIAL_RAISE
-                        or share.constant.AnimationConstant.TORSO_NORMAL_TO_SPECIAL)
+                if (p.ViewAnim == share.constant.AnimationConstant.TORSO_NORMAL_TO_SPECIAL
                     && p.ViewAnimRemainMs > 0)
                 {
                     return;

@@ -388,6 +388,8 @@ namespace SSJJ.Server
                 officialPhysics.SetPlayerPosition(p.Id, rx, ry, rz);
                 officialPhysics.SetPlayerDead(p.Id, false);
                 human.LifeDamageDealt.Clear();
+                int guardMs = human.LastObserverTargetId != 0 ? 250 : 120;
+                human.PostRespawnWeaponGuardUntilMs = Math.Max(human.PostRespawnWeaponGuardUntilMs, G_Combat.CurrentServerTimeMs + guardMs);
             }
 
             void ResetHumansAfterWarmup()
@@ -500,6 +502,8 @@ namespace SSJJ.Server
                     if (hp.Loadout != null) h.Loadout = hp.Loadout;
                     h.LoadoutBounds = bsp.GetLoadoutBounds(sp, groundZ, freeForAll);
                     h.LifeDamageDealt.Clear();
+                    int guardMs = h.LastObserverTargetId != 0 ? 250 : 120;
+                    h.PostRespawnWeaponGuardUntilMs = Math.Max(h.PostRespawnWeaponGuardUntilMs, G_Combat.CurrentServerTimeMs + guardMs);
                 }
             };
 
@@ -952,6 +956,10 @@ namespace SSJJ.Server
                                 session.PreviousButtons = input;
                                 continue;
                             }
+                            human.Player.CmdSequence = cmd.Seq;
+                            // 客户端 PlayerClientTimePredictionSystem 先于换弹/切枪推进 ClientTime，服务端保持同序避免切枪 NextAttackTimer 差一帧回滚
+                            human.Player.ClientTime += Math.Max(0, cmd.FrameInterval);
+
                             bool dropped = weaponDrops != null && !modeCoord.MatchOver
                                 && (cmd.Buttons & (ButtonConstant.ThrowWeapon | ButtonConstant.Attack2)) == ButtonConstant.ThrowWeapon
                                 && (prevButtons & ButtonConstant.ThrowWeapon) == 0
@@ -961,7 +969,8 @@ namespace SSJJ.Server
                             if (modeCoord.KingOfGun is { } gunMatch)
                             {
                                 var player = human.Player;
-                                if (!player.IsDead && !gunMatch.TryChooseRifle(player, cmd.WeaponSlot, curMs))
+                                if (!player.IsDead && !gunMatch.TryChooseRifle(player, cmd.WeaponSlot, curMs)
+                                    && curMs >= human.PostRespawnWeaponGuardUntilMs)
                                 {
                                     int slot = cmd.WeaponSlot == 5 ? 4 : cmd.WeaponSlot;
                                     if (slot is >= 1 and <= 4 && slot != player.CurrentWeapon)
@@ -971,11 +980,11 @@ namespace SSJJ.Server
                             else if (!dropped && !modeCoord.IsWeaponMaster && !modeCoord.IsFlyKnife
                                 && (modeCoord.Biohazard == null || !BiohazardRound.IsInfected(human.Player)))
                             {
-                                ApplyWeaponSlotSwitch(cfg, tables, human, cmd, meleeOnly);
+                                ApplyWeaponSlotSwitch(cfg, tables, human, cmd, meleeOnly, curMs);
                             }
                             else if (modeCoord.IsExplode && cmd.WeaponSlot == 6 && human.Player.HasC4)
                             {
-                                ApplyWeaponSlotSwitch(cfg, tables, human, cmd, meleeOnly);
+                                ApplyWeaponSlotSwitch(cfg, tables, human, cmd, meleeOnly, curMs);
                             }
 
                             bool isDefusing = modeCoord.IsPlayerDefusingC4(human.Player, cmd);
@@ -1075,7 +1084,7 @@ namespace SSJJ.Server
                             int? shotTime = positionHistory == null ? null
                                 : session.Latency.ResolveShotTime(cmd.RenderTime, curMs, PlayerPositionHistory.WindowMs);
                             StepLocalPlayer(human.Player, human.Physics, human.Weapon, missileSys, skillSystem, tcp, tables, officialPhysics, modeCoord,
-                                weReady, cmd, prevButtons, freeForAll, allEntities, now, positionHistory, shotTime);
+                                weReady, cmd, prevButtons, freeForAll, allEntities, now, positionHistory, shotTime, clientTimeAlreadyAdvanced: true);
                             if (modeCoord.Blade is { } blade)
                                 human.Player.CanChangeBag = !human.Player.IsDead && blade.IsAtSupplyPoint(human.Player);
                             else if (!human.Player.IsDead)
@@ -1263,6 +1272,10 @@ namespace SSJJ.Server
                                 }
                                 else if (!viewer.Player.IsDead)
                                 {
+                                    if (viewer.LastObserverTargetId != 0)
+                                    {
+                                        viewer.PostRespawnWeaponGuardUntilMs = Math.Max(viewer.PostRespawnWeaponGuardUntilMs, curMs + 220);
+                                    }
                                     Volatile.Write(ref tickSession.ObserverTargetId, 0);
                                     viewer.LastObserverTargetId = 0;
                                 }
@@ -1417,6 +1430,7 @@ namespace SSJJ.Server
             public int LastCmdSeq { get; set; }
             public int PrevButtons { get; set; }
             public int LastObserverTargetId { get; set; }
+            public int PostRespawnWeaponGuardUntilMs { get; set; }
             public double NextSprayAllowedSec { get; set; }
             public Dictionary<int, int> LifeDamageDealt { get; } = new();
         }
@@ -1601,7 +1615,7 @@ namespace SSJJ.Server
             return null;
         }
 
-        private static void ApplyWeaponSlotSwitch(ServerConfig cfg, GameTables tables, HumanRuntime human, DecodedUserCmd cmd, bool meleeOnly)
+        private static void ApplyWeaponSlotSwitch(ServerConfig cfg, GameTables tables, HumanRuntime human, DecodedUserCmd cmd, bool meleeOnly, int curMs)
         {
             var p = human.Player;
             var bags = cfg.GetHumanBags(p.CharacterId);
@@ -1618,6 +1632,11 @@ namespace SSJJ.Server
                 ? cmd.BagId
                 : p.CurrentBagId;
             int requestedSlot = cmd.WeaponSlot;
+            if (curMs < human.PostRespawnWeaponGuardUntilMs)
+            {
+                if (bagId == p.CurrentBagId) return;
+                requestedSlot = 0;
+            }
             int sourceSlot = requestedSlot;
             int slot;
             var activeLoadout = p.Loadout ?? human.Loadout;
@@ -1729,11 +1748,15 @@ namespace SSJJ.Server
             IReadOnlyList<PlayerBasicInfo> allEntities,
             double nowSec,
             PlayerPositionHistory? positionHistory,
-            int? shotTimeMs)
+            int? shotTimeMs,
+            bool clientTimeAlreadyAdvanced = false)
         {
-            p.CmdSequence = cmd.Seq;
-            // 客户端 PlayerClientTimePredictionSystem 每帧执行 clientTime.ClientTime += cmd.FrameInterval
-            p.ClientTime += Math.Max(0, cmd.FrameInterval);
+            if (!clientTimeAlreadyAdvanced)
+            {
+                p.CmdSequence = cmd.Seq;
+                // 客户端 PlayerClientTimePredictionSystem 每帧执行 clientTime.ClientTime += cmd.FrameInterval
+                p.ClientTime += Math.Max(0, cmd.FrameInterval);
+            }
 
             // PlayerOrientationPredicationSystem ignores camera input while dead.
             if (p.IsDead) return;
@@ -1756,7 +1779,7 @@ namespace SSJJ.Server
             bool isAttack = (cmd.Buttons & ButtonConstant.Attack) != 0;
             bool isAttack2 = (cmd.Buttons & ButtonConstant.Attack2) != 0;
             bool isAttack2Edge = isAttack2 && (prevButtons & ButtonConstant.Attack2) == 0;
-            bool isReload = (cmd.Buttons & ButtonConstant.Reload) != 0 && (prevButtons & ButtonConstant.Reload) == 0;
+            bool isReload = (cmd.Buttons & ButtonConstant.Reload) != 0;
 
             PlayerPredictionEngine.UpdateMoveYaw(p, cmd.Yaw, isForward, isBackward, isLeft, isRight);
             PlayerPredictionEngine.StepPunchAndDecay(p, Math.Max(1, rawFrameMs));

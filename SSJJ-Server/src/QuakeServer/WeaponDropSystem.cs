@@ -76,23 +76,25 @@ public sealed class WeaponDropSystem(GameTables tables, float defaultLifetimeSec
 
     public void DropOnDeath(PlayerBasicInfo player, OfficialPhysicsWorld? physicsWorld = null)
     {
-        if (player.Loadout is not { } loadout || !DropFromSlot(player, loadout, 1, isThrow: false, physicsWorld) || player.CurrentWeapon != 1)
-            return;
-
-        // PlayerBagInitSystem removes a dropped weapon entity, even while a dead player
-        // still owns the camera. Keep the current slot pointed at a carried weapon.
-        int bag = player.CurrentBagId;
-        for (int slot = 2; slot <= 3; slot++)
-        {
-            if (loadout.Get(bag, slot) == null) continue;
-            loadout.Switch(player, bag, slot, tables, playRaise: false);
-            break;
-        }
+        if (player.Loadout is not { } loadout) return;
+        // 仅在地面生成主武器实体供其他玩家拾取，不从阵亡者背包移除也不切走 CurrentWeapon，
+        // 保持死亡界面 B 键背包主武器显示及客户端 lastWeapon/W1 状态完整。
+        DropFromSlot(player, loadout, 1, isThrow: false, physicsWorld, removeFromLoadout: false);
     }
 
-    private bool DropFromSlot(PlayerBasicInfo player, PlayerLoadout loadout, int slot, bool isThrow, OfficialPhysicsWorld? physicsWorld)
+    private bool DropFromSlot(PlayerBasicInfo player, PlayerLoadout loadout, int slot, bool isThrow, OfficialPhysicsWorld? physicsWorld, bool removeFromLoadout = true)
     {
-        if (loadout.Remove(player, slot) is not { } weapon) return false;
+        CarriedWeapon? weapon;
+        if (removeFromLoadout)
+        {
+            weapon = loadout.Remove(player, slot);
+        }
+        else
+        {
+            if (player.CurrentWeapon == slot) loadout.SaveEquipped(player);
+            weapon = loadout.Get(player.CurrentBagId, slot);
+        }
+        if (weapon == null) return false;
 
         float yawRad = player.ViewYaw * MathF.PI / 180f;
         float pitchRad = player.ViewPitch * MathF.PI / 180f;
@@ -158,7 +160,8 @@ public sealed class WeaponDropSystem(GameTables tables, float defaultLifetimeSec
             _removedIds.Add(_drops[0].Scene.Id);
             _drops.RemoveAt(0);
         }
-        _drops.Add(new Drop(scene, weapon, slot, player, startPos, velocity, spinYaw, defaultLifetimeSeconds));
+        var droppedWeapon = removeFromLoadout ? weapon : weapon with { EntityId = scene.Id };
+        _drops.Add(new Drop(scene, droppedWeapon, slot, player, startPos, velocity, spinYaw, defaultLifetimeSeconds));
         return true;
     }
 

@@ -452,7 +452,7 @@ internal static class CombatAnimation
             || weapon.IsMelee || weapon.IsThrowable
             || player.BurstShotsRemaining > 0
             || player.CurrentCarryClip <= 0 || player.CurrentClip >= player.MaxClip || player.IsStartReload || player.ReloadEndTime > 0
-            || blockedViewAnim || ((player.ViewAnim is TORSO_RAISE or TORSO_SPECIAL_RAISE) && player.ViewAnimRemainMs > 0)) return;
+            || blockedViewAnim) return;
 
         if (weapon.IsCz75)
         {
@@ -474,6 +474,8 @@ internal static class CombatAnimation
             int czPull = tables.GetViewAnimationDuration(weapon.Name, nameof(TORSO_PULL_CHARGER));
             int czTotal = czDuration + Math.Max(0, czPull);
             player.Fov = 90;
+            player.LastFov = 90;
+            player.ResumeZoom = false;
             player.CanChangeBag = false;
             player.ShotsFired = 0;
             player.WeaponAccuracy = weapon.DefaultAccuracy;
@@ -489,10 +491,14 @@ internal static class CombatAnimation
         int pullDuration = tables.GetViewAnimationDuration(weapon.Name, nameof(TORSO_PULL_CHARGER));
         int totalDuration = duration + Math.Max(0, pullDuration);
         player.Fov = 90;
+        player.LastFov = 90;
+        player.ResumeZoom = false;
         player.CanChangeBag = false;
+        player.ShotsFired = 0;
+        player.WeaponAccuracy = weapon.DefaultAccuracy;
         player.IsStartReload = true;
         player.ReloadEndTime = player.ClientTime + totalDuration;
-        player.NextAttackTimer = player.NextSecondaryAttackTimer = player.ReloadEndTime;
+        player.NextAttackTimer = player.ReloadEndTime;
         SetAction(player, tables, weapon, TORSO_RELOAD, nameof(TORSO_RELOAD), TORSO_RELOAD, nameof(TORSO_RELOAD));
     }
 

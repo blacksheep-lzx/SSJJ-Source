@@ -447,7 +447,7 @@ namespace SSJJ.Server.Snapshot
                 CanChangeBag = p.CanChangeBag,
                 CurrentWeapon = p.CurrentWeapon,
                 CurrentWeaponName = string.IsNullOrWhiteSpace(p.CurrentWeaponName) ? "m4a1" : p.CurrentWeaponName,
-                CurrentWeaponIndex = p.CurrentWeaponIndex,
+                CurrentWeaponIndex = p.CurrentWeapon == 4 ? p.CurrentWeaponIndex : 0,
                 CurrentWeaponSkinName = !string.IsNullOrWhiteSpace(p.CurrentWeaponSkinName) ? p.CurrentWeaponSkinName.Trim() : "",
                 CurrentWeaponEffectLevel = p.WeaponEffectLevel,
                 Fov = p.Fov,
