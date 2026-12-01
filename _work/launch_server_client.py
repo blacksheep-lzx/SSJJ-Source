@@ -103,6 +103,8 @@ def main():
     parser.add_argument("--map", default="")
     parser.add_argument("--mode", default="")
     parser.add_argument("--race-type", type=int, default=0)
+    parser.add_argument("--sub-race-type", type=int, default=0)
+    parser.add_argument("--blade-observer", action="store_true")
     parser.add_argument("--bots", type=int, default=-1)
     parser.add_argument("--ally-bots", type=int, default=-1)
     parser.add_argument("--enemy-bots", type=int, default=-1)
@@ -182,16 +184,20 @@ def main():
             srv_args += ["--config-json", args.config_json]
         if args.map:
             srv_args += ["--map", args.map]
-        elif not args.config_json:
+        elif not args.config_json and not args.mode and args.race_type <= 0:
             srv_args += ["--map", "map12"]
         if args.mode:
             srv_args += ["--mode", args.mode]
-        elif not args.config_json:
+        elif not args.config_json and args.race_type <= 0:
             srv_args += ["--mode", "team_ai"]
         if args.team > 0:
             srv_args += ["--team", str(args.team)]
         if args.race_type > 0:
             srv_args += ["--race-type", str(args.race_type)]
+        if args.sub_race_type > 0:
+            srv_args += ["--sub-race-type", str(args.sub_race_type)]
+        if args.blade_observer:
+            srv_args += ["--blade-observer"]
         if args.bots >= 0:
             srv_args += ["--bots", str(args.bots)]
         if args.ally_bots >= 0:
@@ -212,7 +218,21 @@ def main():
                 target_map = json.load(open(args.config_json, encoding="utf-8-sig")).get("map")
             except Exception:
                 pass
-        ensure_map_bsp_available(target_map or "map12")
+        if not target_map:
+            m_low = (args.mode or "").strip().lower()
+            rt = args.race_type
+            target_map = {
+                "kingofgun": "map1", "gun_king": "map1", "blade_personal": "map1", "5.52": "map1",
+                "blade_special": "map9", "4.41": "map9",
+                "parkour": "map101", "jump": "map101",
+                "challenge": "map47",
+                "pve": "map100001", "rpg": "map100001", "adventure": "map100001", "industrial_01": "map100001",
+                "industrial_02": "map100002",
+                "industrial_03": "map100003",
+            }.get(m_low) or {
+                9: "map1", 30: "map101", 1001: "map47", 10001: "map100001", 10002: "map100002", 10003: "map100003",
+            }.get(rt, "map12")
+        ensure_map_bsp_available(target_map)
 
     # 4. Generate native -la token
     la_proc = subprocess.run([SERVER_EXE] + srv_args + ["--print-la"], capture_output=True, text=True)

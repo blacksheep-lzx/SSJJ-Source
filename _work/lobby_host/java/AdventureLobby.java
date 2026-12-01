@@ -16,6 +16,8 @@ final class AdventureLobby {
     private int teamId;
     private int difficulty;
     private int multipleId;
+    private int lastSceneId = 100001;
+    private int lastRaceType = 10001;
     private boolean inRoom;
     private boolean passwordProtected;
 
@@ -147,6 +149,13 @@ final class AdventureLobby {
         if (difficulty <= 0) difficulty = 1011;
         int sceneId = 100001;
         int raceType = 10001;
+        if (difficulty >= 1010 && difficulty <= 1039) {
+            int stage = (difficulty - 1000) / 10;
+            sceneId = 100000 + stage;
+            raceType = 10000 + stage;
+        }
+        lastSceneId = sceneId;
+        lastRaceType = raceType;
         int tcpPort = 27100;
         int udpPort = 27101;
         String roomIdStr = "11109969719885";
@@ -263,8 +272,8 @@ final class AdventureLobby {
             "roomId", "isSingleRound", "team1Score", "team2Score",
             "pveData", "playerList", "pveEvaluations"
         ), false)
-            .set("raceType", 10001)
-            .set("sceneId", 100001)
+            .set("raceType", lastRaceType)
+            .set("sceneId", lastSceneId)
             .set("pveLevel", 1)
             .set("winTeam", 1)
             .set("playSeconds", 186)

@@ -96,21 +96,27 @@ LOBBY_TITLES = ("4399生死狙击 - SSJJ_FlashAir", "SSJJ_FlashAir_Battle16397")
 RACE_TYPE_TO_MODE = {
     2: "explode",
     3: "team",
+    4: "blade_special",
     5: "personal",
     6: "biohazard",
+    9: "kingofgun",
     12: "deathmatch",
     15: "blade",
     19: "bighead",
     21: "team_ai",
     22: "team_ai",
     26: "blade",
+    30: "parkour",
     64: "weaponmaster",
     65: "blade_ai",
     74: "flyknife",
+    1001: "challenge",
     2003: "team_ai",
     2019: "bighead",
     2041: "blade_ai",
     10001: "pve",
+    10002: "industrial_02",
+    10003: "industrial_03",
 }
 
 
@@ -405,7 +411,8 @@ def prepare_config(profile_path: Path, config_path: Path, template_path: Path | 
                    team_override: int | None = None, ally_bots: int | None = None,
                    enemy_bots: int | None = None, max_human_players: int | None = None,
                    tcp_port: int | None = None, udp_port: int | None = None,
-                   career_skin_override: str | None = None) -> dict:
+                   career_skin_override: str | None = None,
+                   sub_race_type: int | None = None) -> dict:
     profile = read_json(profile_path, "lobby profile")
     bags = profile.get("bags")
     if not isinstance(bags, list) or len(bags) < 5:
@@ -424,13 +431,19 @@ def prepare_config(profile_path: Path, config_path: Path, template_path: Path | 
 
     map_key = f"map{int(scene_id)}" if scene_id is not None else str(config.get("map") or "map12")
     effective_race_type = int(race_type) if race_type is not None else int(config.get("race_type") or 0)
+    effective_sub_race_type = int(sub_race_type) if sub_race_type is not None else (int(config.get("sub_race_type") or 0) if race_type is None else 0)
     if race_type is not None:
-        if int(race_type) not in RACE_TYPE_TO_MODE:
+        rt = int(race_type)
+        if rt == 4 and effective_sub_race_type == 41:
+            mode_key = "blade_special"
+        elif rt == 5 and effective_sub_race_type == 52:
+            mode_key = "blade_personal"
+        elif rt not in RACE_TYPE_TO_MODE:
             log(f"warning: raceType={race_type} 暂无独立规则实现，自动回退为 team_ai (2003)")
             mode_key = "team_ai"
             effective_race_type = 2003
         else:
-            mode_key = RACE_TYPE_TO_MODE[int(race_type)]
+            mode_key = RACE_TYPE_TO_MODE[rt]
     else:
         mode_key = str(config.get("mode") or "team_ai")
     validate_battle_assets(map_key, mode_key)
@@ -444,6 +457,7 @@ def prepare_config(profile_path: Path, config_path: Path, template_path: Path | 
     config["map"] = map_key
     config["mode"] = mode_key
     config["race_type"] = effective_race_type
+    config["sub_race_type"] = effective_sub_race_type
     config["career"] = career
     config["career_skin"] = career_skin or ""
     config["hand"] = resolve_hand_name(career)
@@ -466,7 +480,7 @@ def prepare_config(profile_path: Path, config_path: Path, template_path: Path | 
         config["udp_port"] = int(udp_port)
     config["active_bag"] = active_bag + 1
     config["bags"] = battle_bags
-    if mode_key in ("blade", "blade_ai", "flyknife"):
+    if mode_key in ("blade", "blade_ai", "flyknife", "blade_special", "blade_personal"):
         config["weapon"] = battle_bags[active_bag]["melee"]
         config["weapon_skin"] = battle_bags[active_bag]["melee_skin"]
         config["weapon_skin_weapon"] = battle_bags[active_bag]["melee"]
@@ -609,12 +623,14 @@ def launch(profile_path: Path = PROFILE_PATH, config_path: Path = LAUNCH_CONFIG,
            tcp_port: int | None = None, udp_port: int | None = None,
            room_id: int | None = None, seats: list[list[str]] | None = None,
            control: Path | None = None, server_only: bool = False,
-           career_skin_override: str | None = None) -> dict:
+           career_skin_override: str | None = None,
+           sub_race_type: int | None = None) -> dict:
     config = prepare_config(
         profile_path, config_path, template_path,
         career_override, bag_override, scene_id, race_type,
         team_override, ally_bots, enemy_bots, max_human_players, tcp_port, udp_port,
         career_skin_override=career_skin_override,
+        sub_race_type=sub_race_type,
     )
     if seats and start_game:
         if room_id is None or control is None:
@@ -696,6 +712,7 @@ def main() -> int:
     parser.add_argument("--bag", type=int, help="zero-based bag index; defaults to profile selection")
     parser.add_argument("--scene-id", type=int)
     parser.add_argument("--race-type", type=int)
+    parser.add_argument("--sub-race-type", type=int)
     parser.add_argument("--team", type=int)
     parser.add_argument("--ally-bots", type=int)
     parser.add_argument("--enemy-bots", type=int)
@@ -716,6 +733,7 @@ def main() -> int:
             args.ally_bots, args.enemy_bots, args.max_human_players,
             args.tcp_port, args.udp_port, args.room_id, args.seat, args.room_control, args.server_only,
             career_skin_override=args.career_skin,
+            sub_race_type=args.sub_race_type,
         )
         return 0
     except Exception as exc:

@@ -223,6 +223,46 @@ public class LobbyLoginServer {
     static Map<?, ?> avatarCatalog = Map.of();
     static Map<?, ?> skinCatalog = Map.of();
     static Map<?, ?> avatarPartCatalog = Map.of();
+    static Map<?, ?> channelRuleCatalog = Map.of();
+
+    private static boolean channelRuleMatchesHallMode(Object rawRule, int hallMode) {
+        if (!(rawRule instanceof Map<?, ?> rule)) return false;
+        return channelRuleValueMatches(rule.get("hallMode"), hallMode);
+    }
+
+    private static boolean channelRuleValueMatches(Object rawModes, int hallMode) {
+        if (rawModes == null) return hallMode == 1;
+        if (rawModes instanceof Number n) return n.intValue() == hallMode;
+        if (rawModes instanceof Iterable<?> modes) {
+            for (Object mode : modes) if (channelRuleValueMatches(mode, hallMode)) return true;
+            return false;
+        }
+        for (String mode : String.valueOf(rawModes).split("\\|")) {
+            try {
+                if (Integer.parseInt(mode.trim()) == hallMode) return true;
+            } catch (NumberFormatException ignored) {}
+        }
+        return false;
+    }
+
+    private static int channelRuleIdForHallMode(int hallMode, int preferredId) {
+        if (channelRuleMatchesHallMode(channelRuleCatalog.get(String.valueOf(preferredId)), hallMode)
+                || channelRuleMatchesHallMode(channelRuleCatalog.get(preferredId), hallMode)) {
+            return preferredId;
+        }
+        var ids = new ArrayList<Integer>();
+        for (Object key : channelRuleCatalog.keySet()) {
+            try { ids.add(Integer.parseInt(String.valueOf(key))); }
+            catch (NumberFormatException ignored) {}
+        }
+        ids.sort(Integer::compareTo);
+        for (int id : ids) {
+            Object rule = channelRuleCatalog.get(String.valueOf(id));
+            if (rule == null) rule = channelRuleCatalog.get(id);
+            if (channelRuleMatchesHallMode(rule, hallMode)) return id;
+        }
+        return preferredId;
+    }
 
     static void loadWeaponMeta() {
         try {
@@ -231,6 +271,7 @@ public class LobbyLoginServer {
             if (m.get("shop_avatar") instanceof Map<?, ?> avatars) avatarCatalog = avatars;
             if (m.get("shop_skin") instanceof Map<?, ?> skins) skinCatalog = skins;
             if (m.get("shop_avatarParts") instanceof Map<?, ?> parts) avatarPartCatalog = parts;
+            if (m.get("channelRule") instanceof Map<?, ?> channelRules) channelRuleCatalog = channelRules;
             Map<?, ?> sw = (Map<?, ?>) m.get("shop_weapon");
             if (sw != null) {
                 for (var e : sw.entrySet()) {
@@ -265,6 +306,7 @@ public class LobbyLoginServer {
 
     static volatile int roomSceneId = 12;
     static volatile int roomRaceType = 2003;
+    static volatile int roomSubRaceType = 0;
     static volatile int roomLimitNumber = 10;
     static volatile Amf3TypedObject currentRoomInfo = null;
     static final String LOCAL_SECOND_ACCOUNT = "900000002";
@@ -316,6 +358,7 @@ public class LobbyLoginServer {
         volatile String roomName = "Server-First 联机房";
         volatile int sceneId = 12;
         volatile int raceType = 2003;
+        volatile int subRaceType = 0;
         volatile int limitNumber = 10;
         volatile int tcpPort = 27100;
         volatile int udpPort = 27101;
@@ -372,6 +415,7 @@ public class LobbyLoginServer {
             r.set("roomName", roomName);
             r.set("sceneId", sceneId);
             r.set("raceType", raceType);
+            if (subRaceType > 0) r.set("subRaceType", subRaceType);
             r.set("limitNumber", dispLimit);
             r.set("createCharacterId", hostCharId);
             r.set("createCharName", hostName);
@@ -582,10 +626,14 @@ public class LobbyLoginServer {
     }
 
     static void launchBattleClient(String career, int bag, int sceneId, int raceType, int team, int allyBots, int enemyBots, int maxHumans, int tcpPort, int udpPort) {
-        launchBattleClient(career, "", bag, sceneId, raceType, team, allyBots, enemyBots, maxHumans, tcpPort, udpPort);
+        launchBattleClient(career, "", bag, sceneId, raceType, 0, team, allyBots, enemyBots, maxHumans, tcpPort, udpPort);
     }
 
     static void launchBattleClient(String career, String careerSkin, int bag, int sceneId, int raceType, int team, int allyBots, int enemyBots, int maxHumans, int tcpPort, int udpPort) {
+        launchBattleClient(career, careerSkin, bag, sceneId, raceType, 0, team, allyBots, enemyBots, maxHumans, tcpPort, udpPort);
+    }
+
+    static void launchBattleClient(String career, String careerSkin, int bag, int sceneId, int raceType, int subRaceType, int team, int allyBots, int enemyBots, int maxHumans, int tcpPort, int udpPort) {
         try {
             if (activeBattleProc != null && activeBattleProc.isAlive()) {
                 System.out.println("[LobbyServer] Battle launcher already running; ignoring duplicate startGame.");
@@ -607,6 +655,10 @@ public class LobbyLoginServer {
                 "--tcp-port", String.valueOf(tcpPort),
                 "--udp-port", String.valueOf(udpPort)
             ));
+            if (subRaceType > 0) {
+                cmd.add("--sub-race-type");
+                cmd.add(String.valueOf(subRaceType));
+            }
             if (career != null && !career.isEmpty()) {
                 cmd.add("--career");
                 cmd.add(career);
@@ -731,6 +783,7 @@ public class LobbyLoginServer {
                 "--profile", host.profileFile.getAbsolutePath(),
                 "--scene-id", String.valueOf(room.sceneId),
                 "--race-type", String.valueOf(room.raceType),
+                "--sub-race-type", String.valueOf(room.subRaceType),
                 "--team", String.valueOf(host.team),
                 "--room-id", String.valueOf(room.roomId),
                 "--tcp-port", String.valueOf(room.tcpPort),
@@ -1461,9 +1514,9 @@ public class LobbyLoginServer {
                     // The official AIR preloader blocks here before it loads the lobby module.
                     send(out, "callbackGetUserCharacterState", List.of(Boolean.TRUE));
                 } else if ("getRoomChannel".equals(fn)) {
-                    var ch1 = makeLobbyRoomChannel(1, "本地联机频道", 1, 1);
-                    var ch2 = makeLobbyRoomChannel(BOT_CHANNEL_ID, "人机娱乐频道", 2, 217);
-                    var ch3 = makeLobbyRoomChannel(3, "经典竞技频道", 3, 215);
+                    var ch1 = makeLobbyRoomChannel(1, "本地联机频道", 1, channelRuleIdForHallMode(1, 1));
+                    var ch2 = makeLobbyRoomChannel(BOT_CHANNEL_ID, "人机娱乐频道", 2, channelRuleIdForHallMode(1, 217));
+                    var ch3 = makeLobbyRoomChannel(3, "经典竞技频道", 3, channelRuleIdForHallMode(1, 215));
                     send(out, "callChannelList", List.of(List.of(ch1, ch2, ch3), new LinkedHashMap<String, Object>()));
                 } else if ("getGlobalRoomChannel".equals(fn)) {
                     send(out, "callbackGetGlobalRoomChannel", List.of(List.of()));
@@ -1751,6 +1804,7 @@ public class LobbyLoginServer {
                     LobbyRoom room = new LobbyRoom(rid, session, roomObj);
                     room.sceneId = Math.max(1, intField(roomObj, "sceneId", 12));
                     room.raceType = intField(roomObj, "raceType", 2003);
+                    room.subRaceType = intField(roomObj, "subRaceType", 0);
                     room.limitNumber = Math.max(2, intField(roomObj, "limitNumber", 10));
                     Object rn = roomObj.fields().get("roomName");
                     if (rn != null && !String.valueOf(rn).isBlank()) room.roomName = String.valueOf(rn);
@@ -1767,6 +1821,7 @@ public class LobbyLoginServer {
                     currentRoomInfo = room.toAmf3();
                     roomSceneId = room.sceneId;
                     roomRaceType = room.raceType;
+                    roomSubRaceType = room.subRaceType;
                     roomLimitNumber = room.limitNumber;
                     send(out, "callBackJoinRoom", List.of(1, room.toAmf3(), room.userListAmf3()));
                     broadcastRoomListChange(room, "callBackAddRoom", List.of(room.channelId, room.toListAmf3(), 0));
@@ -1813,14 +1868,17 @@ public class LobbyLoginServer {
                     LobbyRoom room = ROOMS.get(session.roomId);
                     if (roomObj != null && room != null && room.hostCharId == session.characterId) {
                         room.rawRoom = roomObj;
+                        int prevRaceType = room.raceType;
                         room.sceneId = Math.max(1, intField(roomObj, "sceneId", room.sceneId));
                         room.raceType = intField(roomObj, "raceType", room.raceType);
+                        room.subRaceType = intField(roomObj, "subRaceType", room.raceType == prevRaceType ? room.subRaceType : 0);
                         room.limitNumber = Math.max(Math.max(2, room.members.size()), intField(roomObj, "limitNumber", room.limitNumber));
                         Object rn = roomObj.fields().get("roomName");
                         if (rn != null && !String.valueOf(rn).isBlank()) room.roomName = String.valueOf(rn);
                         currentRoomInfo = room.toAmf3();
                         roomSceneId = room.sceneId;
                         roomRaceType = room.raceType;
+                        roomSubRaceType = room.subRaceType;
                         roomLimitNumber = room.limitNumber;
                         room.broadcast("callBackRefreshCurrentRoom", List.of(room.toAmf3()));
                         if (room.channelId == BOT_CHANNEL_ID) {
@@ -1898,6 +1956,7 @@ public class LobbyLoginServer {
                         room = new LobbyRoom(1001, session, defaultRoomObj);
                         room.sceneId = roomSceneId;
                         room.raceType = roomRaceType;
+                        room.subRaceType = roomSubRaceType;
                         room.limitNumber = roomLimitNumber;
                         room.members.add(session);
                         session.roomId = room.roomId;
@@ -1937,7 +1996,7 @@ public class LobbyLoginServer {
                         session.career = resolvedRole[0];
                         session.selectedBagIndex = latestProfile.selectedBagIndex;
                         launchBattleClient(resolvedRole[0], resolvedRole[1], latestProfile.selectedBagIndex,
-                            room.sceneId, room.raceType, session.team, allyBots, enemyBots, 1, room.tcpPort, room.udpPort);
+                            room.sceneId, room.raceType, room.subRaceType, session.team, allyBots, enemyBots, 1, room.tcpPort, room.udpPort);
                         send(out, "callBackRefreshUserEndGame", List.of(charIds));
                     }
                 } else if ("getRoomBattleEndpoint".equals(fn)) {
@@ -2601,6 +2660,9 @@ public class LobbyLoginServer {
                         if (room != null) room.broadcast("callBackAddMessage", List.of(message));
                         else send(out, "callBackAddMessage", List.of(message));
                     }
+                } else if ("syncBattleBioEquip".equals(fn)) {
+                    // Battle-entry handshake required before entering match; default RPC 0 strands client at ready screen.
+                    send(out, "callbackSyncBattleBioEquip", List.of(1));
                 } else if (NO_REPLY_OK.contains(fn)) {
                     // The AIR client defines no response callback for these messages.
                 } else if (adventure.dispatch(fn, rpcParams, profile, out, s.getLocalPort())) {
