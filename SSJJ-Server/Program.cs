@@ -130,7 +130,8 @@ namespace SSJJ.Server
                 return 2;
             }
             bool canChangeBagAtSpawn = raceType is not (9 or 30 or 64 or 74);
-            var weaponDrops = !cfg.Headless && raceType is (2 or 3 or 4 or 5 or 12 or 2003) ? new WeaponDropSystem(tables) : null;
+            float dropLifetimeSec = raceType == 2 ? 180f : 15f;
+            var weaponDrops = !cfg.Headless && raceType is (2 or 3 or 4 or 5 or 12 or 2003) ? new WeaponDropSystem(tables, dropLifetimeSec) : null;
 
             var botDirector = new BotDirector(cfg, tables, bsp, officialPhysics);
             botDirector.SpawnAll();
@@ -391,6 +392,11 @@ namespace SSJJ.Server
 
             void ResetHumansAfterWarmup()
             {
+                if (weaponDrops != null)
+                {
+                    var clearedDrops = weaponDrops.Clear();
+                    if (clearedDrops.Count > 0) removedPlayerIds.AddRange(clearedDrops);
+                }
                 int t1 = 0, t2 = 0;
                 foreach (var h in humans.Values)
                 {
@@ -707,6 +713,8 @@ namespace SSJJ.Server
                     roundDamage[evt.AttackerId] = roundDamage.GetValueOrDefault(evt.AttackerId) + evt.Damage;
                     if (humans.TryGetValue(evt.AttackerId, out var attacker))
                         attacker.LifeDamageDealt[evt.VictimId] = attacker.LifeDamageDealt.GetValueOrDefault(evt.VictimId) + evt.Damage;
+                    var attackerEntity = allEntities.Find(p => p.Id == evt.AttackerId);
+                    botDirector.NotifyBotDamaged(G_Combat.CurrentServerTimeMs, evt.VictimId, attackerEntity);
                 }
                 pendingHits.Enqueue(evt);
                 if (humans.TryGetValue(evt.AttackerId, out var shooter) && shooter.Session != null)
@@ -741,6 +749,8 @@ namespace SSJJ.Server
                 bool matchAlreadyOver = modeCoord.MatchOver;
                 if (victim != null)
                 {
+                    victim.IsBowCharging = false;
+                    victim.ChargeFocusStartTime = 0;
                     if (!matchAlreadyOver && humans.ContainsKey(victim.Id)) weaponDrops?.DropOnDeath(victim, officialPhysics);
                     positionHistory?.RemovePlayer(victim.Id);
                     if (!matchAlreadyOver) victim.Deaths++;
@@ -1128,7 +1138,13 @@ namespace SSJJ.Server
 
                 skillSystem.Tick(dt, now, allEntities, tcp);
                 missileSys.Tick(dt, allEntities, officialPhysics, freeForAll);
-                weaponDrops?.Tick(dt, officialPhysics);
+                missileSys.TickProjectiles(dt, officialPhysics, freeForAll, allEntities, tables);
+                if (weaponDrops != null)
+                {
+                    weaponDrops.Tick(dt, officialPhysics);
+                    var expiredDrops = weaponDrops.DrainRemovedIds();
+                    if (expiredDrops.Count > 0) removedPlayerIds.AddRange(expiredDrops);
+                }
 
                 // Tick Bots & Game Mode only after client has finished loading and spawned (or in headless test mode)
                 if (cfg.Headless || (tcp.IsClientSpawned && (humanList.Count > 0 || cfg.BladeObserver)))
@@ -1190,6 +1206,8 @@ namespace SSJJ.Server
                         var hits = DrainList(pendingHits, 16);
                         var exps = DrainList(pendingExplosions, 8);
                         var dels = modeCoord.DrainDeletedEntityIds();
+                        var removedMoves = missileSys.DrainRemovedMoveEntityIds();
+                        if (removedMoves.Count > 0) dels.AddRange(removedMoves);
                         if (removedPlayerIds.Count > 0)
                         {
                             dels.AddRange(removedPlayerIds);
@@ -1200,6 +1218,7 @@ namespace SSJJ.Server
                         if (weaponDrops != null) sceneWeapons = sceneWeapons.Concat(weaponDrops.SceneDrops);
                         var sceneDrops = sceneWeapons.ToArray();
                         var smokeClouds = missileSys.SmokeClouds.ToArray();
+                        var moveEntities = missileSys.ActiveMoveEntities.ToArray();
                         var bioBuffs = modeCoord.GetBioSceneBuffs();
                         var pveTowers = modeCoord.IsPve ? modeCoord.GetPveTowers() : null;
 
@@ -1265,7 +1284,8 @@ namespace SSJJ.Server
                                 selfPlayerId: tickSession.PlayerId,
                                 smokeClouds: smokeClouds,
                                 sceneBuffs: bioBuffs,
-                                spectator: tickSession.IsObserver);
+                                spectator: tickSession.IsObserver,
+                                moveEntities: moveEntities);
                             if (udp.SendSnapshot(tickSession, snapBytes))
                             {
                                 tickSession.Latency.RecordSent(snapSeq, sentAtMs);
@@ -1890,6 +1910,117 @@ namespace SSJJ.Server
                     }
                 }
             }
+            else if (wDef.IsSlingShot && !p.IsStartReload && p.ReloadEndTime == 0 && !modeCoord.IsFlyKnife)
+            {
+                if (isAttack && p.ClientTime >= p.NextAttackTimer && p.CurrentClip > 0 && p.ShotsFired < 1)
+                {
+                    p.ShotsFired = 1;
+                    int dur25 = CombatAnimation.StartChargeReady(p, tables, wDef);
+                    p.NextAttackTimer = p.ClientTime + dur25;
+                    p.InvincibleTime = 0;
+                    p.CanChangeBag = false;
+                    p.QueueEvent(11);
+                }
+                else if (!isAttack && p.ShotsFired >= 1 && p.ViewAnim != share.constant.AnimationConstant.TORSO_START_READY)
+                {
+                    float chargeRatio = Math.Clamp((p.ClientTime - p.NextAttackTimer) / 800f, 0f, 1f);
+                    p.ShotsFired = 0;
+                    int clipCost = Math.Max(1, wDef.ClipPerShot);
+                    p.CurrentClip = Math.Max(0, p.CurrentClip - clipCost);
+                    CombatAnimation.StartAttack(p, tables, wDef, secondary: false);
+                    int atkDur = tables.GetViewAnimationDuration(wDef.Name, nameof(share.constant.AnimationConstant.TORSO_ATTACK));
+                    p.NextAttackTimer = p.ClientTime + Math.Max(wDef.AttackIntervalMs, atkDur);
+                    p.InvincibleTime = 0;
+                    p.CanChangeBag = false;
+                    p.QueueEvent(1);
+                    float dmgMul = skillSystem.GetEffectiveDamageMultiplier(p);
+                    if (modeCoord.Biohazard is { } bioMode && !BiohazardRound.IsInfected(p))
+                        dmgMul *= bioMode.GetHumanDamageMultiplier();
+                    missileSys.SpawnChargeProjectile(p, wDef, chargeRatio, dmgMul, officialPhysics);
+                }
+            }
+            else if (wDef.IsChargeBow && !p.IsStartReload && p.ReloadEndTime == 0 && !modeCoord.IsFlyKnife)
+            {
+                if (isAttack && p.ClientTime >= p.NextAttackTimer && p.CurrentClip > 0 && p.ShotsFired < 1)
+                {
+                    p.ShotsFired = 1;
+                    p.NextAttackTimer = p.ClientTime + 600;
+                    p.InvincibleTime = 0;
+                    p.QueueEvent(59);
+                }
+
+                if (p.ShotsFired < 1)
+                {
+                    p.IsBowCharging = false;
+                    p.Fov = 90;
+                }
+                else
+                {
+                    if (!p.IsBowCharging && isAttack)
+                    {
+                        p.IsBowCharging = true;
+                        p.ChargeFocusStartTime = p.ClientTime + 200;
+                    }
+                    if (p.IsBowCharging && !isAttack)
+                    {
+                        p.IsBowCharging = false;
+                        p.Fov = 90;
+                    }
+                    else if (p.IsBowCharging)
+                    {
+                        if (p.ViewAnim is share.constant.AnimationConstant.TORSO_STAND or share.constant.AnimationConstant.TORSO_WALK
+                            && p.ClientTime >= p.ChargeFocusStartTime)
+                        {
+                            CombatAnimation.StartChargeReady(p, tables, wDef);
+                        }
+                        float fovT = Math.Clamp((p.ClientTime - p.ChargeFocusStartTime) / 500f, 0f, 1f);
+                        p.Fov = (int)(90f * (1f - fovT) + 55f * fovT);
+                    }
+                }
+
+                if (!isAttack && p.ShotsFired >= 1 && p.ViewAnim != share.constant.AnimationConstant.TORSO_START_READY)
+                {
+                    p.ShotsFired = 0;
+                    bool isCharged = p.ClientTime >= p.ChargeFocusStartTime;
+                    float maxChargeMs = modeCoord.IsPve ? 2000f : 1000f;
+                    float chargeRatio = isCharged ? Math.Clamp((p.ClientTime - p.ChargeFocusStartTime) / maxChargeMs, 0f, 1f) : 0f;
+                    float bowChargeScale = 0.68f + 0.32f * chargeRatio;
+                    float savedNextAttack = p.NextAttackTimer;
+
+                    float dmgMul = skillSystem.GetEffectiveDamageMultiplier(p);
+                    if (modeCoord.Biohazard is { } bioMode && !BiohazardRound.IsInfected(p))
+                        dmgMul *= bioMode.GetHumanDamageMultiplier();
+                    dmgMul *= bowChargeScale;
+
+                    wpn.TryFireEx(p, phys, primaryDown: true, secondaryDown: false, tables, officialPhysics, freeForAll, allEntities,
+                        out bool bowFired, out _, positionHistory, shotTimeMs, dmgMul, attackIntervalScale: 1f, bypassFireCooldown: true);
+                    if (bowFired)
+                    {
+                        p.CanChangeBag = false;
+                        p.InvincibleTime = 0;
+                        if (isCharged)
+                        {
+                            CombatAnimation.StartAttack(p, tables, wDef, secondary: true);
+                            p.NextAttackTimer = p.ClientTime + 600;
+                        }
+                        else
+                        {
+                            CombatAnimation.StartAttack(p, tables, wDef, secondary: false);
+                            p.NextAttackTimer = savedNextAttack;
+                        }
+                        p.ChargeFocusStartTime = p.ClientTime;
+                        p.QueueEvent(1);
+                        p.ShotsFired = 0;
+                    }
+                }
+                else if (modeCoord.IsPve && isAttack2 && p.ShotsFired < 1 && p.CurrentClip > 0 && p.ClientTime >= p.NextSecondaryAttackTimer)
+                {
+                    p.SpecialMode = !p.SpecialMode;
+                    p.NextSecondaryAttackTimer = p.ClientTime + 1000;
+                    p.NextAttackTimer = p.NextSecondaryAttackTimer;
+                    CombatAnimation.StartChangeArrow(p, tables, wDef);
+                }
+            }
             else if (((wDef.IsColt1873 ? (isAttack && isAttack2) : isAttack) || isMeleeSecondary) && !p.IsStartReload && p.ReloadEndTime == 0)
             {
                 if (modeCoord.IsFlyKnife)
@@ -2004,7 +2135,7 @@ namespace SSJJ.Server
 
             if (!wDef.IsShellByShellReload)
             {
-                CombatAnimation.TryStartReload(p, tables, wDef, isReload);
+                CombatAnimation.TryStartReload(p, tables, wDef, isReload, isAttack);
             }
 
             if (!isAttack && !isAttack2 && !isReload && p.GrenadePullState == 0

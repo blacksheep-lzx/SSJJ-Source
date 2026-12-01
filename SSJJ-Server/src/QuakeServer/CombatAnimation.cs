@@ -153,6 +153,9 @@ internal static class CombatAnimation
             case TORSO_END_RELOAD:
                 return idleState;
 
+            case TORSO_START_READY:
+                return TORSO_READY;
+
             case TORSO_GRENADE_START:
                 return TORSO_GRENADE_READLY;
 
@@ -383,6 +386,11 @@ internal static class CombatAnimation
             state = TORSO_DOUBLE_ATTACK;
             action = nameof(TORSO_DOUBLE_ATTACK);
         }
+        else if (weapon.IsCz75 && player.SpecialMode)
+        {
+            state = TORSO_SPECIAL_ATTACK;
+            action = nameof(TORSO_SPECIAL_ATTACK);
+        }
         else
         {
             state = TORSO_ATTACK;
@@ -398,20 +406,84 @@ internal static class CombatAnimation
         SetAction(player, tables, weapon, viewState, viewAction, TORSO_ATTACK, nameof(TORSO_ATTACK));
     }
 
-    internal static void TryStartReload(PlayerBasicInfo player, GameTables tables, WeaponDef weapon, bool requested)
+    internal static int StartChargeReady(PlayerBasicInfo player, GameTables tables, WeaponDef weapon)
+    {
+        int dur = tables.GetViewAnimationDuration(weapon.Name, nameof(TORSO_START_READY));
+        if (dur <= 0) dur = 333;
+        player.ViewAnim = TORSO_START_READY;
+        player.ViewAnimSpeed = 1f;
+        player.ViewAnimRemainMs = dur;
+        return dur;
+    }
+
+    internal static void StartChangeArrow(PlayerBasicInfo player, GameTables tables, WeaponDef weapon)
+    {
+        int dur = tables.GetViewAnimationDuration(weapon.Name, nameof(TORSO_CHANGE_ARROW));
+        if (dur <= 0) dur = 1166;
+        player.ViewAnim = TORSO_CHANGE_ARROW;
+        player.ViewAnimSpeed = 1f;
+        player.ViewAnimRemainMs = dur;
+    }
+
+    internal static void TryStartReload(PlayerBasicInfo player, GameTables tables, WeaponDef weapon, bool requested, bool attackDown = false)
     {
         if (weapon.IsShellByShellReload)
         {
-            PlayerPredictionEngine.StepReload(player, weapon, requested || player.CurrentClip <= 0, attackDown: false, tables);
+            PlayerPredictionEngine.StepReload(player, weapon, requested || player.CurrentClip <= 0, attackDown, tables);
+            return;
+        }
+
+        if (weapon.IsBowReload)
+        {
+            if (player.MaxClip > 0 && player.CurrentClip <= 0 && player.CurrentCarryClip > 0)
+            {
+                int refill = Math.Min(player.MaxClip - player.CurrentClip, player.CurrentCarryClip);
+                player.CurrentClip += refill;
+                player.CurrentCarryClip -= refill;
+            }
             return;
         }
 
         bool blockedViewAnim = player.ViewAnim is TORSO_SECONDARY_ATTACK or TORSO_KNIFE_ATTACK or TORSO_ATTACK_RAISE
-            or TORSO_KNIFE_ATTACK1 or TORSO_ATTACK_RAISE1;
-        if ((!requested && player.CurrentClip > 0) || weapon.IsMelee || weapon.IsThrowable
+            or TORSO_KNIFE_ATTACK1 or TORSO_ATTACK_RAISE1 or TORSO_NORMAL_TO_SPECIAL or TORSO_GRENADE_ATTACK;
+        bool manualBlocked = requested && weapon.IsCz75 && attackDown;
+        bool wantAutoReload = player.CurrentClip <= 0;
+        if ((!wantAutoReload && (!requested || manualBlocked))
+            || weapon.IsMelee || weapon.IsThrowable
             || player.BurstShotsRemaining > 0
-            || player.CurrentCarryClip == 0 || player.CurrentClip >= player.MaxClip || player.IsStartReload || player.ReloadEndTime > 0
-            || blockedViewAnim || (player.ViewAnim == TORSO_RAISE && player.ViewAnimRemainMs > 0)) return;
+            || player.CurrentCarryClip <= 0 || player.CurrentClip >= player.MaxClip || player.IsStartReload || player.ReloadEndTime > 0
+            || blockedViewAnim || ((player.ViewAnim is TORSO_RAISE or TORSO_SPECIAL_RAISE) && player.ViewAnimRemainMs > 0)) return;
+
+        if (weapon.IsCz75)
+        {
+            int czAnim;
+            string czAction;
+            if (!player.SpecialMode)
+            {
+                czAnim = TORSO_NORMAL_TO_SPECIAL;
+                czAction = nameof(TORSO_NORMAL_TO_SPECIAL);
+                player.SpecialMode = true;
+            }
+            else
+            {
+                czAnim = TORSO_SPECIAL_RELOAD;
+                czAction = nameof(TORSO_SPECIAL_RELOAD);
+            }
+            int czDuration = tables.GetViewAnimationDuration(weapon.Name, czAction);
+            if (czDuration <= 0) return;
+            int czPull = tables.GetViewAnimationDuration(weapon.Name, nameof(TORSO_PULL_CHARGER));
+            int czTotal = czDuration + Math.Max(0, czPull);
+            player.Fov = 90;
+            player.CanChangeBag = false;
+            player.ShotsFired = 0;
+            player.WeaponAccuracy = weapon.DefaultAccuracy;
+            player.IsStartReload = true;
+            player.ReloadEndTime = player.ClientTime + czTotal;
+            player.NextAttackTimer = player.NextSecondaryAttackTimer = player.ReloadEndTime;
+            SetAction(player, tables, weapon, czAnim, czAction, TORSO_RELOAD, nameof(TORSO_RELOAD));
+            return;
+        }
+
         int duration = tables.GetViewAnimationDuration(weapon.Name, nameof(TORSO_RELOAD));
         if (duration <= 0) return;
         int pullDuration = tables.GetViewAnimationDuration(weapon.Name, nameof(TORSO_PULL_CHARGER));
@@ -430,12 +502,23 @@ internal static class CombatAnimation
         player.ReloadEndTime = 0;
         player.GrenadePullState = 0;
         player.GrenadeThrowPending = false;
+        player.IsBowCharging = false;
+        player.ChargeFocusStartTime = 0;
+        player.ShotsFired = 0;
+        int raiseAnim = TORSO_RAISE;
+        string raiseAction = nameof(TORSO_RAISE);
+        if (weapon.IsSpecialRaise && player.SpecialMode
+            && tables.GetViewAnimationDuration(weapon.Name, nameof(TORSO_SPECIAL_RAISE)) > 0)
+        {
+            raiseAnim = TORSO_SPECIAL_RAISE;
+            raiseAction = nameof(TORSO_SPECIAL_RAISE);
+        }
         player.TorsoAnim = TORSO_RAISE;
         player.TorsoAnimStartTime = G_Combat.CurrentServerTimeMs;
         player.TorsoAnimRemainMs = tables.GetTorsoAnimationDuration(player.Career, weapon, nameof(TORSO_RAISE));
-        player.ViewAnim = TORSO_RAISE;
+        player.ViewAnim = raiseAnim;
         player.ViewAnimSpeed = 1f;
-        player.ViewAnimRemainMs = tables.GetViewAnimationDuration(weapon.Name, nameof(TORSO_RAISE));
+        player.ViewAnimRemainMs = tables.GetViewAnimationDuration(weapon.Name, raiseAction);
         if (!HasSpecialStandAnim(player, tables))
         {
             player.LeftViewAnim = TORSO_STAND;

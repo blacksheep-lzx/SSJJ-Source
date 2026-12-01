@@ -145,6 +145,7 @@ namespace SSJJ.Server.QuakeServer
         /// </summary>
         public static void StepSniperZoom(PlayerBasicInfo p, WeaponDef wDef, bool secondaryPressed, bool fired)
         {
+            if (wDef.IsChargeBow) return;
             if (!wDef.IsDualScope && !wDef.IsSingleScope)
             {
                 if (p.Fov != 90) { p.Fov = 90; p.LastFov = 90; p.ResumeZoom = false; }
@@ -201,6 +202,17 @@ namespace SSJJ.Server.QuakeServer
         /// </summary>
         public static void StepReload(PlayerBasicInfo p, WeaponDef wDef, bool reloadPressed, bool attackDown, GameTables? tables = null)
         {
+            if (wDef.IsBowReload)
+            {
+                if (p.MaxClip > 0 && p.CurrentClip <= 0 && p.CurrentCarryClip > 0)
+                {
+                    int refill = Math.Min(p.MaxClip - p.CurrentClip, p.CurrentCarryClip);
+                    p.CurrentClip += refill;
+                    p.CurrentCarryClip -= refill;
+                }
+                return;
+            }
+
             bool isShellByShell = wDef.IsShellByShellReload;
 
             if (isShellByShell && p.IsStartReload && attackDown && p.CurrentClip > 0 && p.ClientTime >= p.NextAttackTimer)
@@ -264,9 +276,12 @@ namespace SSJJ.Server.QuakeServer
                     }
                 }
             }
-            else if (reloadPressed && !p.IsStartReload && p.MaxClip > 0 && p.CurrentClip < p.MaxClip && p.CurrentCarryClip > 0)
+            else if (((reloadPressed && !(wDef.IsCz75 && attackDown)) || (wDef.IsCz75 && p.CurrentClip <= 0))
+                && !p.IsStartReload && p.MaxClip > 0 && p.CurrentClip < p.MaxClip && p.CurrentCarryClip > 0)
             {
-                if (p.ViewAnim == share.constant.AnimationConstant.TORSO_RAISE && p.ViewAnimRemainMs > 0)
+                if ((p.ViewAnim is share.constant.AnimationConstant.TORSO_RAISE or share.constant.AnimationConstant.TORSO_SPECIAL_RAISE
+                        or share.constant.AnimationConstant.TORSO_NORMAL_TO_SPECIAL)
+                    && p.ViewAnimRemainMs > 0)
                 {
                     return;
                 }
@@ -290,6 +305,34 @@ namespace SSJJ.Server.QuakeServer
                     p.ViewAnimSpeed = 1f;
                     p.ViewAnimRemainMs = startDur;
                     SetReloadTorsoAnim(p, tables, wDef, firstShellDur);
+                }
+                else if (wDef.IsCz75)
+                {
+                    int czAnim;
+                    int czFallback;
+                    if (!p.SpecialMode)
+                    {
+                        czAnim = share.constant.AnimationConstant.TORSO_NORMAL_TO_SPECIAL;
+                        czFallback = 1366;
+                        p.SpecialMode = true;
+                    }
+                    else
+                    {
+                        czAnim = share.constant.AnimationConstant.TORSO_SPECIAL_RELOAD;
+                        czFallback = 2200;
+                    }
+                    int durMs = ResolveViewAnimDurationMs(tables, wDef, czAnim, czFallback);
+                    int pullMs = ResolveViewAnimDurationMs(tables, wDef, share.constant.AnimationConstant.TORSO_PULL_CHARGER, 0);
+                    int totalMs = durMs + pullMs;
+                    p.ShotsFired = 0;
+                    p.WeaponAccuracy = wDef.DefaultAccuracy;
+                    p.ReloadEndTime = p.ClientTime + totalMs;
+                    p.NextAttackTimer = p.NextSecondaryAttackTimer = p.ClientTime + totalMs;
+                    p.ViewAnim = czAnim;
+                    p.LeftViewAnim = share.constant.AnimationConstant.TORSO_STAND;
+                    p.ViewAnimSpeed = 1f;
+                    p.ViewAnimRemainMs = durMs;
+                    SetReloadTorsoAnim(p, tables, wDef, totalMs);
                 }
                 else
                 {
@@ -319,6 +362,8 @@ namespace SSJJ.Server.QuakeServer
                     share.constant.AnimationConstant.TORSO_START_RELOAD => nameof(share.constant.AnimationConstant.TORSO_START_RELOAD),
                     share.constant.AnimationConstant.TORSO_RELOADING => nameof(share.constant.AnimationConstant.TORSO_RELOADING),
                     share.constant.AnimationConstant.TORSO_END_RELOAD => nameof(share.constant.AnimationConstant.TORSO_END_RELOAD),
+                    share.constant.AnimationConstant.TORSO_NORMAL_TO_SPECIAL => nameof(share.constant.AnimationConstant.TORSO_NORMAL_TO_SPECIAL),
+                    share.constant.AnimationConstant.TORSO_SPECIAL_RELOAD => nameof(share.constant.AnimationConstant.TORSO_SPECIAL_RELOAD),
                     _ => null
                 };
                 if (actionName != null) dur = tables.GetViewAnimationDuration(wDef.Name, actionName);
@@ -394,7 +439,7 @@ namespace SSJJ.Server.QuakeServer
                 || player.ViewAnim is not (13 or 14 or 39 or 48))
                 return false;
 
-            int animation = (player.SpecialMode && !weapon.IsBurstFire)
+            int animation = (player.SpecialMode && !weapon.IsBurstFire && !weapon.IsCz75)
                 ? share.constant.AnimationConstant.TORSO_SPECIAL_SHOWGUN
                 : share.constant.AnimationConstant.TORSO_SHOWGUN;
             int duration = GetDefaultViewAnimDurationMs(weapon, animation);
@@ -487,6 +532,10 @@ namespace SSJJ.Server.QuakeServer
 
             if (!isAttackDown)
             {
+                if (wDef.IsChargeWeapon)
+                {
+                    return;
+                }
                 if (wDef.Ballistics?.SingleShot == true)
                 {
                     p.ShotsFired = 0;

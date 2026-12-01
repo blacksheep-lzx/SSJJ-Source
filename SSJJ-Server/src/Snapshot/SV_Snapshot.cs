@@ -26,6 +26,23 @@ namespace SSJJ.Server.Snapshot
         public float Pitch { get; set; }
     }
 
+    public sealed class SceneMoveEntity
+    {
+        public int Id { get; set; }
+        public string Name { get; set; } = "";
+        public float X { get; set; }
+        public float Y { get; set; }
+        public float Z { get; set; }
+        public float Yaw { get; set; }
+        public float Pitch { get; set; }
+        public float Roll { get; set; }
+        public float Scale { get; set; } = 1f;
+        public int Team { get; set; }
+        public long Cid { get; set; }
+        public int ParentId { get; set; }
+        public bool Hide { get; set; }
+    }
+
     public sealed class HitWallSnapshotEvent
     {
         public int EventId { get; set; }
@@ -68,7 +85,8 @@ namespace SSJJ.Server.Snapshot
             int selfPlayerId = 1,
             IReadOnlyList<SceneSmokeData>? smokeClouds = null,
             IReadOnlyList<SceneBufEntityData>? sceneBuffs = null,
-            bool spectator = false)
+            bool spectator = false,
+            IReadOnlyList<SceneMoveEntity>? moveEntities = null)
         {
             using var ms = new MemoryStream();
 
@@ -221,6 +239,31 @@ namespace SSJJ.Server.Snapshot
                 }
             }
 
+            // Type 10: MoveEntityData (dynamic projectiles such as slingshot rounds)
+            if (moveEntities != null)
+            {
+                foreach (var me in moveEntities)
+                {
+                    WriteEntity(ms, 10, SerializeProto(new MoveEntityData
+                    {
+                        Id = me.Id,
+                        EType = 6,
+                        Name = me.Name,
+                        X = me.X,
+                        Y = me.Y,
+                        Z = me.Z,
+                        Yaw = me.Yaw,
+                        Pitch = me.Pitch,
+                        Roll = me.Roll,
+                        Scale = me.Scale,
+                        Team = me.Team,
+                        Cid = me.Cid,
+                        ParentId = me.ParentId,
+                        Hide = me.Hide
+                    }));
+                }
+            }
+
             // Type 5: GrenadeExplosionEventEntityData
             if (explosions != null)
             {
@@ -242,7 +285,7 @@ namespace SSJJ.Server.Snapshot
                             Team = exp.ThrowerTeam,
                             Scale = new Vector3DData { X = 1f, Y = 1f, Z = 1f }
                         },
-                        ResTypeID = 0,
+                        ResTypeID = exp.ResTypeId,
                         WeaponName = exp.WeaponName,
                         CollisionPoint = new Vector3DData { X = point.X, Y = point.Y, Z = point.Z },
                         CollisionNormal = new Vector3DData { X = normal.X, Y = normal.Y, Z = normal.Z },

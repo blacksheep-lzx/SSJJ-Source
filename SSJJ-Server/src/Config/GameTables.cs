@@ -16,6 +16,18 @@ namespace SSJJ.Server.Config
         public bool IsThrowable => WeaponType == 3 || Name.Contains("grenade", StringComparison.OrdinalIgnoreCase) || Name.Contains("bomb", StringComparison.OrdinalIgnoreCase) || Name.Equals("c4", StringComparison.OrdinalIgnoreCase);
         public string AttackType { get; init; } = "Default";
         public string ReloadType { get; init; } = "";
+        public string RaiseType { get; init; } = "Default";
+        public bool IsCz75 => ReloadType.Equals("Cz75", StringComparison.OrdinalIgnoreCase);
+        public bool IsSpecialRaise => RaiseType.Equals("Special", StringComparison.OrdinalIgnoreCase);
+        public bool IsBowReload => ReloadType.Equals("Bow", StringComparison.OrdinalIgnoreCase);
+        public bool IsSlingShot => AttackType.Equals("SlingShot", StringComparison.OrdinalIgnoreCase)
+            || AttackType.Equals("RiderSlingShot", StringComparison.OrdinalIgnoreCase);
+        public bool IsChargeBow => AttackType.Equals("Bow", StringComparison.OrdinalIgnoreCase)
+            || AttackType.Equals("BowGod", StringComparison.OrdinalIgnoreCase)
+            || AttackType.Equals("BlockShortBow", StringComparison.OrdinalIgnoreCase)
+            || AttackType.Equals("FeatherBow", StringComparison.OrdinalIgnoreCase)
+            || AttackType.Equals("BowBurn", StringComparison.OrdinalIgnoreCase);
+        public bool IsChargeWeapon => IsSlingShot || IsChargeBow;
         public bool HasShellByShellAnims { get; init; }
         public bool IsShellByShellReload =>
             ReloadType.Equals("ShotGun", StringComparison.OrdinalIgnoreCase)
@@ -335,6 +347,7 @@ namespace SSJJ.Server.Config
                     InfoType = Str(row, "InfoType", ""),
                     AttackType = attackType,
                     ReloadType = reloadType,
+                    RaiseType = Str(row, "RaiseType", "Default"),
                     HasShellByShellAnims = hasShellByShellAnims,
                     SpecialAttackType = Str(row, "SpecialAttackType", ""),
                     HasDoubleAttack = Bool(row, "HasDoubleAttack"),

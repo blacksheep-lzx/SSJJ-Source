@@ -1,6 +1,8 @@
 using System.Linq;
+using SSJJ.Server.Config;
 using SSJJ.Server.Physics;
 using SSJJ.Server.Snapshot;
+using WeaponDef = SSJJ.Server.Config.WeaponDef;
 
 namespace SSJJ.Server.QuakeServer;
 
@@ -37,13 +39,47 @@ public sealed class G_Missile
         public float RemainingSec = SmokeDurationSec;
     }
 
+    private sealed class ChargeProjectile(
+        int ownerId,
+        int ownerTeam,
+        string weaponName,
+        float chargeRatio,
+        float damageMultiplier,
+        float gravity,
+        SceneMoveEntity entity,
+        Vector3f position,
+        Vector3f velocity)
+    {
+        public int OwnerId { get; } = ownerId;
+        public int OwnerTeam { get; } = ownerTeam;
+        public string WeaponName { get; } = weaponName;
+        public float ChargeRatio { get; } = chargeRatio;
+        public float DamageMultiplier { get; } = damageMultiplier;
+        public float Gravity { get; } = gravity;
+        public SceneMoveEntity Entity { get; } = entity;
+        public Vector3f Position = position;
+        public Vector3f Velocity = velocity;
+        public float Age;
+    }
+
     private readonly List<Missile> _activeMissiles = new();
     private readonly List<SmokeCloud> _smokeClouds = new();
+    private readonly List<ChargeProjectile> _activeProjectiles = new();
+    private readonly List<int> _removedMoveEntityIds = new();
 
     public event Action<GrenadeExplosionEventData>? OnGrenadeExploded;
 
     public IEnumerable<SceneWeaponDrop> FlyingWeapons => _activeMissiles.Select(missile => missile.Flight);
     public IEnumerable<SceneSmokeData> SmokeClouds => _smokeClouds.Select(cloud => cloud.Scene);
+    public IEnumerable<SceneMoveEntity> ActiveMoveEntities => _activeProjectiles.Select(p => p.Entity);
+
+    public List<int> DrainRemovedMoveEntityIds()
+    {
+        if (_removedMoveEntityIds.Count == 0) return new List<int>(0);
+        var ids = new List<int>(_removedMoveEntityIds);
+        _removedMoveEntityIds.Clear();
+        return ids;
+    }
 
     public void SpawnGrenade(PlayerBasicInfo thrower, float speed = 0f, string weaponName = "grenade", int weaponType = 3, OfficialPhysicsWorld? physicsWorld = null, bool isShortThrow = false)
     {
@@ -115,12 +151,255 @@ public sealed class G_Missile
         _activeMissiles.Add(missile);
     }
 
-    public void RemovePlayer(int id) => _activeMissiles.RemoveAll(missile => missile.OwnerId == id);
+    public void SpawnChargeProjectile(PlayerBasicInfo shooter, WeaponDef wDef, float chargeRatio, float damageMultiplier, OfficialPhysicsWorld? physicsWorld = null)
+    {
+        if (shooter.IsDead) return;
+        float clampedCharge = Math.Clamp(chargeRatio, 0f, 1f);
+        float yawRad = shooter.ViewYaw * MathF.PI / 180f;
+        float pitchRad = shooter.ViewPitch * MathF.PI / 180f;
+        float cosPitch = MathF.Cos(pitchRad);
+        var forward = new Vector3f(
+            MathF.Cos(yawRad) * cosPitch,
+            MathF.Sin(yawRad) * cosPitch,
+            MathF.Sin(pitchRad)).Normalized();
+
+        var eye = new Vector3f(shooter.PosX, shooter.PosY, shooter.PosZ + shooter.ViewHeight);
+        var desiredPos = eye + forward * 28f;
+        var position = desiredPos;
+        if (physicsWorld?.IsReady == true
+            && physicsWorld.TraceRayWithNormal(eye.X, eye.Y, eye.Z, desiredPos.X, desiredPos.Y, desiredPos.Z,
+                out _, out float hx, out float hy, out float hz, out float nx, out float ny, out float nz))
+        {
+            var nrm = new Vector3f(nx, ny, nz).Normalized();
+            position = new Vector3f(hx, hy, hz) + nrm * SurfaceClearance;
+        }
+
+        // 比子弹（瞬时射线）略慢的可视抛射物：随蓄力比例提升初速与弹道平直度
+        float speed = 1600f + 1600f * clampedCharge;
+        float gravity = 650f * (1f - 0.55f * clampedCharge);
+        var velocity = forward * speed;
+        var entity = new SceneMoveEntity
+        {
+            Id = SV_Snapshot.AllocTempEntityId(),
+            Name = wDef.Name,
+            X = position.X,
+            Y = position.Y,
+            Z = position.Z,
+            Yaw = shooter.ViewYaw,
+            Pitch = shooter.ViewPitch,
+            Roll = 0f,
+            Scale = 1f,
+            Team = shooter.Team,
+            Cid = shooter.CharacterId,
+            ParentId = shooter.Id
+        };
+        _activeProjectiles.Add(new ChargeProjectile(
+            shooter.Id,
+            shooter.Team,
+            wDef.Name,
+            clampedCharge,
+            damageMultiplier,
+            gravity,
+            entity,
+            position,
+            velocity));
+    }
+
+    public void TickProjectiles(float dt, OfficialPhysicsWorld? physicsWorld, bool freeForAll, IReadOnlyList<PlayerBasicInfo> players, GameTables tables)
+    {
+        if (dt <= 0f || _activeProjectiles.Count == 0) return;
+
+        for (int i = _activeProjectiles.Count - 1; i >= 0; i--)
+        {
+            var proj = _activeProjectiles[i];
+            proj.Age += dt;
+            if (proj.Age >= 3.5f)
+            {
+                _removedMoveEntityIds.Add(proj.Entity.Id);
+                _activeProjectiles.RemoveAt(i);
+                continue;
+            }
+
+            var start = proj.Position;
+            proj.Velocity.Z -= proj.Gravity * dt;
+            var end = start + proj.Velocity * dt;
+            var delta = end - start;
+            float segLen = delta.Length();
+            var segDir = segLen > 1e-4f ? delta * (1f / segLen) : new Vector3f(1f, 0f, 0f);
+
+            proj.Entity.Yaw = MathF.Atan2(proj.Velocity.Y, proj.Velocity.X) * (180f / MathF.PI);
+            proj.Entity.Pitch = MathF.Atan2(proj.Velocity.Z, MathF.Max(1f, proj.Velocity.Length2D())) * (180f / MathF.PI);
+            proj.Entity.Roll = 0f;
+
+            float bestWallDist = segLen;
+            Vector3f wallPos = end;
+            Vector3f wallNormal = new(0f, 0f, 1f);
+            bool hitWall = false;
+
+            if (physicsWorld?.IsReady == true)
+            {
+                if (physicsWorld.Industrial?.TraceGrenade(start, end, out var indWall, out var indNormal) == true)
+                {
+                    float indDist = (indWall - start).Length();
+                    if (indDist <= bestWallDist)
+                    {
+                        bestWallDist = indDist;
+                        wallPos = indWall;
+                        wallNormal = indNormal;
+                        hitWall = true;
+                    }
+                }
+                if (physicsWorld.TraceRayWithNormal(start.X, start.Y, start.Z, end.X, end.Y, end.Z,
+                    out _, out float hx, out float hy, out float hz, out float nx, out float ny, out float nz))
+                {
+                    var bspHit = new Vector3f(hx, hy, hz);
+                    float bspDist = (bspHit - start).Length();
+                    if (bspDist <= bestWallDist)
+                    {
+                        bestWallDist = bspDist;
+                        wallPos = bspHit;
+                        wallNormal = new Vector3f(nx, ny, nz).Normalized();
+                        hitWall = true;
+                    }
+                }
+            }
+            else if (end.Z <= PlayerPhysicsState.FloorElevation && proj.Velocity.Z < 0f)
+            {
+                float ratio = Math.Clamp((start.Z - PlayerPhysicsState.FloorElevation) / Math.Max(1e-4f, start.Z - end.Z), 0f, 1f);
+                wallPos = start + delta * ratio;
+                wallPos.Z = PlayerPhysicsState.FloorElevation;
+                wallNormal = new Vector3f(0f, 0f, 1f);
+                bestWallDist = ratio * segLen;
+                hitWall = true;
+            }
+
+            PlayerBasicInfo? bestVictim = null;
+            float bestVictimDist = bestWallDist;
+            Vector3f victimHitPt = default;
+            int bestPart = 2;
+
+            if (segLen > 1e-4f)
+            {
+                foreach (var target in players)
+                {
+                    if (target.Id == proj.OwnerId || target.IsDead) continue;
+                    if (!freeForAll && target.Team == proj.OwnerTeam) continue;
+
+                    if (PlayerHitboxSystem.RaycastTarget(start, segDir, bestVictimDist, PlayerTargetState.Capture(target),
+                        out float pDist, out Vector3f pPt, out _, out int pPart))
+                    {
+                        bestVictimDist = pDist;
+                        bestVictim = target;
+                        victimHitPt = pPt;
+                        bestPart = pPart;
+                    }
+                }
+            }
+
+            if (bestVictim != null || hitWall)
+            {
+                var detPos = bestVictim != null ? victimHitPt : wallPos;
+                var detNormal = bestVictim != null ? segDir * -1f : wallNormal;
+                var owner = players.FirstOrDefault(pl => pl.Id == proj.OwnerId);
+                var wDef = tables.GetWeapon(proj.WeaponName);
+                float baseDmg = wDef.BaseDamage;
+                float chargeScale = 0.50f + 0.50f * proj.ChargeRatio;
+                float effMult = Math.Max(0.1f, proj.DamageMultiplier) * chargeScale;
+
+                if (bestVictim != null)
+                {
+                    int directDmg = Math.Max(1, (int)MathF.Round(baseDmg * effMult));
+                    G_Combat.ApplyDamage(bestVictim, owner, directDmg, bestPart, proj.WeaponName,
+                        ignoreArmor: false,
+                        armorPenetration: wDef.ArmorPenetration,
+                        partMultiplierOverride: wDef.GetGunPartMultiplier(bestPart),
+                        armorCostRatio: wDef.CombatDefaults.ArmorCostRatio);
+                }
+                else if (owner is { IsBot: false } && physicsWorld?.Industrial != null)
+                {
+                    int directDmg = Math.Max(1, (int)MathF.Round(baseDmg * effMult));
+                    physicsWorld.Industrial.TryHitWall(owner, start, segDir, bestWallDist + 8f, directDmg, proj.WeaponName);
+                    physicsWorld.Industrial.SplashWall(owner, detPos, proj.WeaponName);
+                }
+
+                const float projectileSplashRadius = 150f;
+                foreach (var target in players)
+                {
+                    if (target.IsDead || target == bestVictim) continue;
+                    if (!freeForAll && target.Id != proj.OwnerId && target.Team == proj.OwnerTeam) continue;
+
+                    float dist = (new Vector3f(target.PosX, target.PosY, target.PosZ + 90f) - detPos).Length();
+                    if (dist > projectileSplashRadius) continue;
+                    if (physicsWorld?.Industrial?.BlocksRay(detPos, new Vector3f(target.PosX, target.PosY, target.PosZ + 90f)) == true) continue;
+                    if (physicsWorld?.IsReady == true
+                        && !physicsWorld.TraceRayClear(detPos.X, detPos.Y, detPos.Z + 8f,
+                            target.PosX, target.PosY, target.PosZ + 100f, out _))
+                        continue;
+
+                    int splashDmg = Math.Max(5, (int)MathF.Round(baseDmg * 0.60f * effMult * (1f - dist / projectileSplashRadius)));
+                    if (target.Id == proj.OwnerId)
+                        splashDmg = Math.Min(splashDmg, Math.Max(5, (int)MathF.Round(baseDmg * 0.35f)));
+                    G_Combat.ApplyDamage(target, owner, splashDmg, 2, proj.WeaponName,
+                        ignoreArmor: false,
+                        armorPenetration: wDef.ArmorPenetration * 0.6f);
+                }
+
+                bool isSnowball = proj.WeaponName.Contains("snowball", StringComparison.OrdinalIgnoreCase);
+                OnGrenadeExploded?.Invoke(new GrenadeExplosionEventData
+                {
+                    ThrowerId = proj.OwnerId,
+                    ThrowerTeam = proj.OwnerTeam,
+                    EffectId = isSnowball ? 58 : 20,
+                    ResTypeId = isSnowball ? 13 : 3,
+                    WeaponName = proj.WeaponName,
+                    PosX = detPos.X,
+                    PosY = detPos.Y,
+                    PosZ = detPos.Z,
+                    CollisionPoint = detPos,
+                    CollisionNormal = detNormal
+                });
+
+                _removedMoveEntityIds.Add(proj.Entity.Id);
+                _activeProjectiles.RemoveAt(i);
+                continue;
+            }
+
+            if (physicsWorld?.IsBelowScene(end.Z) == true)
+            {
+                _removedMoveEntityIds.Add(proj.Entity.Id);
+                _activeProjectiles.RemoveAt(i);
+                continue;
+            }
+
+            proj.Position = end;
+            proj.Entity.X = end.X;
+            proj.Entity.Y = end.Y;
+            proj.Entity.Z = end.Z;
+        }
+    }
+
+    public void RemovePlayer(int id)
+    {
+        _activeMissiles.RemoveAll(missile => missile.OwnerId == id);
+        for (int i = _activeProjectiles.Count - 1; i >= 0; i--)
+        {
+            if (_activeProjectiles[i].OwnerId == id)
+            {
+                _removedMoveEntityIds.Add(_activeProjectiles[i].Entity.Id);
+                _activeProjectiles.RemoveAt(i);
+            }
+        }
+    }
 
     public void Clear()
     {
         _activeMissiles.Clear();
         _smokeClouds.Clear();
+        for (int i = 0; i < _activeProjectiles.Count; i++)
+        {
+            _removedMoveEntityIds.Add(_activeProjectiles[i].Entity.Id);
+        }
+        _activeProjectiles.Clear();
     }
 
     public bool IsLineBlockedBySmoke(float x1, float y1, float z1, float x2, float y2, float z2) =>

@@ -86,7 +86,7 @@ internal sealed class PlayerBotBrain(int id, Random rng, BotProfile profile)
 		_nextScan = now + 60;
 		Vector3f vector3f = Eye(self);
 		PlayerBasicInfo? target2 = Target;
-		if (target2 != null && InsideView(self, vector3f, AimPoint(target2), out var _) && lineOfSight(vector3f, AimPoint(target2)))
+		if (target2 != null && InsideView(self, vector3f, AimPoint(target2), out var _, isLockedTarget: true) && HasLineOfSightTo(vector3f, target2, lineOfSight))
 		{
 			Remember(now, target2);
 			return;
@@ -122,7 +122,7 @@ internal sealed class PlayerBotBrain(int id, Random rng, BotProfile profile)
 		for (int i = 0; i < num; i++)
 		{
 			PlayerBasicInfo? playerBasicInfo = _candidates[i];
-			if (playerBasicInfo != null && lineOfSight(vector3f, AimPoint(playerBasicInfo)))
+			if (playerBasicInfo != null && HasLineOfSightTo(vector3f, playerBasicInfo, lineOfSight))
 			{
 				bool flag = playerBasicInfo.Id == _rememberedId && _lockedBeforeLoss && now - _lostAt <= 750 && (Feet(playerBasicInfo) - LastKnownPosition).Length() <= 260f;
 				Target = playerBasicInfo;
@@ -262,7 +262,27 @@ internal sealed class PlayerBotBrain(int id, Random rng, BotProfile profile)
 		return false;
 	}
 
-	private static bool InsideView(PlayerBasicInfo self, Vector3f origin, Vector3f target, out float distance)
+	internal void NotifyDamaged(int now, PlayerBasicInfo self, PlayerBasicInfo attacker)
+	{
+		if (attacker.Id == self.Id || attacker.IsDead)
+		{
+			return;
+		}
+		if (Target == null)
+		{
+			LastKnownPosition = Feet(attacker);
+			_rememberedId = attacker.Id;
+			_lostAt = now;
+			_lockedBeforeLoss = true;
+		}
+	}
+
+	private static bool HasLineOfSightTo(Vector3f origin, PlayerBasicInfo target, Func<Vector3f, Vector3f, bool> lineOfSight)
+	{
+		return lineOfSight(origin, AimPoint(target)) || lineOfSight(origin, Eye(target));
+	}
+
+	private static bool InsideView(PlayerBasicInfo self, Vector3f origin, Vector3f target, out float distance, bool isLockedTarget = false)
 	{
 		Vector3f offset = target - origin;
 		distance = offset.X * offset.X + offset.Y * offset.Y + offset.Z * offset.Z;
@@ -271,11 +291,17 @@ internal sealed class PlayerBotBrain(int id, Random rng, BotProfile profile)
 			return false;
 		}
 		var (num, num2) = Angles(offset);
-		if (Math.Abs(Wrap(num - self.ViewYaw)) <= 60f)
+		float pitchLimit = isLockedTarget ? 70f : 55f;
+		if (Math.Abs(num2 - self.ViewPitch) > pitchLimit)
 		{
-			return Math.Abs(num2 - self.ViewPitch) <= 40f;
+			return false;
 		}
-		return false;
+		if (isLockedTarget)
+		{
+			return distance <= 90000f || Math.Abs(Wrap(num - self.ViewYaw)) <= 105f;
+		}
+		float yawLimit = distance <= 122500f ? 95f : 60f;
+		return Math.Abs(Wrap(num - self.ViewYaw)) <= yawLimit;
 	}
 
 	internal static Vector3f Feet(PlayerBasicInfo p)

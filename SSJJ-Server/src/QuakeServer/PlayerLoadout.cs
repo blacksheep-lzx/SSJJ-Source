@@ -111,6 +111,8 @@ public sealed class PlayerLoadout
         player.PendingPostThrowSwitchTime = 0;
         player.GrenadePullState = 0;
         player.GrenadeThrowPending = false;
+        player.IsBowCharging = false;
+        player.ChargeFocusStartTime = 0;
         player.RecoilRunUpMax = false;
         player.PunchYaw = 0f;
         player.PunchPitch = 0f;
@@ -123,10 +125,19 @@ public sealed class PlayerLoadout
             }
             else
             {
-                int raiseMs = Math.Max(350, PlayerPredictionEngine.GetDefaultViewAnimDurationMs(definition, 16));
+                int raiseAnim = definition.IsSpecialRaise && player.SpecialMode
+                    ? share.constant.AnimationConstant.TORSO_SPECIAL_RAISE
+                    : 16;
+                int raiseMs = Math.Max(350, PlayerPredictionEngine.GetDefaultViewAnimDurationMs(definition, raiseAnim));
+                if (raiseMs <= 350 && raiseAnim != 16)
+                {
+                    raiseAnim = 16;
+                    raiseMs = Math.Max(350, PlayerPredictionEngine.GetDefaultViewAnimDurationMs(definition, 16));
+                }
                 player.IsStartReload = false;
                 player.ReloadEndTime = 0;
-                player.ViewAnim = player.LeftViewAnim = 16;
+                player.ViewAnim = raiseAnim;
+                player.LeftViewAnim = player.SpecialMode ? share.constant.AnimationConstant.TORSO_SPECIAL_STAND : 16;
                 player.ViewAnimRemainMs = raiseMs;
                 player.ViewAnimSpeed = 1f;
                 player.LeftViewAnimSpeed = 1f;
@@ -137,8 +148,10 @@ public sealed class PlayerLoadout
         {
             player.IsStartReload = false;
             player.ReloadEndTime = 0;
-            player.ViewAnim = 13;
-            player.LeftViewAnim = 13;
+            bool hasSpecialStand = player.SpecialMode && tables != null
+                && tables.GetViewAnimationDuration(weapon.Name, nameof(share.constant.AnimationConstant.TORSO_SPECIAL_STAND)) > 0;
+            player.ViewAnim = hasSpecialStand ? share.constant.AnimationConstant.TORSO_SPECIAL_STAND : 13;
+            player.LeftViewAnim = player.ViewAnim;
             player.ViewAnimRemainMs = 0;
             player.ViewAnimSpeed = 1f;
             player.LeftViewAnimSpeed = 1f;

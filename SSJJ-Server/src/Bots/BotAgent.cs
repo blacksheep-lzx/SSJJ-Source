@@ -73,6 +73,7 @@ namespace SSJJ.Server.Bots
         private readonly Func<Vector3f, Vector3f, bool> _lineOfSight;
         private Func<float, float, float, float, float, float, bool>? _isSmokeBlocked;
         private Vector3f? _patrolGoal;
+        private int _lastPatrolNode = -1;
         private int _newGoalAt;
         private int _lastProgressAt;
         private Vector3f _lastProgress;
@@ -273,6 +274,15 @@ namespace SSJJ.Server.Bots
             return true;
         }
 
+        public void NotifyDamaged(int clientTime, PlayerBasicInfo attacker)
+        {
+            _brain?.NotifyDamaged(clientTime, Snap, attacker);
+            if (!Snap.IsStartReload && _brain?.Target == null)
+            {
+                _cover = null;
+            }
+        }
+
         public void Respawn(float? x = null, float? y = null, float? z = null, float? yaw = null, int invincibleMs = 0)
         {
             RestoreAfterC4(playRaise: false);
@@ -331,6 +341,7 @@ namespace SSJJ.Server.Bots
             _brain?.Reset(Snap.ClientTime);
             _cover = null;
             _patrolGoal = null;
+            _lastPatrolNode = -1;
             _newGoalAt = 0;
             _lastProgressAt = 0;
             _nextCoverCheck = 0;
@@ -662,10 +673,6 @@ namespace SSJJ.Server.Bots
             {
                 goal = _cover.Value;
             }
-            else if (!hasTarget && objective != null && objective.Length >= 3)
-            {
-                goal = new Vector3f(objective[0], objective[1], objective[2]);
-            }
             else if (hasTarget && ((melee && dist2D > 100f) || (!melee && dist2D > desiredRange)))
             {
                 goal = brain.LastKnownPosition;
@@ -673,7 +680,11 @@ namespace SSJJ.Server.Bots
             else if (!hasTarget && brain.HasMemory(clientTime))
             {
                 goal = brain.LastKnownPosition;
-                moveScale = 0.65f;
+                moveScale = 0.72f;
+            }
+            else if (!hasTarget && objective != null && objective.Length >= 3)
+            {
+                goal = new Vector3f(objective[0], objective[1], objective[2]);
             }
             else if (!hasTarget)
             {
@@ -694,9 +705,15 @@ namespace SSJJ.Server.Bots
             {
                 (aimYaw, aimPitch) = brain.Aim(clientTime, Snap);
             }
+            else if (brain.HasMemory(clientTime))
+            {
+                Vector3f threatPos = brain.LastKnownPosition + new Vector3f(0f, 0f, Math.Min(120f, Snap.ViewHeight));
+                (aimYaw, aimPitch) = PlayerBotBrain.Angles(threatPos - PlayerBotBrain.Eye(Snap));
+                aimPitch = Math.Clamp(aimPitch, -45f, 45f);
+            }
             else
             {
-                aimYaw = walkYaw ?? (Snap.ViewYaw + (brain.HasMemory(clientTime) ? 0f : _strafeDir * 45f));
+                aimYaw = walkYaw ?? (Snap.ViewYaw + _strafeDir * 45f);
                 aimPitch = 0f;
             }
             brain.Turn(Snap, aimYaw, aimPitch, dt);
@@ -826,14 +843,39 @@ namespace SSJJ.Server.Bots
                 return _patrolGoal.Value;
             }
             _newGoalAt = now + 2000 + _rng.Next(1000);
-            if (_navGraph != null
-                && _navGraph.TryGetNode(_navGraph.FindNearestNode(here.X, here.Y, here.Z), out var node)
-                && node.Neighbors.Count > 0
-                && _navGraph.TryGetNode(node.Neighbors[_rng.Next(node.Neighbors.Count)], out var nextNode))
+            if (_navGraph != null)
             {
-                _patrolGoal = new Vector3f(nextNode.X, nextNode.Y, nextNode.Z);
+                int currentNodeId = _navGraph.FindNearestNode(here.X, here.Y, here.Z);
+                if (_navGraph.TryGetNode(currentNodeId, out var node) && node.Neighbors.Count > 0)
+                {
+                    var forwardNeighbors = new List<int>(node.Neighbors.Count);
+                    var nonBackNeighbors = new List<int>(node.Neighbors.Count);
+                    for (int i = 0; i < node.Neighbors.Count; i++)
+                    {
+                        int nid = node.Neighbors[i];
+                        if (nid == _lastPatrolNode || !_navGraph.TryGetNode(nid, out var candidate)) continue;
+                        nonBackNeighbors.Add(nid);
+                        float candidateYaw = PlayerBotBrain.Angles(new Vector3f(candidate.X - here.X, candidate.Y - here.Y, 0f)).Yaw;
+                        if (Math.Abs(PlayerBotBrain.Wrap(candidateYaw - Snap.ViewYaw)) <= 105f)
+                        {
+                            forwardNeighbors.Add(nid);
+                        }
+                    }
+
+                    int chosenId = forwardNeighbors.Count > 0
+                        ? forwardNeighbors[_rng.Next(forwardNeighbors.Count)]
+                        : nonBackNeighbors.Count > 0
+                            ? nonBackNeighbors[_rng.Next(nonBackNeighbors.Count)]
+                            : node.Neighbors[_rng.Next(node.Neighbors.Count)];
+
+                    if (_navGraph.TryGetNode(chosenId, out var nextNode))
+                    {
+                        _lastPatrolNode = currentNodeId;
+                        _patrolGoal = new Vector3f(nextNode.X, nextNode.Y, nextNode.Z);
+                        return _patrolGoal.Value;
+                    }
+                }
             }
-            else
             {
                 float yaw = Snap.ViewYaw + _rng.Next(-70, 71);
                 if (!IsRayClear2D(here.X, here.Y, here.Z + 70f, yaw, 420f))

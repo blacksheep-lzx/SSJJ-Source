@@ -74,6 +74,8 @@ namespace SSJJ.Server.Snapshot
         public float NextAttackTimer { get; set; } = 0f;
         public float NextSecondaryAttackTimer { get; set; } = 0f;
         public bool DelayFire { get; set; } = false;
+        public int ChargeFocusStartTime { get; set; } = 0;
+        public bool IsBowCharging { get; set; } = false;
         public int CmdSequence { get; set; } = 0;
         public int ClientTime { get; set; } = 0;
         public int InvincibleTime { get; set; } = 0;
@@ -189,6 +191,7 @@ namespace SSJJ.Server.Snapshot
         public int ThrowerId { get; set; }
         public int ThrowerTeam { get; set; } = -1;
         public int EffectId { get; set; } = 4;
+        public int ResTypeId { get; set; } = 0;
         public string WeaponName { get; set; } = "grenade";
         public int WeaponTid { get; set; } = 10; // 手雷
         public float PosX { get; set; }

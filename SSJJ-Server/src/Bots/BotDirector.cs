@@ -241,5 +241,13 @@ namespace SSJJ.Server.Bots
             }
             return null;
         }
+
+        public void NotifyBotDamaged(int serverTimeMs, int victimId, PlayerBasicInfo? attacker)
+        {
+            if (attacker == null) return;
+            var bot = FindBot(victimId);
+            if (bot == null) return;
+            bot.NotifyDamaged(bot.Snap.ClientTime > 0 ? bot.Snap.ClientTime : serverTimeMs, attacker);
+        }
     }
 }

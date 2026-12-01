@@ -5,7 +5,7 @@ using SSJJ.Server.Snapshot;
 namespace SSJJ.Server.QuakeServer;
 
 /// <summary>Owns ground weapons and transfers them on the simulation thread.</summary>
-public sealed class WeaponDropSystem(GameTables tables)
+public sealed class WeaponDropSystem(GameTables tables, float defaultLifetimeSeconds = 15f)
 {
     // 对齐官方 SceneMoveData.worldGravity = 2032 cm/s²
     private const float DropGravity = 2032f;
@@ -14,8 +14,9 @@ public sealed class WeaponDropSystem(GameTables tables)
     private const float SurfaceClearance = 4f;
     private const float RestVerticalSpeed = 60f;
     private const float RestHorizontalSpeed = 20f;
+    private const int MaxGroundDrops = 24;
 
-    private sealed class Drop(SceneWeaponDrop scene, CarriedWeapon weapon, int slot, PlayerBasicInfo owner, Vector3f position, Vector3f velocity, float spinYawSpeed)
+    private sealed class Drop(SceneWeaponDrop scene, CarriedWeapon weapon, int slot, PlayerBasicInfo owner, Vector3f position, Vector3f velocity, float spinYawSpeed, float remainingLifetime)
     {
         public SceneWeaponDrop Scene { get; } = scene;
         public CarriedWeapon Weapon { get; } = weapon;
@@ -24,18 +25,30 @@ public sealed class WeaponDropSystem(GameTables tables)
         public Vector3f Position = position;
         public Vector3f Velocity = velocity;
         public float SpinYawSpeed = spinYawSpeed;
+        public float RemainingLifetime = remainingLifetime;
         public bool IsResting;
     }
 
     private readonly List<Drop> _drops = new();
+    private readonly List<int> _removedIds = new();
 
     public IEnumerable<SceneWeaponDrop> SceneDrops => _drops.Select(drop => drop.Scene);
 
+    public List<int> DrainRemovedIds()
+    {
+        if (_removedIds.Count == 0) return new List<int>(0);
+        var ids = new List<int>(_removedIds);
+        _removedIds.Clear();
+        return ids;
+    }
+
     public List<int> Clear()
     {
-        var ids = new List<int>(_drops.Count);
+        var ids = new List<int>(_drops.Count + _removedIds.Count);
         for (int i = 0; i < _drops.Count; i++) ids.Add(_drops[i].Scene.Id);
+        if (_removedIds.Count > 0) ids.AddRange(_removedIds);
         _drops.Clear();
+        _removedIds.Clear();
         return ids;
     }
 
@@ -140,7 +153,12 @@ public sealed class WeaponDropSystem(GameTables tables)
             Yaw = yawRad,
             Pitch = 0f
         };
-        _drops.Add(new Drop(scene, weapon, slot, player, startPos, velocity, spinYaw));
+        while (_drops.Count >= MaxGroundDrops)
+        {
+            _removedIds.Add(_drops[0].Scene.Id);
+            _drops.RemoveAt(0);
+        }
+        _drops.Add(new Drop(scene, weapon, slot, player, startPos, velocity, spinYaw, defaultLifetimeSeconds));
         return true;
     }
 
@@ -151,6 +169,16 @@ public sealed class WeaponDropSystem(GameTables tables)
         for (int i = _drops.Count - 1; i >= 0; i--)
         {
             var drop = _drops[i];
+            if (defaultLifetimeSeconds > 0f)
+            {
+                drop.RemainingLifetime -= dt;
+                if (drop.RemainingLifetime <= 0f)
+                {
+                    _removedIds.Add(drop.Scene.Id);
+                    _drops.RemoveAt(i);
+                    continue;
+                }
+            }
             if (drop.IsResting) continue;
 
             var start = drop.Position;
@@ -211,6 +239,7 @@ public sealed class WeaponDropSystem(GameTables tables)
 
             if (physicsWorld?.IsBelowScene(drop.Position.Z) == true)
             {
+                _removedIds.Add(drop.Scene.Id);
                 _drops.RemoveAt(i);
                 continue;
             }

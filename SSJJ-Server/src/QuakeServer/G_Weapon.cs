@@ -195,14 +195,15 @@ namespace SSJJ.Server.QuakeServer
             float damageMultiplier = 1f,
             float attackIntervalScale = 1f,
             bool isBurstFollowup = false,
-            bool requireDirectSight = false)
+            bool requireDirectSight = false,
+            bool bypassFireCooldown = false)
         {
             didFire = false;
             anyHit = false;
             bool hasNativeCooldownTimer = shooter.ClientTime > 0
                 && (shooter.NextAttackTimer > 0 || shooter.NextSecondaryAttackTimer > 0);
             if ((!isBurstFollowup && (!primaryDown && !secondaryDown))
-                || (!isBurstFollowup && !hasNativeCooldownTimer && _fireCooldown > 0f)
+                || (!isBurstFollowup && !bypassFireCooldown && !hasNativeCooldownTimer && _fireCooldown > 0f)
                 || shooter.IsDead || shooter.IsStartReload || shooter.ReloadEndTime > 0)
                 return false;
 
@@ -219,7 +220,7 @@ namespace SSJJ.Server.QuakeServer
 
             bool isMeleeCombo = isMelee && primaryDown && !secondaryDown && !_pendingMelee.Active
                 && CombatAnimation.CanTriggerMeleeCombo(shooter, tables);
-            if (!isBurstFollowup && shooter.ClientTime > 0 && !isMeleeCombo)
+            if (!isBurstFollowup && !bypassFireCooldown && shooter.ClientTime > 0 && !isMeleeCombo)
             {
                 if ((isMelee || isRifleMeleeSecondary) && secondaryDown)
                 {
