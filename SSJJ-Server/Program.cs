@@ -179,7 +179,8 @@ namespace SSJJ.Server
                 offlineHuman = CreateHuman(
                     cfg, tables, bsp, officialPhysics, skillSystem, modeCoord,
                     playerId: 1, team: offlineTeam, characterId: offlineCid, session: null,
-                    existingHumans: humans.Values, freeForAll: freeForAll, meleeOnly: meleeOnly, canChangeBagAtSpawn: canChangeBagAtSpawn);
+                    existingHumans: humans.Values, freeForAll: freeForAll, meleeOnly: meleeOnly, canChangeBagAtSpawn: canChangeBagAtSpawn,
+                    existingEntities: allEntities);
                 humans[offlineHuman.Player.Id] = offlineHuman;
                 allEntities.Add(offlineHuman.Player);
                 initialHumans.Add(offlineHuman.Player);
@@ -324,10 +325,22 @@ namespace SSJJ.Server
                 officialPhysics.SetPlayerDead(p.Id, false);
             }
 
+            List<(float X, float Y, float Z, int Team)> CollectAliveOccupied(int excludeId)
+            {
+                var occ = new List<(float X, float Y, float Z, int Team)>(allEntities.Count);
+                for (int i = 0; i < allEntities.Count; i++)
+                {
+                    var e = allEntities[i];
+                    if (e.IsDead || e.Id == excludeId) continue;
+                    occ.Add((e.PosX, e.PosY, e.PosZ, e.Team));
+                }
+                return occ;
+            }
+
             void RespawnHumanAtSpawn(HumanRuntime human, int spawnIdx)
             {
                 var p = human.Player;
-                var sp = bsp.PickSpawn(p.Team, spawnIdx, freeForAll);
+                var sp = bsp.PickDispersedSpawn(p.Team, freeForAll, CollectAliveOccupied(p.Id), Random.Shared);
                 float rx = sp.X, ry = sp.Y, rz = sp.Z;
                 if (weReady && officialPhysics.SampleGround(rx, ry, rz, out float g)) rz = g + 2f;
                 G_Combat.ResetSpawnAnimation(p);
@@ -447,7 +460,7 @@ namespace SSJJ.Server
                     if (botDirector.FindBot(player.Id) is { } bot) bot.Respawn();
                     else if (humans.TryGetValue(player.Id, out var human))
                     {
-                        var spawn = bsp.PickSpawn(player.Team, (player.Id - 1) / 2, freeForAll);
+                        var spawn = bsp.PickDispersedSpawn(player.Team, freeForAll, CollectAliveOccupied(player.Id), Random.Shared);
                         ResetBioHumanAtSpawn(human, spawn, infected: false);
                     }
                     ApplyBioRoleToPhysics(player);
@@ -606,7 +619,8 @@ namespace SSJJ.Server
                     var joining = CreateHuman(
                         cfg, tables, bsp, officialPhysics, skillSystem, modeCoord,
                         playerId: session.PlayerId, team: humanTeam, characterId: session.CharacterId, session: session,
-                        existingHumans: humans.Values, freeForAll: freeForAll, meleeOnly: meleeOnly, canChangeBagAtSpawn: canChangeBagAtSpawn);
+                        existingHumans: humans.Values, freeForAll: freeForAll, meleeOnly: meleeOnly, canChangeBagAtSpawn: canChangeBagAtSpawn,
+                    existingEntities: allEntities);
 
                     if (modeCoord.Biohazard is { HasStarted: true } runningBio)
                     {
@@ -1136,7 +1150,7 @@ namespace SSJJ.Server
                         }
                         if (modeCoord.Biohazard?.CanRespawn(p, curMs) == true)
                         {
-                            var spawn = bsp.PickSpawn(p.Team, (p.Id - 1) / 2, freeForAll);
+                            var spawn = bsp.PickDispersedSpawn(p.Team, freeForAll, CollectAliveOccupied(p.Id), Random.Shared);
                             ResetBioHumanAtSpawn(human, spawn, infected: true);
                             tcp.BroadcastBioMessage(BioMessageType.RESURRECTION, p.PlayerName);
                             SendBioRoleOptions(p, initialCooldown: false);
@@ -1454,15 +1468,30 @@ namespace SSJJ.Server
             IEnumerable<HumanRuntime> existingHumans,
             bool freeForAll,
             bool meleeOnly,
-            bool canChangeBagAtSpawn)
+            bool canChangeBagAtSpawn,
+            IReadOnlyList<PlayerBasicInfo>? existingEntities = null)
         {
-            int teamSpawnIdx = 0;
-            foreach (var existing in existingHumans)
+            var occupied = new List<(float X, float Y, float Z, int Team)>();
+            if (existingEntities != null)
             {
-                if (freeForAll || existing.Player.Team == team) teamSpawnIdx++;
+                for (int i = 0; i < existingEntities.Count; i++)
+                {
+                    var e = existingEntities[i];
+                    if (!e.IsDead && e.Id != playerId) occupied.Add((e.PosX, e.PosY, e.PosZ, e.Team));
+                }
+            }
+            else
+            {
+                foreach (var existing in existingHumans)
+                {
+                    if (!existing.Player.IsDead && existing.Player.Id != playerId)
+                    {
+                        occupied.Add((existing.Player.PosX, existing.Player.PosY, existing.Player.PosZ, existing.Player.Team));
+                    }
+                }
             }
 
-            var pSpawn = bsp.PickSpawn(team, teamSpawnIdx, freeForAll);
+            var pSpawn = bsp.PickDispersedSpawn(team, freeForAll, occupied, Random.Shared);
             float pX = pSpawn.X, pY = pSpawn.Y, pZ = pSpawn.Z;
             if (officialPhysics.IsReady && officialPhysics.SampleGround(pX, pY, pZ, out float groundZ))
             {

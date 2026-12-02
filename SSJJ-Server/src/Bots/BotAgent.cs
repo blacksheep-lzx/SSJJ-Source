@@ -75,6 +75,7 @@ namespace SSJJ.Server.Bots
         private readonly BotTacticalBrain? _tacticalBrain;
         private readonly EncounterBotBrain? _encounterBrain;
         private readonly BotTacticalCoordinator? _coordinator;
+        private readonly Func<int, int, List<PlayerBasicInfo>, BspSpawnPoint>? _spawnResolver;
         private Func<float, float, float, float, float, float, bool>? _isSmokeBlocked;
         private (string Name, string Skin, int Slot, int Index, int Clip)? _emptyGun;
         private (string Name, string Skin, int Slot, int Index, int Clip, int Carry, int MaxClip, float Accuracy)? _savedPrimary;
@@ -104,7 +105,8 @@ namespace SSJJ.Server.Bots
             int seed = 12345,
             bool encounterBehavior = false,
             BotStyleProfile? style = null,
-            BotTacticalCoordinator? coordinator = null)
+            BotTacticalCoordinator? coordinator = null,
+            Func<int, int, List<PlayerBasicInfo>, BspSpawnPoint>? spawnResolver = null)
         {
             Id = id;
             Team = team;
@@ -122,6 +124,7 @@ namespace SSJJ.Server.Bots
             _spawnYaw = yaw;
             _wallFollowSign = (id & 1) == 0 ? 1f : -1f;
             _coordinator = coordinator;
+            _spawnResolver = spawnResolver;
             Style = (style ?? BotStyleProfile.Balanced).Clamped();
 
             int botSeed = unchecked(seed ^ (id * 265443576));
@@ -410,6 +413,7 @@ namespace SSJJ.Server.Bots
             Physics.IsOnGround = true;
 
             _officialPhysics?.SetPlayerPosition(Id, sx, sy, sz);
+            _officialPhysics?.SetSpawnGhost(Id, 1200);
 
             Snap.PosX = sx;
             Snap.PosY = sy;
@@ -481,7 +485,21 @@ namespace SSJJ.Server.Bots
                 _officialPhysics?.StepCorpse(Snap, frameMs);
                 if (allowRespawn && Snap.DeadTimer >= G_Combat.RESPAWN_DELAY)
                 {
-                    Respawn(invincibleMs: respawnInvincibleMs);
+                    if (_spawnResolver != null)
+                    {
+                        var sp = _spawnResolver(Id, Team, allEntities);
+                        float rz = sp.Z;
+                        if (_officialPhysics != null && _officialPhysics.IsReady &&
+                            _officialPhysics.SampleGround(sp.X, sp.Y, sp.Z, out float gz))
+                        {
+                            rz = gz + 2f;
+                        }
+                        Respawn(sp.X, sp.Y, rz, sp.Yaw, invincibleMs: respawnInvincibleMs);
+                    }
+                    else
+                    {
+                        Respawn(invincibleMs: respawnInvincibleMs);
+                    }
                 }
                 return;
             }

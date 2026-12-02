@@ -119,10 +119,37 @@ namespace SSJJ.Server.Physics
 
     internal sealed class ServerPlayerCollisionFilter : AbstractCollidableFilter
     {
+        private readonly ServerPlayerPhysicsAdapter? _self;
+
+        public ServerPlayerCollisionFilter(ServerPlayerPhysicsAdapter? self = null)
+        {
+            _self = self;
+        }
+
         public override bool Exclude(IPyEntity entity)
         {
             if (base.Exclude(entity)) return true;
-            return entity is ServerPlayerPhysicsAdapter adapter && adapter.Dead;
+            if (entity is not ServerPlayerPhysicsAdapter other) return false;
+            if (other.Dead) return true;
+
+            if (_self != null && _self.Bot)
+            {
+                long now = Environment.TickCount64;
+                if (other.Bot && (now < _self.BotGhostUntilMs || now < other.BotGhostUntilMs))
+                {
+                    return true;
+                }
+                if (now < _self.SpawnGhostUntilMs && _self.Team == other.Team)
+                {
+                    double dx = _self.X - other.X;
+                    double dy = _self.Y - other.Y;
+                    if (dx * dx + dy * dy < 75.0 * 75.0 && Math.Abs(_self.Z - other.Z) < 140.0)
+                    {
+                        return true;
+                    }
+                }
+            }
+            return false;
         }
     }
 
@@ -131,9 +158,11 @@ namespace SSJJ.Server.Physics
         public static readonly ServerCollisionFilterFactory Instance = new ServerCollisionFilterFactory();
         private readonly ServerPlayerCollisionFilter _filter = new ServerPlayerCollisionFilter();
 
-        public AbstractCollidableFilter GetTraceFilter(IPyEntity entity, MoveClip clip) => _filter;
+        public AbstractCollidableFilter GetTraceFilter(IPyEntity entity, MoveClip clip) =>
+            entity is ServerPlayerPhysicsAdapter a ? a.CollisionFilter : _filter;
 
-        public AbstractCollidableFilter GetDefineTraceFilter(MoveClip clip, IPyEntity selfEntity) => _filter;
+        public AbstractCollidableFilter GetDefineTraceFilter(MoveClip clip, IPyEntity selfEntity) =>
+            selfEntity is ServerPlayerPhysicsAdapter a ? a.CollisionFilter : _filter;
     }
 
     internal sealed class ServerWeEntityMove(WeScene scene, IPyEntityManager entityManager, IPyTrace trace)
@@ -230,6 +259,9 @@ namespace SSJJ.Server.Physics
         public string Career { get; set; }
         public bool Bot { get; }
         public bool Dead { get; set; }
+        public long BotGhostUntilMs { get; set; }
+        public long SpawnGhostUntilMs { get; set; }
+        internal ServerPlayerCollisionFilter CollisionFilter { get; }
         public double X { get; set; }
         public double Y { get; set; }
         public double Z { get; set; }
@@ -291,6 +323,7 @@ namespace SSJJ.Server.Physics
             X = x;
             Y = y;
             Z = z;
+            CollisionFilter = new ServerPlayerCollisionFilter(this);
 
             _normalMin = BoundBoxConfig.GetBoundsMinForPlayer(Career, 3) ?? new Vector3D(-45, -45, 0);
             _normalMax = BoundBoxConfig.GetBoundsMaxForPlayer(Career, 3) ?? new Vector3D(45, 45, 170);
@@ -596,7 +629,31 @@ namespace SSJJ.Server.Physics
             if (_adapters.TryGetValue(id, out var adapter))
             {
                 adapter.Dead = dead;
-                if (dead) adapter.BeingHitTime = 0;
+                if (dead)
+                {
+                    adapter.BeingHitTime = 0;
+                    adapter.BotGhostUntilMs = 0;
+                    adapter.SpawnGhostUntilMs = 0;
+                }
+            }
+        }
+
+        public void SetBotGhost(int id, int durationMs)
+        {
+            if (_adapters.TryGetValue(id, out var adapter))
+            {
+                long until = Environment.TickCount64 + Math.Max(0, durationMs);
+                if (until > adapter.BotGhostUntilMs) adapter.BotGhostUntilMs = until;
+            }
+        }
+
+        public void SetSpawnGhost(int id, int durationMs)
+        {
+            if (_adapters.TryGetValue(id, out var adapter))
+            {
+                long until = Environment.TickCount64 + Math.Max(0, durationMs);
+                if (until > adapter.BotGhostUntilMs) adapter.BotGhostUntilMs = until;
+                if (until > adapter.SpawnGhostUntilMs) adapter.SpawnGhostUntilMs = until;
             }
         }
 

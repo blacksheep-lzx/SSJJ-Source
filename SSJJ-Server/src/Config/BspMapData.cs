@@ -239,6 +239,102 @@ namespace SSJJ.Server.Config
                 : new BspSpawnPoint { X = 3896.36f, Y = 1254.76f, Z = 119.38f, Yaw = 90f, TeamFlag = 0 };
         }
 
+        /// <summary>
+        /// 从本阵营/FFA 出生点池中随机挑选一个远离当前已占用实体的安全出生点（先保随机性与安全间距，避免同点扎堆和贴脸出生）
+        /// </summary>
+        public BspSpawnPoint PickDispersedSpawn(
+            int team,
+            bool freeForAll,
+            IReadOnlyList<(float X, float Y, float Z, int Team)>? occupied,
+            Random? rng = null,
+            float minSafeDist = 160f,
+            float enemyDangerDist = 450f)
+        {
+            List<BspSpawnPoint> pool;
+            if (freeForAll)
+            {
+                pool = Spawns.FindAll(s => s.TeamFlag == 2);
+                if (pool.Count == 0) pool = Spawns;
+            }
+            else if (team == 2)
+            {
+                pool = Spawns.FindAll(s => s.TeamFlag == 1);
+                if (pool.Count == 0) pool = Spawns;
+            }
+            else
+            {
+                pool = Spawns.FindAll(s => s.TeamFlag == 0);
+                if (pool.Count == 0) pool = Spawns;
+            }
+
+            if (pool.Count == 0)
+            {
+                return team == 2
+                    ? new BspSpawnPoint { X = 3683.00f, Y = 5491.48f, Z = 119.38f, Yaw = -90f, TeamFlag = 1 }
+                    : new BspSpawnPoint { X = 3896.36f, Y = 1254.76f, Z = 119.38f, Yaw = 90f, TeamFlag = 0 };
+            }
+
+            rng ??= Random.Shared;
+            if (pool.Count == 1 || occupied == null || occupied.Count == 0)
+            {
+                return pool[rng.Next(pool.Count)];
+            }
+
+            var tierWideSafe = new List<BspSpawnPoint>();
+            var tierSafe = new List<BspSpawnPoint>();
+            var tierNoOverlap = new List<(BspSpawnPoint Sp, float MinEnemyDist, float MinAllDist)>();
+            BspSpawnPoint bestFallback = pool[0];
+            float bestFallbackScore = float.NegativeInfinity;
+
+            for (int i = 0; i < pool.Count; i++)
+            {
+                var sp = pool[i];
+                float minAllDist = float.MaxValue;
+                float minEnemyDist = float.MaxValue;
+
+                for (int j = 0; j < occupied.Count; j++)
+                {
+                    var occ = occupied[j];
+                    if (Math.Abs(occ.Z - sp.Z) > 220f) continue;
+                    float dx = occ.X - sp.X;
+                    float dy = occ.Y - sp.Y;
+                    float d = MathF.Sqrt(dx * dx + dy * dy);
+                    if (d < minAllDist) minAllDist = d;
+                    if ((freeForAll || occ.Team != team) && d < minEnemyDist) minEnemyDist = d;
+                }
+
+                if (minAllDist >= 260f && minEnemyDist >= enemyDangerDist)
+                {
+                    tierWideSafe.Add(sp);
+                }
+                else if (minAllDist >= minSafeDist && minEnemyDist >= enemyDangerDist)
+                {
+                    tierSafe.Add(sp);
+                }
+                else if (minAllDist >= minSafeDist)
+                {
+                    tierNoOverlap.Add((sp, minEnemyDist, minAllDist));
+                }
+
+                float fallbackScore = minAllDist + (float)rng.NextDouble() * 20f;
+                if (fallbackScore > bestFallbackScore)
+                {
+                    bestFallbackScore = fallbackScore;
+                    bestFallback = sp;
+                }
+            }
+
+            if (tierWideSafe.Count > 0) return tierWideSafe[rng.Next(tierWideSafe.Count)];
+            if (tierSafe.Count > 0) return tierSafe[rng.Next(tierSafe.Count)];
+            if (tierNoOverlap.Count > 0)
+            {
+                tierNoOverlap.Sort((a, b) => b.MinEnemyDist.CompareTo(a.MinEnemyDist));
+                int pickRange = Math.Min(3, tierNoOverlap.Count);
+                return tierNoOverlap[rng.Next(pickRange)].Sp;
+            }
+            return bestFallback;
+        }
+
         public SpawnBounds GetLoadoutBounds(BspSpawnPoint spawn, float groundZ, bool freeForAll)
         {
             var min = new Vector3f(spawn.X, spawn.Y, Math.Min(spawn.Z, groundZ));

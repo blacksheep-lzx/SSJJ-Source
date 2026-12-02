@@ -77,6 +77,7 @@ namespace SSJJ.Server.Bots
         private int _lastProgressAtMs;
         private Vector3f _lastProgressPos;
         private int _stuckStreakMs;
+        private int _allyBlockStreak;
         private readonly Dictionary<int, int> _blacklistedNodes = new Dictionary<int, int>();
         private readonly HashSet<int> _activeBlacklistScratch = new HashSet<int>();
 
@@ -123,6 +124,7 @@ namespace SSJJ.Server.Bots
             _steerUntilMs = 0;
             _lastProgressAtMs = 0;
             _stuckStreakMs = 0;
+            _allyBlockStreak = 0;
             _blacklistedNodes.Clear();
         }
 
@@ -944,9 +946,25 @@ namespace SSJJ.Server.Bots
                 {
                     if (IsBlockedByAllyAhead(here, directYaw, players))
                     {
-                        _steerYawOffset = _owner.WallFollowSign * 75f;
-                        _steerUntilMs = nowMs + 450;
-                        return directYaw + _steerYawOffset;
+                        _allyBlockStreak++;
+                        if (_allyBlockStreak == 1)
+                        {
+                            _steerYawOffset = _owner.WallFollowSign * 75f;
+                            _steerUntilMs = nowMs + 450;
+                            return directYaw + _steerYawOffset;
+                        }
+                        if (_allyBlockStreak == 2)
+                        {
+                            // 终极兜底：连续 2 次被友方挡路时临时解除 Bot 间物理碰撞 1.8 秒直接穿出，随后自动恢复
+                            _owner.OfficialPhysics?.SetBotGhost(_owner.Id, 1800);
+                            _steerUntilMs = 0;
+                            return directYaw;
+                        }
+                        _allyBlockStreak = 0;
+                    }
+                    else
+                    {
+                        _allyBlockStreak = 0;
                     }
 
                     _stuckStreakMs += elapsed;
@@ -968,6 +986,7 @@ namespace SSJJ.Server.Bots
                 else
                 {
                     _stuckStreakMs = 0;
+                    _allyBlockStreak = 0;
                 }
             }
 

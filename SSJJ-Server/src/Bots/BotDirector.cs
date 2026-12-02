@@ -80,20 +80,21 @@ namespace SSJJ.Server.Bots
             int botIdx = 0;
             int team1RosterIndex = 0;
             int team2RosterIndex = 0;
+            var placedSpawns = new List<(float X, float Y, float Z, int Team)>();
+            var spawnRng = _cfg.Seed == 12345 ? Random.Shared : _rng;
 
             void AddBot(int team, string label, int num)
             {
                 int id = FirstBotId + botIdx++;
-                var sp = _bsp.PickSpawn(team, num, ffa);
-                float jitterX = ((botIdx % 3) - 1) * 55f;
-                float jitterY = ((botIdx / 3) % 2 == 0 ? 1 : -1) * 35f;
-                float x = sp.X + jitterX;
-                float y = sp.Y + jitterY;
+                var sp = _bsp.PickDispersedSpawn(team, ffa, placedSpawns, spawnRng);
+                float x = sp.X;
+                float y = sp.Y;
                 float z = sp.Z;
                 if (_officialPhysics.IsReady && _officialPhysics.SampleGround(x, y, z, out float gz))
                 {
                     z = gz + 2f;
                 }
+                placedSpawns.Add((x, y, z, team));
 
                 int lineupTeam = team is 1 or 2 ? team : ((id & 1) == 0 ? 1 : 2);
                 string preferredCareer = ffa
@@ -142,10 +143,12 @@ namespace SSJJ.Server.Bots
                     botMode: _cfg.BotMode,
                     seed: _cfg.Seed,
                     style: style,
-                    coordinator: _coordinator);
+                    coordinator: _coordinator,
+                    spawnResolver: PickRespawnForBot);
                 agent.SecondaryWeapon = secondaryWeapon;
 
                 _officialPhysics.RegisterEntity(id, team, career, true, x, y, z);
+                _officialPhysics.SetSpawnGhost(id, 1200);
                 _agents.Add(agent);
             }
 
@@ -218,21 +221,36 @@ namespace SSJJ.Server.Bots
             }
         }
 
+        public BspSpawnPoint PickRespawnForBot(int botId, int team, List<PlayerBasicInfo> allEntities)
+        {
+            var occupied = new List<(float X, float Y, float Z, int Team)>(allEntities.Count);
+            for (int i = 0; i < allEntities.Count; i++)
+            {
+                var p = allEntities[i];
+                if (p.IsDead || p.Id == botId) continue;
+                occupied.Add((p.PosX, p.PosY, p.PosZ, p.Team));
+            }
+            return _bsp.PickDispersedSpawn(team, ServerConfig.IsFreeForAll(_cfg.EffectiveRaceType), occupied, Random.Shared);
+        }
+
         public void RespawnAll()
         {
             int raceType = _cfg.EffectiveRaceType;
             bool ffa = ServerConfig.IsFreeForAll(raceType);
+            var placed = new List<(float X, float Y, float Z, int Team)>(_agents.Count);
+            var spawnRng = _cfg.Seed == 12345 ? Random.Shared : _rng;
             for (int i = 0; i < _agents.Count; i++)
             {
                 var a = _agents[i];
-                var sp = _bsp.PickSpawn(a.Team, i, ffa);
-                float x = sp.X + ((i % 3) - 1) * 55f;
+                var sp = _bsp.PickDispersedSpawn(a.Team, ffa, placed, spawnRng);
+                float x = sp.X;
                 float y = sp.Y;
                 float z = sp.Z;
                 if (_officialPhysics.IsReady && _officialPhysics.SampleGround(x, y, z, out float gz))
                 {
                     z = gz + 2f;
                 }
+                placed.Add((x, y, z, a.Team));
                 a.Respawn(x, y, z, sp.Yaw);
             }
         }

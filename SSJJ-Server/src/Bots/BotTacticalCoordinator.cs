@@ -811,7 +811,9 @@ namespace SSJJ.Server.Bots
                 }
             }
 
-            int preferredSector = ((Math.Abs(bot.Id) + Math.Max(0, respawnCount)) % 3) - 1;
+            int preferredSector = (respawnCount == 0 && !isFlankSweep && _teamAxes.ContainsKey(team))
+                ? ClassifySector(team, selfPos)
+                : (((Math.Abs(bot.Id) + Math.Max(0, respawnCount)) % 3) - 1);
             int teamBotCount = Math.Max(1, _teamBotCounts.GetValueOrDefault(team, 1));
 
             CandidateSpot? best = PickBestCandidate(
