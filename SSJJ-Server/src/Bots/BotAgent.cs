@@ -289,6 +289,7 @@ namespace SSJJ.Server.Bots
         }
 
         internal bool HasSavedPrimaryAmmo => _savedPrimary.HasValue && (_savedPrimary.Value.Clip > 0 || _savedPrimary.Value.Carry > 0);
+        internal bool IsSavedPrimarySniper => _savedPrimary.HasValue && _tables.GetWeapon(_savedPrimary.Value.Name).WeaponType == 5;
 
         internal bool SwitchToSecondary()
         {
@@ -447,7 +448,7 @@ namespace SSJJ.Server.Bots
             Snap.FireAnimEndTime = 0f;
             Weapon.ResetPendingMelee();
             _brain?.Reset(Snap.ClientTime);
-            _tacticalBrain?.Reset(Snap.ClientTime);
+            _tacticalBrain?.OnRespawn(Snap.ClientTime);
             _encounterBrain?.Reset();
         }
 

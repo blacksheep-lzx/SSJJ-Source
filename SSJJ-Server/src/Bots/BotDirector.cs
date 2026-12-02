@@ -171,7 +171,7 @@ namespace SSJJ.Server.Bots
                 }
             }
 
-            Console.WriteLine($"[SSJJ-Server][BOT-DIRECTOR] Spawned {_agents.Count} bots (ally={_cfg.AllyBots}, enemy={_cfg.EnemyBots}, raceType={raceType}, map={_cfg.MapId})");
+            Console.WriteLine($"[SSJJ-Server][BOT-DIRECTOR] Spawned {_agents.Count} bots (ally={_cfg.AllyBots}, enemy={_cfg.EnemyBots}, raceType={raceType}, map={_cfg.MapId}, highGroundSpots={_coordinator.HighGroundSpotCount}, defensiveSpots={_coordinator.DefensiveSpotCount})");
             for (int i = 0; i < _agents.Count; i++)
             {
                 var a = _agents[i];

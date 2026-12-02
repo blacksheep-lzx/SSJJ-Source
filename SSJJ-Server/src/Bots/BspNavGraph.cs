@@ -35,6 +35,8 @@ namespace SSJJ.Server.Bots
         };
 
         public float ActiveCellSize { get; private set; } = DefaultCellSize;
+        public float AvgSpawnZ { get; private set; }
+        public int HighNodeCount { get; private set; }
         public int NodeCount => _nodes.Count;
         public IReadOnlyList<NavNode> Nodes => _nodes;
 
@@ -45,6 +47,12 @@ namespace SSJJ.Server.Bots
             _edgeCostOverrides.Clear();
             _nodeAvoidPenalty = Array.Empty<float>();
             ActiveCellSize = ComputeCellSize(bsp, extraSeeds, hints);
+            HighNodeCount = 0;
+
+            float spawnZSum = 0f;
+            for (int i = 0; i < bsp.Spawns.Count; i++) spawnZSum += bsp.Spawns[i].Z;
+            AvgSpawnZ = bsp.Spawns.Count > 0 ? spawnZSum / bsp.Spawns.Count : 0f;
+
             if (!physics.IsReady) return;
 
             var sw = System.Diagnostics.Stopwatch.StartNew();
@@ -52,7 +60,7 @@ namespace SSJJ.Server.Bots
 
             void TrySeed(float x, float y, float z)
             {
-                if (physics.SampleGround(x, y, z - 20f, out float gz))
+                if (TrySampleStepGround(physics, x, y, z, out float gz))
                 {
                     AddOrGetNode(x, y, gz + 2f, queue);
                 }
@@ -88,23 +96,53 @@ namespace SSJJ.Server.Bots
                     float nx = cur.X + Dirs[d].dx * ActiveCellSize;
                     float ny = cur.Y + Dirs[d].dy * ActiveCellSize;
 
-                    if (!physics.SampleGround(nx, ny, cur.Z - 20f, out float ngz)) continue;
-                    float dz = ngz - cur.Z;
-                    if (dz > 130f || dz < -260f) continue;
+                    bool hasDirect = TrySampleStepGround(physics, nx, ny, cur.Z, out float ngz);
+                    float dz = hasDirect ? ngz - cur.Z : 0f;
+                    bool directClear = hasDirect && dz <= 130f && dz >= -260f &&
+                                       IsSegmentClear(physics, cur.X, cur.Y, cur.Z, nx, ny, ngz, waistZ: 76f, halfWidth: 26f, headZ: 132f);
 
-                    // 检查腰部与头部（含左右胶囊体肩宽 ±26cm）是否可无障碍通过
-                    float segLen = (float)Math.Sqrt((nx - cur.X) * (nx - cur.X) + (ny - cur.Y) * (ny - cur.Y));
-                    float px = segLen > 1f ? -(ny - cur.Y) / segLen * 26f : 0f;
-                    float py = segLen > 1f ? (nx - cur.X) / segLen * 26f : 0f;
-                    if (!physics.TraceRayClear(cur.X + px, cur.Y + py, cur.Z + 76f, nx + px, ny + py, ngz + 76f, out _)) continue;
-                    if (!physics.TraceRayClear(cur.X - px, cur.Y - py, cur.Z + 76f, nx - px, ny - py, ngz + 76f, out _)) continue;
-                    if (!physics.TraceRayClear(cur.X, cur.Y, cur.Z + 132f, nx, ny, ngz + 132f, out _)) continue;
+                    bool accepted = directClear;
+                    bool allowReverse = accepted && Math.Abs(dz) <= 130f;
+
+                    // 直连射线被挡或存在较陡高差时，尝试两段中点折线采样（穿透窄楼梯/护栏阶梯，不往图里增加多余节点）
+                    if (!accepted || Math.Abs(dz) > 40f)
+                    {
+                        float mx = (cur.X + nx) * 0.5f;
+                        float my = (cur.Y + ny) * 0.5f;
+                        if (TrySampleStepGround(physics, mx, my, cur.Z, out float mgz))
+                        {
+                            float dz1 = mgz - cur.Z;
+                            if (dz1 <= 85f && dz1 >= -180f &&
+                                TrySampleStepGround(physics, nx, ny, mgz, out float ngz2))
+                            {
+                                float dz2 = ngz2 - mgz;
+                                if (dz2 <= 85f && dz2 >= -180f &&
+                                    IsSegmentClear(physics, cur.X, cur.Y, cur.Z, mx, my, mgz, waistZ: 90f, halfWidth: 18f, headZ: 132f) &&
+                                    IsSegmentClear(physics, mx, my, mgz, nx, ny, ngz2, waistZ: 90f, halfWidth: 18f, headZ: 132f))
+                                {
+                                    if (!accepted)
+                                    {
+                                        ngz = ngz2;
+                                        dz = ngz - cur.Z;
+                                        accepted = true;
+                                        allowReverse = Math.Abs(dz1) <= 85f && Math.Abs(dz2) <= 85f;
+                                    }
+                                    else
+                                    {
+                                        allowReverse |= Math.Abs(dz1) <= 85f && Math.Abs(dz2) <= 85f;
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if (!accepted) continue;
 
                     int nextIdx = AddOrGetNode(nx, ny, ngz + 2f, queue);
                     if (nextIdx >= 0 && nextIdx != curIdx)
                     {
                         if (!cur.Neighbors.Contains(nextIdx)) cur.Neighbors.Add(nextIdx);
-                        if (Math.Abs(dz) <= 130f && !_nodes[nextIdx].Neighbors.Contains(curIdx))
+                        if (allowReverse && !_nodes[nextIdx].Neighbors.Contains(curIdx))
                         {
                             _nodes[nextIdx].Neighbors.Add(curIdx);
                         }
@@ -114,7 +152,50 @@ namespace SSJJ.Server.Bots
 
             ApplyMapHints(hints);
 
-            Console.WriteLine($"[SSJJ-Server][NAV] Built BSP nav graph for map{bsp.MapId}: {_nodes.Count} nodes (cell={ActiveCellSize:0}) in {sw.ElapsedMilliseconds}ms");
+            int highCount = 0;
+            for (int i = 0; i < _nodes.Count; i++)
+            {
+                if (_nodes[i].Z >= AvgSpawnZ + 120f) highCount++;
+            }
+            HighNodeCount = highCount;
+
+            Console.WriteLine($"[SSJJ-Server][NAV] Built BSP nav graph for map{bsp.MapId}: {_nodes.Count} nodes (highNodes={HighNodeCount}, cell={ActiveCellSize:0}) in {sw.ElapsedMilliseconds}ms");
+        }
+
+        private static bool TrySampleStepGround(OfficialPhysicsWorld physics, float x, float y, float baseZ, out float groundZ)
+        {
+            // SampleGround 内部固定从传入 z + 150f 向下发射射线：
+            // 传入 baseZ - 10f 等价于从 baseZ + 140f 向下探测，刚好避开常规二楼天花板而又能踩到上升楼梯；
+            // 若命中点高出 baseZ + 135f（打到低矮挑檐/楼板），回退至 baseZ - 75f（从 baseZ + 75f 起探）。
+            if (physics.SampleGround(x, y, baseZ - 10f, out groundZ) && groundZ - baseZ <= 135f)
+            {
+                return true;
+            }
+            if (physics.SampleGround(x, y, baseZ - 75f, out groundZ) && groundZ - baseZ <= 135f)
+            {
+                return true;
+            }
+            groundZ = baseZ;
+            return false;
+        }
+
+        private static bool IsSegmentClear(
+            OfficialPhysicsWorld physics,
+            float x1, float y1, float z1,
+            float x2, float y2, float z2,
+            float waistZ,
+            float halfWidth,
+            float headZ)
+        {
+            float dx = x2 - x1;
+            float dy = y2 - y1;
+            float segLen = MathF.Sqrt(dx * dx + dy * dy);
+            float px = segLen > 1f ? -dy / segLen * halfWidth : 0f;
+            float py = segLen > 1f ? dx / segLen * halfWidth : 0f;
+            if (!physics.TraceRayClear(x1 + px, y1 + py, z1 + waistZ, x2 + px, y2 + py, z2 + waistZ, out _)) return false;
+            if (!physics.TraceRayClear(x1 - px, y1 - py, z1 + waistZ, x2 - px, y2 - py, z2 + waistZ, out _)) return false;
+            if (!physics.TraceRayClear(x1, y1, z1 + headZ, x2, y2, z2 + headZ, out _)) return false;
+            return true;
         }
 
         private static float ComputeCellSize(BspMapData bsp, IEnumerable<Vector3f>? extraSeeds, MapHints? hints)

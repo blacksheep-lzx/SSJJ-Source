@@ -55,6 +55,8 @@ internal sealed class PlayerBotBrain(int id, Random rng, BotProfile profile)
 
 	internal float BurstScale { get; set; } = 1.0f;
 
+	internal float PauseScale { get; set; } = 1.0f;
+
 	internal int LastDamagedAt { get; private set; }
 
 	internal Vector3f LastDamageOrigin { get; private set; }
@@ -232,7 +234,7 @@ internal sealed class PlayerBotBrain(int id, Random rng, BotProfile profile)
 
 	internal void Fired(int now, bool singleShot)
 	{
-		float scale = Math.Clamp(BurstScale, 0.5f, 2.0f);
+		float scale = Math.Clamp(BurstScale, 0.5f, 4.0f);
 		if (_burstRemaining == 0)
 		{
 			BurstNumber++;
@@ -250,8 +252,8 @@ internal sealed class PlayerBotBrain(int id, Random rng, BotProfile profile)
 		_needsRelease = singleShot;
 		if (--_burstRemaining == 0)
 		{
-			float pauseFactor = Math.Clamp(1.0f / scale, 0.55f, 1.8f);
-			int pauseMs = Math.Max(120, (int)MathF.Round(profile.PauseMs * pauseFactor));
+			float pauseFactor = Math.Clamp(PauseScale, 0.30f, 1.80f);
+			int pauseMs = Math.Max(90, (int)MathF.Round(profile.PauseMs * pauseFactor));
 			_nextBurst = now + pauseMs + rng.Next(-65, 76);
 			_yawBias = SignedError() * 0.65f;
 			_pitchBias = SignedError() * 0.4f;

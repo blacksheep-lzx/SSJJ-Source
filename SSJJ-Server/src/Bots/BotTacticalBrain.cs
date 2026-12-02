@@ -32,105 +32,6 @@ namespace SSJJ.Server.Bots
             InvincibleWait
         }
 
-        private readonly struct EffectiveStyle
-        {
-            public readonly float Aggression;
-            public readonly float SpawnCampPreference;
-            public readonly float HoldAnglePreference;
-            public readonly float HoldTimeoutSec;
-            public readonly float RetreatHpRatio;
-            public readonly float PeekHideChance;
-            public readonly float PeekHideDurationSec;
-            public readonly float CrouchStopChance;
-            public readonly float JumpPeekChance;
-            public readonly float StrafeIntensity;
-            public readonly float BurstScale;
-            public readonly float FlankChance;
-            public readonly float SecondarySwitchRange;
-            public readonly float DesiredEngageMin;
-            public readonly float DesiredEngageMax;
-            public readonly float MaxEngagementRange;
-            public readonly bool IsSniper;
-            public readonly bool IsShotgun;
-            public readonly bool IsSmg;
-            public readonly bool IsPistol;
-            public readonly bool IsMelee;
-            public readonly bool DisableLongRangeSteady;
-            public readonly bool DisableHoldOrCamp;
-
-            public EffectiveStyle(BotStyleProfile baseStyle, Config.WeaponDef weapon, bool meleeOnly, int currentSlot)
-            {
-                Aggression = baseStyle.Aggression;
-                SpawnCampPreference = baseStyle.SpawnCampPreference;
-                HoldAnglePreference = baseStyle.HoldAnglePreference;
-                HoldTimeoutSec = baseStyle.HoldTimeoutSec;
-                RetreatHpRatio = baseStyle.RetreatHpRatio;
-                PeekHideChance = baseStyle.PeekHideChance;
-                PeekHideDurationSec = baseStyle.PeekHideDurationSec;
-                CrouchStopChance = baseStyle.CrouchStopChance;
-                JumpPeekChance = baseStyle.JumpPeekChance;
-                StrafeIntensity = baseStyle.StrafeIntensity;
-                BurstScale = baseStyle.BurstScale;
-                FlankChance = baseStyle.FlankChance;
-                SecondarySwitchRange = baseStyle.SecondarySwitchRange;
-
-                IsMelee = meleeOnly || weapon.IsMelee || currentSlot == 3;
-                IsSniper = !IsMelee && weapon.WeaponType == 5;
-                IsShotgun = !IsMelee && weapon.WeaponType == 6;
-                IsSmg = !IsMelee && (weapon.WeaponType == 12 ||
-                    (weapon.WeaponType == 1 && (weapon.AttackType?.Contains("Submachine", StringComparison.OrdinalIgnoreCase) ?? false)));
-                IsPistol = !IsMelee && weapon.WeaponType == 0;
-
-                DisableLongRangeSteady = false;
-                DisableHoldOrCamp = false;
-                DesiredEngageMin = 0f;
-                MaxEngagementRange = Math.Min(weapon.ShotDistance, BotAgent.MaxEngagementDistance);
-
-                if (IsMelee)
-                {
-                    DesiredEngageMax = 195f;
-                    MaxEngagementRange = 195f;
-                    PeekHideChance = 0f;
-                    CrouchStopChance = 0f;
-                    DisableHoldOrCamp = true;
-                    Aggression = 1.0f;
-                }
-                else if (IsSniper)
-                {
-                    DesiredEngageMin = 1600f;
-                    DesiredEngageMax = Math.Min(weapon.ShotDistance, 4500f);
-                    JumpPeekChance = 0f;
-                    PeekHideChance = Math.Max(PeekHideChance, 0.65f);
-                    HoldTimeoutSec *= 1.4f;
-                }
-                else if (IsShotgun)
-                {
-                    DesiredEngageMax = 650f;
-                    MaxEngagementRange = Math.Min(weapon.ShotDistance, BotAgent.CloseEngagementDistance);
-                    Aggression = Math.Max(Aggression, 0.75f);
-                    DisableLongRangeSteady = true;
-                }
-                else if (IsSmg)
-                {
-                    DesiredEngageMax = 1100f;
-                    Aggression = Math.Min(1f, Aggression + 0.15f);
-                    StrafeIntensity = Math.Min(1f, StrafeIntensity * 1.25f);
-                    CrouchStopChance *= 0.5f;
-                    DisableLongRangeSteady = true;
-                }
-                else if (IsPistol)
-                {
-                    DesiredEngageMax = 1200f;
-                    StrafeIntensity = Math.Max(StrafeIntensity, 0.45f);
-                }
-                else
-                {
-                    // 步枪 / 机枪：1200~2200cm
-                    DesiredEngageMax = 2200f - Aggression * 1000f;
-                }
-            }
-        }
-
         private readonly BotAgent _owner;
         private readonly PlayerBotBrain _brain;
         private readonly BotTacticalCoordinator? _coordinator;
@@ -139,6 +40,7 @@ namespace SSJJ.Server.Bots
         private TacticalGoal _goal;
         private bool _hasGoal;
         private bool _cameFromHold;
+        private int _respawnCount;
 
         // HoldOrCamp timers
         private int _holdStartMs;
@@ -183,6 +85,12 @@ namespace SSJJ.Server.Bots
             _owner = owner;
             _brain = brain;
             _coordinator = coordinator;
+        }
+
+        public void OnRespawn(int nowClientMs)
+        {
+            _respawnCount++;
+            Reset(nowClientMs);
         }
 
         public void Reset(int nowClientMs)
@@ -253,9 +161,10 @@ namespace SSJJ.Server.Bots
                 return default;
             }
 
-            // 武器类别自动调制风格参数
-            var eff = new EffectiveStyle(_owner.Style, weapon, melee, snap.CurrentWeapon);
+            // 武器类别 × 风格两层调制
+            var eff = WeaponArchetypeBaseline.ApplyModulation(_owner.Style, weapon, melee, snap.CurrentWeapon);
             _brain.BurstScale = eff.BurstScale;
+            _brain.PauseScale = eff.PauseScale;
 
             // 横移节拍更新
             _strafeTimer += dt;
@@ -281,15 +190,19 @@ namespace SSJJ.Server.Bots
             float distToTarget = hasTarget ? (_brain.Target!.PosX - here.X) * (_brain.Target.PosX - here.X) + (_brain.Target.PosY - here.Y) * (_brain.Target.PosY - here.Y) : 0f;
             distToTarget = hasTarget ? MathF.Sqrt(distToTarget) : 0f;
 
-            // 脱战后恢复主武器并触发自动换弹
-            if (!eff.IsMelee && _owner.UsingSecondary && !hasTarget && !hasMemory && !snap.IsStartReload)
+            // 脱战后或狙击目标拉远 > 1050cm 后，切回主武器（并自动准备换弹）
+            if (!eff.IsMelee && _owner.UsingSecondary && !snap.IsStartReload && _owner.HasSavedPrimaryAmmo)
             {
-                if (_owner.HasSavedPrimaryAmmo)
+                bool restoreSafe = !hasTarget && !hasMemory;
+                bool restoreSniperRange = _owner.IsSavedPrimarySniper && hasTarget && distToTarget > 1050f;
+                if (restoreSafe || restoreSniperRange)
                 {
                     if (_owner.SwitchBackToPrimary())
                     {
                         weapon = _owner.Tables.GetWeapon(snap.CurrentWeaponName);
-                        eff = new EffectiveStyle(_owner.Style, weapon, melee, snap.CurrentWeapon);
+                        eff = WeaponArchetypeBaseline.ApplyModulation(_owner.Style, weapon, melee, snap.CurrentWeapon);
+                        _brain.BurstScale = eff.BurstScale;
+                        _brain.PauseScale = eff.PauseScale;
                     }
                 }
             }
@@ -373,6 +286,19 @@ namespace SSJJ.Server.Bots
                     break;
 
                 case TacticalState.Engage:
+                    // 狙击手近身贴脸 (< 650cm) 优先切副武器手枪自保
+                    if (eff.IsSniper && hasTarget && distToTarget < 650f && !snap.IsStartReload &&
+                        !_owner.UsingSecondary && _owner.HasUsableSecondary)
+                    {
+                        if (_owner.SwitchToSecondary())
+                        {
+                            weapon = _owner.Tables.GetWeapon(snap.CurrentWeaponName);
+                            eff = WeaponArchetypeBaseline.ApplyModulation(_owner.Style, weapon, melee, snap.CurrentWeapon);
+                            _brain.BurstScale = eff.BurstScale;
+                            _brain.PauseScale = eff.PauseScale;
+                        }
+                    }
+
                     // 空夹切副武器 / 换弹 / 切近战
                     if (!eff.IsMelee && snap.CurrentClip == 0 && !snap.IsStartReload)
                     {
@@ -381,8 +307,9 @@ namespace SSJJ.Server.Bots
                             if (_owner.SwitchToSecondary())
                             {
                                 weapon = _owner.Tables.GetWeapon(snap.CurrentWeaponName);
-                                eff = new EffectiveStyle(_owner.Style, weapon, melee, snap.CurrentWeapon);
+                                eff = WeaponArchetypeBaseline.ApplyModulation(_owner.Style, weapon, melee, snap.CurrentWeapon);
                                 _brain.BurstScale = eff.BurstScale;
+                                _brain.PauseScale = eff.PauseScale;
                             }
                         }
                         else if (_owner.UsingSecondary)
@@ -392,15 +319,18 @@ namespace SSJJ.Server.Bots
                                 if (_owner.SwitchBackToPrimary())
                                 {
                                     weapon = _owner.Tables.GetWeapon(snap.CurrentWeaponName);
-                                    eff = new EffectiveStyle(_owner.Style, weapon, melee, snap.CurrentWeapon);
+                                    eff = WeaponArchetypeBaseline.ApplyModulation(_owner.Style, weapon, melee, snap.CurrentWeapon);
                                     _brain.BurstScale = eff.BurstScale;
+                                    _brain.PauseScale = eff.PauseScale;
                                 }
                             }
                             else if (_owner.SwitchToFallbackMelee())
                             {
                                 weapon = _owner.Tables.GetWeapon(snap.CurrentWeaponName);
                                 melee = true;
-                                eff = new EffectiveStyle(_owner.Style, weapon, true, snap.CurrentWeapon);
+                                eff = WeaponArchetypeBaseline.ApplyModulation(_owner.Style, weapon, true, snap.CurrentWeapon);
+                                _brain.BurstScale = eff.BurstScale;
+                                _brain.PauseScale = eff.PauseScale;
                             }
                         }
                         else if (snap.CurrentCarryClip > 0)
@@ -411,7 +341,9 @@ namespace SSJJ.Server.Bots
                         {
                             weapon = _owner.Tables.GetWeapon(snap.CurrentWeaponName);
                             melee = true;
-                            eff = new EffectiveStyle(_owner.Style, weapon, true, snap.CurrentWeapon);
+                            eff = WeaponArchetypeBaseline.ApplyModulation(_owner.Style, weapon, true, snap.CurrentWeapon);
+                            _brain.BurstScale = eff.BurstScale;
+                            _brain.PauseScale = eff.PauseScale;
                         }
                     }
 
@@ -438,6 +370,11 @@ namespace SSJJ.Server.Bots
                         else if (targetInvincible && distToTarget < 450f && eff.Aggression < 0.7f)
                         {
                             wantCover = CoverReason.InvincibleWait;
+                        }
+                        else if (hasTarget && eff.IsSniper && distToTarget < 650f && !_owner.HasUsableSecondary &&
+                                 clientTime >= _lastLowHpRetreatMs + 2500)
+                        {
+                            wantCover = CoverReason.LowHp;
                         }
                         else if (hasTarget && eff.PeekHideChance > 0f)
                         {
@@ -492,7 +429,8 @@ namespace SSJJ.Server.Bots
                         PlayerPredictionEngine.StepReload(snap, weapon, reloadPressed: true, attackDown: false, _owner.Tables);
                     }
 
-                    bool coverExposed = hasTarget && distToTarget < 400f;
+                    bool atCover = !_coverGoal.HasValue || Dist2D(here, _coverGoal.Value) < 85f;
+                    bool coverExposed = (hasTarget && distToTarget < 260f) || (atCover && clientTime - _brain.LastDamagedAt < 350);
                     bool coverTimeout = clientTime - _coverStartMs > 3500;
                     bool invincibleEnded = _coverReason == CoverReason.InvincibleWait && (!hasTarget || !targetInvincible);
                     bool hideReady = _coverReason != CoverReason.PeekHide || clientTime >= _peekHideUntilMs;
@@ -573,32 +511,38 @@ namespace SSJJ.Server.Bots
                         // 目标处于 3 秒出生无敌期且过近：后撤拉扯待无敌结束
                         walkGoal = null;
                     }
+                    else if (eff.IsSniper)
+                    {
+                        // 狙击手锁定敌人时不再前压；仅专注开镜急停或近身时后退
+                        walkGoal = null;
+                    }
                     else if (distToTarget > eff.DesiredEngageMax && !_cameFromHold)
                     {
                         walkGoal = targetPos;
                         walkNeedsPath = distToTarget > 550f;
                         moveScale = 0.78f + eff.Aggression * 0.16f;
                     }
-                    else if ((eff.IsShotgun || eff.IsSmg) && distToTarget > 280f && eff.Aggression >= 0.55f && !_cameFromHold)
+                    else if (eff.IsShotgun && distToTarget > 320f)
+                    {
+                        walkGoal = targetPos;
+                        walkNeedsPath = false;
+                        moveScale = 0.88f;
+                    }
+                    else if (eff.IsSmg && distToTarget > 280f && eff.Aggression >= 0.55f && !_cameFromHold)
                     {
                         walkGoal = targetPos;
                         walkNeedsPath = false;
                         moveScale = 0.82f;
                     }
-                    else if (eff.IsSniper && distToTarget < 850f && !_cameFromHold)
-                    {
-                        // 狙击手被贴近时暂不前压
-                        walkGoal = null;
-                    }
                 }
-                else if (hasMemory)
+                else if (hasMemory && eff.AllowMemoryChase)
                 {
                     walkGoal = _brain.LastKnownPosition;
                     moveScale = 0.75f;
                 }
             }
 
-            float? walkYaw = walkGoal.HasValue ? WalkYaw(here, walkGoal.Value, clientTime, dt, walkNeedsPath) : null;
+            float? walkYaw = walkGoal.HasValue ? WalkYaw(here, walkGoal.Value, players, clientTime, dt, walkNeedsPath) : null;
             if (!walkYaw.HasValue)
             {
                 _lastProgressAtMs = 0;
@@ -638,9 +582,18 @@ namespace SSJJ.Server.Bots
                 cmd.RightMove = -MathF.Sin(relRad) * moveScale;
             }
 
-            if (hasTarget && !eff.IsSniper && !snap.IsStartReload && _state == TacticalState.Engage)
+            if (hasTarget && !snap.IsStartReload && _state == TacticalState.Engage)
             {
-                if (targetInvincible && distToTarget < 450f && eff.Aggression < 0.7f)
+                if (eff.IsSniper)
+                {
+                    if (!walkYaw.HasValue && distToTarget < 650f)
+                    {
+                        // 狙击手无副武器且无掩体被贴脸时，边后撤边横移拉扯，不再原地发呆
+                        cmd.ForwardMove = -0.75f;
+                        cmd.RightMove = _strafeDir * 0.45f;
+                    }
+                }
+                else if (targetInvincible && distToTarget < 450f && eff.Aggression < 0.7f)
                 {
                     cmd.ForwardMove = -0.65f;
                     cmd.RightMove = _strafeDir * Math.Max(0.45f, eff.StrafeIntensity * 0.8f);
@@ -671,10 +624,15 @@ namespace SSJJ.Server.Bots
                 }
             }
 
-            // 8. 微操原语：CrouchBurst 下蹲急停
+            // 8. 微操原语：CrouchBurst 下蹲急停 + HoldOrCamp 老六低姿态架枪
             if (eff.IsMelee || !grounded || snap.IsStartReload)
             {
                 _crouchUntilMs = 0;
+            }
+            else if (_state == TacticalState.HoldOrCamp && !walkYaw.HasValue &&
+                     (eff.HoldAnglePreference >= 0.65f || (eff.IsSniper && eff.CrouchStopChance >= 0.30f)))
+            {
+                cmd.Duck = true;
             }
             else if (clientTime < _crouchUntilMs)
             {
@@ -756,7 +714,7 @@ namespace SSJJ.Server.Bots
             _coverGoal = null;
         }
 
-        private void EnterHoldOrCamp(int clientTime, EffectiveStyle eff)
+        private void EnterHoldOrCamp(int clientTime, in ModulatedBotProfile eff)
         {
             _state = TacticalState.HoldOrCamp;
             _holdStartMs = clientTime;
@@ -765,9 +723,9 @@ namespace SSJJ.Server.Bots
             _holdDurationMs = Math.Clamp((int)(eff.HoldTimeoutSec * jitter * 1000f), 1500, 36000);
         }
 
-        private bool TryEnterRetreatCover(Vector3f here, Vector3f threatPos, CoverReason reason, int clientTime, EffectiveStyle eff)
+        private bool TryEnterRetreatCover(Vector3f here, Vector3f threatPos, CoverReason reason, int clientTime, in ModulatedBotProfile eff)
         {
-            Vector3f? cover = FindMultiHopCover(here, threatPos);
+            Vector3f? cover = FindMultiHopCover(here, threatPos) ?? FindMicroCover(here, threatPos);
             if (!cover.HasValue) return false;
 
             _state = TacticalState.RetreatCover;
@@ -787,7 +745,7 @@ namespace SSJJ.Server.Bots
             return true;
         }
 
-        private void ExitRetreatCover(Vector3f here, bool hasTarget, bool hasMemory, bool hasObjective, int clientTime, EffectiveStyle eff)
+        private void ExitRetreatCover(Vector3f here, bool hasTarget, bool hasMemory, bool hasObjective, int clientTime, in ModulatedBotProfile eff)
         {
             var reason = _coverReason;
             _coverGoal = null;
@@ -814,18 +772,20 @@ namespace SSJJ.Server.Bots
             _state = TacticalState.Advance;
         }
 
-        private void AssignNewGoal(Vector3f here, EffectiveStyle eff, bool isFlankSweep, Vector3f? avoidPos, int coordTimeMs)
+        private void AssignNewGoal(Vector3f here, in ModulatedBotProfile eff, bool isFlankSweep, Vector3f? avoidPos, int coordTimeMs)
         {
             if (_coordinator != null)
             {
                 PopulateActiveBlacklist(_activeBlacklistScratch, _owner.Snap.ClientTime);
                 _goal = _coordinator.RequestGoal(
                     _owner,
+                    eff.Baseline,
                     eff.SpawnCampPreference,
                     eff.HoldAnglePreference,
                     eff.FlankChance,
                     allowSpawnCamp: !eff.DisableHoldOrCamp,
                     isFlankSweep: isFlankSweep,
+                    respawnCount: _respawnCount,
                     avoidPos: avoidPos,
                     blacklistedNodes: _activeBlacklistScratch,
                     rng: _owner.Rng,
@@ -906,7 +866,56 @@ namespace SSJJ.Server.Bots
             return bestCover;
         }
 
-        private float? WalkYaw(Vector3f here, Vector3f goal, int nowMs, float dt, bool needsPath)
+        /// <summary>
+        /// 局部 6 方向短射线微掩体探针（补 260cm 粗网格盲区，仅在准备退避且大格无掩体时调用）
+        /// </summary>
+        private Vector3f? FindMicroCover(Vector3f here, Vector3f threat)
+        {
+            var physics = _owner.OfficialPhysics;
+            if (physics == null || !physics.IsReady) return null;
+
+            float threatYawRad = MathF.Atan2(threat.Y - here.Y, threat.X - here.X);
+            Vector3f threatEye = new Vector3f(threat.X, threat.Y, threat.Z + 125f);
+            Vector3f hereWaist = new Vector3f(here.X, here.Y, here.Z + 70f);
+
+            float[] relAnglesDeg = [60f, -60f, 90f, -90f, 120f, -120f];
+            float[] radii = [90f, 150f];
+
+            Vector3f? best = null;
+            float bestDist = float.MaxValue;
+
+            for (int rIdx = 0; rIdx < radii.Length; rIdx++)
+            {
+                float radius = radii[rIdx];
+                for (int aIdx = 0; aIdx < relAnglesDeg.Length; aIdx++)
+                {
+                    float ang = threatYawRad + relAnglesDeg[aIdx] * (MathF.PI / 180f);
+                    float cx = here.X + MathF.Cos(ang) * radius;
+                    float cy = here.Y + MathF.Sin(ang) * radius;
+
+                    // SampleGround 从传入 z+150f 向下探测：传 here.Z - 85f 等价于从 here.Z + 65f 起探，避免打到头顶楼板
+                    if (!physics.SampleGround(cx, cy, here.Z - 85f, out float gz)) continue;
+                    if (Math.Abs(gz - here.Z) > 65f) continue;
+
+                    Vector3f candWaist = new Vector3f(cx, cy, gz + 70f);
+                    if (!_owner.HasDirectSight(hereWaist, candWaist)) continue;
+
+                    Vector3f candEye = new Vector3f(cx, cy, gz + 125f);
+                    if (_owner.HasDirectSight(threatEye, candEye)) continue;
+
+                    if (radius < bestDist)
+                    {
+                        bestDist = radius;
+                        best = new Vector3f(cx, cy, gz);
+                    }
+                }
+                if (best.HasValue) break;
+            }
+
+            return best;
+        }
+
+        private float? WalkYaw(Vector3f here, Vector3f goal, List<PlayerBasicInfo> players, int nowMs, float dt, bool needsPath)
         {
             Vector3f offset = goal - here;
             float dist2D = offset.Length2D();
@@ -917,7 +926,7 @@ namespace SSJJ.Server.Bots
 
             float directYaw = MathF.Atan2(offset.Y, offset.X) * (180f / MathF.PI);
 
-            // 卡死检测（< 35cm / 750ms -> 计数+避让+重规划；>= 1500ms -> 拉黑换线）
+            // 卡死检测（< 35cm / 750ms -> 先判友方阻挡让步；否则计数+避让+重规划；>= 1500ms -> 拉黑换线）
             if (_lastProgressAtMs == 0)
             {
                 _lastProgressAtMs = nowMs;
@@ -933,6 +942,13 @@ namespace SSJJ.Server.Bots
 
                 if (moved < 35f)
                 {
+                    if (IsBlockedByAllyAhead(here, directYaw, players))
+                    {
+                        _steerYawOffset = _owner.WallFollowSign * 75f;
+                        _steerUntilMs = nowMs + 450;
+                        return directYaw + _steerYawOffset;
+                    }
+
                     _stuckStreakMs += elapsed;
                     _owner.IncrementRecoveryCount();
                     _navPath.Clear();
@@ -1045,6 +1061,27 @@ namespace SSJJ.Server.Bots
             {
                 if (nowMs < kv.Value) dest.Add(kv.Key);
             }
+        }
+
+        private bool IsBlockedByAllyAhead(Vector3f here, float yawDeg, List<PlayerBasicInfo> players)
+        {
+            if (_owner.FreeForAll) return false;
+            for (int i = 0; i < players.Count; i++)
+            {
+                var p = players[i];
+                if (p.Id == _owner.Id || p.IsDead || p.Team != _owner.Team) continue;
+                float dx = p.PosX - here.X;
+                float dy = p.PosY - here.Y;
+                float distSq = dx * dx + dy * dy;
+                if (distSq > 90f * 90f || Math.Abs(p.PosZ - here.Z) > 90f) continue;
+
+                float allyYaw = MathF.Atan2(dy, dx) * (180f / MathF.PI);
+                if (Math.Abs(PlayerBotBrain.Wrap(allyYaw - yawDeg)) <= 45f)
+                {
+                    return true;
+                }
+            }
+            return false;
         }
 
         private static float Dist2D(Vector3f a, Vector3f b)
