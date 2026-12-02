@@ -20,24 +20,31 @@ namespace SSJJ.Server.Bots
             public List<int> Neighbors = new List<int>(8);
         }
 
-        private const float CellSize = 260f;
+        public const float DefaultCellSize = 260f;
         private const float ZBand = 150f;
         private const int MaxNodes = 4000;
 
         private readonly List<NavNode> _nodes = new List<NavNode>();
         private readonly Dictionary<(int gx, int gy, int gz), int> _gridToNode = new Dictionary<(int, int, int), int>();
+        private readonly Dictionary<(int from, int to), float> _edgeCostOverrides = new Dictionary<(int, int), float>();
+        private float[] _nodeAvoidPenalty = Array.Empty<float>();
         private static readonly (int dx, int dy)[] Dirs =
         {
             (1, 0), (-1, 0), (0, 1), (0, -1),
             (1, 1), (1, -1), (-1, 1), (-1, -1)
         };
 
+        public float ActiveCellSize { get; private set; } = DefaultCellSize;
         public int NodeCount => _nodes.Count;
+        public IReadOnlyList<NavNode> Nodes => _nodes;
 
-        public void Build(BspMapData bsp, OfficialPhysicsWorld physics, IEnumerable<Vector3f>? extraSeeds = null)
+        public void Build(BspMapData bsp, OfficialPhysicsWorld physics, IEnumerable<Vector3f>? extraSeeds = null, MapHints? hints = null)
         {
             _nodes.Clear();
             _gridToNode.Clear();
+            _edgeCostOverrides.Clear();
+            _nodeAvoidPenalty = Array.Empty<float>();
+            ActiveCellSize = ComputeCellSize(bsp, extraSeeds, hints);
             if (!physics.IsReady) return;
 
             var sw = System.Diagnostics.Stopwatch.StartNew();
@@ -57,6 +64,19 @@ namespace SSJJ.Server.Bots
                 foreach (var seed in extraSeeds) TrySeed(seed.X, seed.Y, seed.Z);
             }
             foreach (var bs in bsp.BombSites) TrySeed(bs.X, bs.Y, bs.Z);
+            if (hints != null)
+            {
+                foreach (var hs in hints.Hotspots)
+                {
+                    if (hs.IsValid) TrySeed(hs.Pos[0], hs.Pos[1], hs.Pos[2]);
+                }
+                foreach (var link in hints.OffMeshLinks)
+                {
+                    if (!link.IsValid) continue;
+                    TrySeed(link.From[0], link.From[1], link.From[2]);
+                    TrySeed(link.To[0], link.To[1], link.To[2]);
+                }
+            }
 
             while (queue.Count > 0 && _nodes.Count < MaxNodes)
             {
@@ -65,8 +85,8 @@ namespace SSJJ.Server.Bots
 
                 for (int d = 0; d < Dirs.Length; d++)
                 {
-                    float nx = cur.X + Dirs[d].dx * CellSize;
-                    float ny = cur.Y + Dirs[d].dy * CellSize;
+                    float nx = cur.X + Dirs[d].dx * ActiveCellSize;
+                    float ny = cur.Y + Dirs[d].dy * ActiveCellSize;
 
                     if (!physics.SampleGround(nx, ny, cur.Z - 20f, out float ngz)) continue;
                     float dz = ngz - cur.Z;
@@ -92,12 +112,96 @@ namespace SSJJ.Server.Bots
                 }
             }
 
-            Console.WriteLine($"[SSJJ-Server][NAV] Built BSP nav graph for map{bsp.MapId}: {_nodes.Count} nodes in {sw.ElapsedMilliseconds}ms");
+            ApplyMapHints(hints);
+
+            Console.WriteLine($"[SSJJ-Server][NAV] Built BSP nav graph for map{bsp.MapId}: {_nodes.Count} nodes (cell={ActiveCellSize:0}) in {sw.ElapsedMilliseconds}ms");
+        }
+
+        private static float ComputeCellSize(BspMapData bsp, IEnumerable<Vector3f>? extraSeeds, MapHints? hints)
+        {
+            if (hints?.CellSizeOverride is float overrideCell && overrideCell >= 120f && overrideCell <= 600f)
+            {
+                return overrideCell;
+            }
+
+            float minX = float.MaxValue, maxX = float.MinValue;
+            float minY = float.MaxValue, maxY = float.MinValue;
+            int pts = 0;
+
+            void Expand(float x, float y)
+            {
+                if (x < minX) minX = x;
+                if (x > maxX) maxX = x;
+                if (y < minY) minY = y;
+                if (y > maxY) maxY = y;
+                pts++;
+            }
+
+            foreach (var sp in bsp.Spawns) Expand(sp.X, sp.Y);
+            foreach (var bs in bsp.BombSites) Expand(bs.X, bs.Y);
+            if (extraSeeds != null)
+            {
+                foreach (var s in extraSeeds) Expand(s.X, s.Y);
+            }
+
+            if (pts < 2) return DefaultCellSize;
+            float spanX = Math.Max(1000f, maxX - minX + 1600f);
+            float spanY = Math.Max(1000f, maxY - minY + 1600f);
+            float area = spanX * spanY;
+            if (area / (DefaultCellSize * DefaultCellSize) > 3000f || Math.Max(spanX, spanY) > 12000f)
+            {
+                float dynamicCell = MathF.Sqrt(area / 2800f);
+                return MathF.Round(Math.Clamp(dynamicCell, 320f, 380f) / 10f) * 10f;
+            }
+            return DefaultCellSize;
+        }
+
+        private void ApplyMapHints(MapHints? hints)
+        {
+            _nodeAvoidPenalty = new float[_nodes.Count];
+            if (hints == null || _nodes.Count == 0) return;
+
+            float maxSnapDistSq = (ActiveCellSize * 2.2f) * (ActiveCellSize * 2.2f);
+            foreach (var link in hints.OffMeshLinks)
+            {
+                if (!link.IsValid) continue;
+                int a = FindNearestNode(link.From[0], link.From[1], link.From[2]);
+                int b = FindNearestNode(link.To[0], link.To[1], link.To[2]);
+                if (a < 0 || b < 0 || a == b) continue;
+
+                float daSq = (_nodes[a].X - link.From[0]) * (_nodes[a].X - link.From[0]) + (_nodes[a].Y - link.From[1]) * (_nodes[a].Y - link.From[1]);
+                float dbSq = (_nodes[b].X - link.To[0]) * (_nodes[b].X - link.To[0]) + (_nodes[b].Y - link.To[1]) * (_nodes[b].Y - link.To[1]);
+                if (daSq > maxSnapDistSq || dbSq > maxSnapDistSq) continue;
+
+                float cost = link.Cost > 0f ? link.Cost : Dist(_nodes[a], _nodes[b]);
+                if (!_nodes[a].Neighbors.Contains(b)) _nodes[a].Neighbors.Add(b);
+                _edgeCostOverrides[(a, b)] = cost;
+                if (link.Bidirectional)
+                {
+                    if (!_nodes[b].Neighbors.Contains(a)) _nodes[b].Neighbors.Add(a);
+                    _edgeCostOverrides[(b, a)] = cost;
+                }
+            }
+
+            foreach (var az in hints.AvoidZones)
+            {
+                if (!az.IsValid) continue;
+                float rSq = az.Radius * az.Radius;
+                for (int i = 0; i < _nodes.Count; i++)
+                {
+                    float dx = _nodes[i].X - az.Pos[0];
+                    float dy = _nodes[i].Y - az.Pos[1];
+                    if (dx * dx + dy * dy <= rSq)
+                    {
+                        _nodeAvoidPenalty[i] += 1500f;
+                    }
+                }
+            }
         }
 
         private int AddOrGetNode(float x, float y, float z, Queue<int> queue)
         {
-            var key = ((int)Math.Round(x / CellSize), (int)Math.Round(y / CellSize), (int)Math.Round(z / ZBand));
+            var key = ((int)Math.Round(x / ActiveCellSize), (int)Math.Round(y / ActiveCellSize), (int)Math.Round(z / ZBand));
             if (_gridToNode.TryGetValue(key, out int existing)) return existing;
             if (_nodes.Count >= MaxNodes) return -1;
 
@@ -135,13 +239,17 @@ namespace SSJJ.Server.Bots
         }
 
         public List<int> FindPath(float fromX, float fromY, float fromZ, float toX, float toY, float toZ)
+            => FindPathEx(fromX, fromY, fromZ, toX, toY, toZ).Path;
+
+        public (List<int> Path, bool ReachedGoal) FindPathEx(float fromX, float fromY, float fromZ, float toX, float toY, float toZ)
         {
             var path = new List<int>();
-            if (_nodes.Count == 0) return path;
+            if (_nodes.Count == 0) return (path, false);
 
             int start = FindNearestNode(fromX, fromY, fromZ);
             int goal = FindNearestNode(toX, toY, toZ);
-            if (start < 0 || goal < 0 || start == goal) return path;
+            if (start < 0 || goal < 0) return (path, false);
+            if (start == goal) return (path, true);
 
             var gScore = new Dictionary<int, float> { [start] = 0f };
             var cameFrom = new Dictionary<int, int>();
@@ -150,6 +258,7 @@ namespace SSJJ.Server.Bots
             var closed = new HashSet<int>();
             int bestReached = start;
             float bestGoalDist = Dist(_nodes[start], _nodes[goal]);
+            bool reachedGoal = false;
 
             int expansions = 0;
             while (pq.Count > 0 && expansions++ < 1800)
@@ -163,7 +272,11 @@ namespace SSJJ.Server.Bots
                     bestGoalDist = gd;
                     bestReached = cur;
                 }
-                if (cur == goal) break;
+                if (cur == goal)
+                {
+                    reachedGoal = true;
+                    break;
+                }
 
                 var cn = _nodes[cur];
                 float cg = gScore[cur];
@@ -172,7 +285,11 @@ namespace SSJJ.Server.Bots
                     int nb = cn.Neighbors[i];
                     if (closed.Contains(nb)) continue;
                     var nn = _nodes[nb];
-                    float tentative = cg + Dist(cn, nn);
+                    float edgeCost = _edgeCostOverrides.TryGetValue((cur, nb), out float customCost)
+                        ? customCost
+                        : Dist(cn, nn);
+                    float penalty = nb < _nodeAvoidPenalty.Length ? _nodeAvoidPenalty[nb] : 0f;
+                    float tentative = cg + edgeCost + penalty;
                     if (!gScore.TryGetValue(nb, out float prevG) || tentative < prevG)
                     {
                         gScore[nb] = tentative;
@@ -182,14 +299,14 @@ namespace SSJJ.Server.Bots
                 }
             }
 
-            int trace = closed.Contains(goal) ? goal : bestReached;
+            int trace = reachedGoal ? goal : bestReached;
             while (cameFrom.TryGetValue(trace, out int prev))
             {
                 path.Add(trace);
                 trace = prev;
             }
             path.Reverse();
-            return path;
+            return (path, reachedGoal);
         }
 
         public bool TryGetNode(int index, out NavNode node)

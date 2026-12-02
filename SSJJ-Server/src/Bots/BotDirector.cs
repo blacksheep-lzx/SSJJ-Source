@@ -19,6 +19,8 @@ namespace SSJJ.Server.Bots
         private readonly BspMapData _bsp;
         private readonly OfficialPhysicsWorld _officialPhysics;
         private readonly BspNavGraph _navGraph = new BspNavGraph();
+        private readonly BotTacticalCoordinator _coordinator = new BotTacticalCoordinator();
+        private readonly MapHints _mapHints;
         private readonly Random _rng;
 
         public BotDirector(ServerConfig cfg, GameTables tables, BspMapData bsp, OfficialPhysicsWorld officialPhysics)
@@ -28,16 +30,29 @@ namespace SSJJ.Server.Bots
             _bsp = bsp;
             _officialPhysics = officialPhysics;
             _rng = new Random(cfg.Seed);
+            _mapHints = MapHintsLoader.Load(bsp.MapId);
             var industrialSeeds = ServerConfig.IsPve(cfg.EffectiveRaceType)
                 ? GameModes.Industrial01.GetLayout(cfg.EffectiveRaceType).Stages.SelectMany(s => s).SelectMany(w => w)
                     .Select(p => new Vector3f(p.X, p.Y, p.Z)).Distinct()
                 : null;
-            _navGraph.Build(bsp, officialPhysics, industrialSeeds);
+            _navGraph.Build(bsp, officialPhysics, industrialSeeds, _mapHints);
+            _coordinator.Initialize(bsp, officialPhysics, _navGraph, _mapHints, ServerConfig.IsFreeForAll(cfg.EffectiveRaceType));
         }
 
         public BspNavGraph NavGraph => _navGraph;
+        public BotTacticalCoordinator Coordinator => _coordinator;
 
         public IReadOnlyList<BotAgent> Agents => _agents;
+
+        public void BeginTick(List<PlayerBasicInfo> allEntities, int serverTimeMs)
+        {
+            _coordinator.BeginTick(allEntities, serverTimeMs);
+        }
+
+        public void RecordCombatHotspot(int serverTimeMs, float x, float y, float z, float weight = 1.0f)
+        {
+            _coordinator.RecordCombatEvent(serverTimeMs, x, y, z, weight);
+        }
 
         public void SpawnAll()
         {
@@ -78,6 +93,7 @@ namespace SSJJ.Server.Bots
 
                 string weapon = meleeOnly ? meleeWpn
                     : (raceType == 74 ? "dagger" : (num % 3 == 0 ? "ak47" : "m4a1"));
+                var style = BotStyleProfile.BuiltInRotation[(botIdx - 1) % BotStyleProfile.BuiltInRotation.Length];
 
                 var agent = new BotAgent(
                     id: id,
@@ -98,7 +114,9 @@ namespace SSJJ.Server.Bots
                     quality: _cfg.BotDifficulty == "hard" ? 3 : (_cfg.BotDifficulty == "easy" ? 0 : 1),
                     difficulty: _cfg.BotDifficulty,
                     botMode: _cfg.BotMode,
-                    seed: _cfg.Seed);
+                    seed: _cfg.Seed,
+                    style: style,
+                    coordinator: _coordinator);
 
                 _officialPhysics.RegisterEntity(id, team, career, true, x, y, z);
                 _agents.Add(agent);
@@ -131,6 +149,7 @@ namespace SSJJ.Server.Bots
 
         public void Tick(float dt, List<PlayerBasicInfo> allEntities, bool allowRespawn, float[]? objectivePoint = null, int serverTimeMs = 0, bool isBiohazardMode = false)
         {
+            _coordinator.BeginTick(allEntities, serverTimeMs);
             for (int i = 0; i < _agents.Count; i++)
             {
                 _agents[i].Tick(dt, allEntities, allowRespawn, objectivePoint, serverTimeMs, isBiohazardMode);
@@ -247,6 +266,7 @@ namespace SSJJ.Server.Bots
             if (attacker == null) return;
             var bot = FindBot(victimId);
             if (bot == null) return;
+            _coordinator.RecordCombatEvent(serverTimeMs, bot.Snap.PosX, bot.Snap.PosY, bot.Snap.PosZ, 0.6f);
             bot.NotifyDamaged(bot.Snap.ClientTime > 0 ? bot.Snap.ClientTime : serverTimeMs, attacker);
         }
     }

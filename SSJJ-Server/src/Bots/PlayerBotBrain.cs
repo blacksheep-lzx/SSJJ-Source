@@ -53,6 +53,14 @@ internal sealed class PlayerBotBrain(int id, Random rng, BotProfile profile)
 
 	internal int BurstNumber { get; private set; }
 
+	internal float BurstScale { get; set; } = 1.0f;
+
+	internal int LastDamagedAt { get; private set; }
+
+	internal Vector3f LastDamageOrigin { get; private set; }
+
+	internal bool IsTargetInvincible => Target != null && Target.InvincibleTime > 0;
+
 	internal bool HasMemory(int now)
 	{
 		if (_rememberedId != 0)
@@ -67,6 +75,8 @@ internal sealed class PlayerBotBrain(int id, Random rng, BotProfile profile)
 		Target = null;
 		_rememberedId = 0;
 		_lockedBeforeLoss = false;
+		LastDamagedAt = 0;
+		LastDamageOrigin = default;
 		_sampleCount = (_sampleIndex = (_burstRemaining = (_nextBurst = (_scopeReady = 0))));
 		_needsRelease = false;
 		_nextScan = now + id % 60;
@@ -222,15 +232,27 @@ internal sealed class PlayerBotBrain(int id, Random rng, BotProfile profile)
 
 	internal void Fired(int now, bool singleShot)
 	{
+		float scale = Math.Clamp(BurstScale, 0.5f, 2.0f);
 		if (_burstRemaining == 0)
 		{
 			BurstNumber++;
-			_burstRemaining = (singleShot ? 1 : rng.Next(profile.ShortBurst, profile.LongBurst + 1));
+			if (singleShot)
+			{
+				_burstRemaining = 1;
+			}
+			else
+			{
+				int minB = Math.Max(1, (int)MathF.Round(profile.ShortBurst * scale));
+				int maxB = Math.Max(minB, (int)MathF.Round(profile.LongBurst * scale));
+				_burstRemaining = rng.Next(minB, maxB + 1);
+			}
 		}
 		_needsRelease = singleShot;
 		if (--_burstRemaining == 0)
 		{
-			_nextBurst = now + profile.PauseMs + rng.Next(-65, 76);
+			float pauseFactor = Math.Clamp(1.0f / scale, 0.55f, 1.8f);
+			int pauseMs = Math.Max(120, (int)MathF.Round(profile.PauseMs * pauseFactor));
+			_nextBurst = now + pauseMs + rng.Next(-65, 76);
 			_yawBias = SignedError() * 0.65f;
 			_pitchBias = SignedError() * 0.4f;
 		}
@@ -268,9 +290,11 @@ internal sealed class PlayerBotBrain(int id, Random rng, BotProfile profile)
 		{
 			return;
 		}
+		LastDamagedAt = now;
+		LastDamageOrigin = Feet(attacker);
 		if (Target == null)
 		{
-			LastKnownPosition = Feet(attacker);
+			LastKnownPosition = LastDamageOrigin;
 			_rememberedId = attacker.Id;
 			_lostAt = now;
 			_lockedBeforeLoss = true;

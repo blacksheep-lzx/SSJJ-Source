@@ -755,6 +755,10 @@ namespace SSJJ.Server
                 {
                     victim.IsBowCharging = false;
                     victim.ChargeFocusStartTime = 0;
+                    if (!matchAlreadyOver)
+                    {
+                        botDirector.RecordCombatHotspot(G_Combat.CurrentServerTimeMs, victim.PosX, victim.PosY, victim.PosZ, 1.5f);
+                    }
                     if (!matchAlreadyOver && humans.ContainsKey(victim.Id)) weaponDrops?.DropOnDeath(victim, officialPhysics);
                     positionHistory?.RemovePlayer(victim.Id);
                     if (!matchAlreadyOver) victim.Deaths++;
@@ -1159,6 +1163,7 @@ namespace SSJJ.Server
                 if (cfg.Headless || (tcp.IsClientSpawned && (humanList.Count > 0 || cfg.BladeObserver)))
                 {
                     bool isBioMode = modeCoord.Biohazard != null;
+                    botDirector.BeginTick(allEntities, curMs);
                     for (int i = 0; i < botDirector.Agents.Count; i++)
                     {
                         var bot = botDirector.Agents[i];
