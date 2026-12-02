@@ -471,6 +471,14 @@ namespace SSJJ.Server.Network
             {
                 "m4a1", "ak47", "deagle", "dagger", "grenade"
             };
+            var weaponSkins = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            if (!isPve && !string.Equals(_cfg.BotMode, "off", StringComparison.OrdinalIgnoreCase))
+            {
+                foreach (var bw in Bots.BotDirector.DefaultBotPreloadWeapons)
+                {
+                    AddWeaponAndSkin(bw, null, weapons, weaponSkins);
+                }
+            }
             if (ServerConfig.IsExplode(raceType))
             {
                 weapons.Add("c4");
@@ -495,7 +503,6 @@ namespace SSJJ.Server.Network
                 }
             }
 
-            var weaponSkins = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             void AddBagItems(IEnumerable<BagSlotConfig>? bags)
             {
                 if (bags == null) return;

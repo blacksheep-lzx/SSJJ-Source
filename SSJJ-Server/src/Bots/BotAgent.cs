@@ -138,7 +138,9 @@ namespace SSJJ.Server.Bots
             }
 
             var wDef = tables.GetWeapon(weapon);
-            int slot = (isMeleeOnly || (wDef?.IsMelee ?? false)) ? 3 : 1;
+            int slot = (isMeleeOnly || (wDef?.IsMelee ?? false))
+                ? 3
+                : (wDef?.WeaponType == 0 ? 2 : 1);
             int maxClip = wDef?.MaxClip ?? (slot == 3 ? 0 : 30);
 
             Snap = new PlayerBasicInfo

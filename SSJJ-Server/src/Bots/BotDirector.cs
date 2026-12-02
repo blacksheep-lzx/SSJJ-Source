@@ -13,6 +13,17 @@ namespace SSJJ.Server.Bots
     {
         public const int FirstBotId = 200;
 
+        public static readonly string[] DefaultBotPreloadWeapons =
+        [
+            "m4a1", "ak47", "awp", "mp5", "rpk", "deagle", "glock", "usp45"
+        ];
+
+        private static readonly string[] CamperPrimaryPool = ["awp", "awp", "m4a1", "rpk"];
+        private static readonly string[] RusherPrimaryPool = ["mp5", "mp5", "ak47", "deagle", "glock"];
+        private static readonly string[] SpawnCamperPrimaryPool = ["rpk", "ak47", "mp5", "m4a1"];
+        private static readonly string[] BalancedPrimaryPool = ["m4a1", "ak47", "rpk", "mp5", "awp", "deagle", "usp45", "glock"];
+        private static readonly string[] SecondaryPistolPool = ["deagle", "glock", "usp45"];
+
         private readonly List<BotAgent> _agents = new List<BotAgent>();
         private readonly ServerConfig _cfg;
         private readonly GameTables _tables;
@@ -91,9 +102,24 @@ namespace SSJJ.Server.Bots
                 int rosterIndex = lineupTeam == 1 ? team1RosterIndex++ : team2RosterIndex++;
                 string career = ResolveTeamRosterCareer(preferredCareer, lineupTeam, rosterIndex);
 
-                string weapon = meleeOnly ? meleeWpn
-                    : (raceType == 74 ? "dagger" : (num % 3 == 0 ? "ak47" : "m4a1"));
                 var style = BotStyleProfile.BuiltInRotation[(botIdx - 1) % BotStyleProfile.BuiltInRotation.Length];
+                string weapon;
+                string? secondaryWeapon = null;
+                if (meleeOnly)
+                {
+                    weapon = meleeWpn;
+                }
+                else if (raceType == 74)
+                {
+                    weapon = "dagger";
+                }
+                else
+                {
+                    int loadoutSeed = _cfg.Seed == 12345
+                        ? unchecked(Environment.TickCount ^ (id * 265443576))
+                        : unchecked(_cfg.Seed ^ (id * 265443576));
+                    (weapon, secondaryWeapon) = PickBotLoadout(style, new Random(loadoutSeed));
+                }
 
                 var agent = new BotAgent(
                     id: id,
@@ -117,6 +143,7 @@ namespace SSJJ.Server.Bots
                     seed: _cfg.Seed,
                     style: style,
                     coordinator: _coordinator);
+                agent.SecondaryWeapon = secondaryWeapon;
 
                 _officialPhysics.RegisterEntity(id, team, career, true, x, y, z);
                 _agents.Add(agent);
@@ -145,6 +172,41 @@ namespace SSJJ.Server.Bots
             }
 
             Console.WriteLine($"[SSJJ-Server][BOT-DIRECTOR] Spawned {_agents.Count} bots (ally={_cfg.AllyBots}, enemy={_cfg.EnemyBots}, raceType={raceType}, map={_cfg.MapId})");
+            for (int i = 0; i < _agents.Count; i++)
+            {
+                var a = _agents[i];
+                Console.WriteLine($"[SSJJ-Server][BOT-DIRECTOR]   P{a.Id} {a.Name} T{a.Team} style={a.Style.Id} primary={a.Snap.CurrentWeaponName} secondary={a.SecondaryWeapon ?? "-"}");
+            }
+        }
+
+        private (string Primary, string? Secondary) PickBotLoadout(BotStyleProfile style, Random rng)
+        {
+            string[] pool = style.Id switch
+            {
+                "camper" => CamperPrimaryPool,
+                "rusher" => RusherPrimaryPool,
+                "spawn_camper" => SpawnCamperPrimaryPool,
+                _ => BalancedPrimaryPool
+            };
+
+            string primary = pool[rng.Next(pool.Length)];
+            if (!_tables.HasWeaponDefinition(primary))
+            {
+                primary = "m4a1";
+            }
+
+            var pDef = _tables.GetWeapon(primary);
+            if (pDef.WeaponType == 0)
+            {
+                return (primary, null);
+            }
+
+            string secondary = SecondaryPistolPool[rng.Next(SecondaryPistolPool.Length)];
+            if (!_tables.HasWeaponDefinition(secondary))
+            {
+                secondary = _tables.HasWeaponDefinition("deagle") ? "deagle" : "glock";
+            }
+            return (primary, _tables.HasWeaponDefinition(secondary) ? secondary : null);
         }
 
         public void Tick(float dt, List<PlayerBasicInfo> allEntities, bool allowRespawn, float[]? objectivePoint = null, int serverTimeMs = 0, bool isBiohazardMode = false)
