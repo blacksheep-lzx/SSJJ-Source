@@ -12,13 +12,13 @@
       <div class="brand-dot"></div>
       <div>
         <h1>SSJJ Local Studio</h1>
-        <span class="sub">离线对战控制台 · Step B（仅回环 127.0.0.1）</span>
+        <span class="sub">离线对战控制台（仅回环 127.0.0.1）</span>
       </div>
     </div>
     <nav class="tabs" id="tabNav">
       <button class="tab-btn active" data-tab="templates">1. Bot 模板库</button>
       <button class="tab-btn" data-tab="match">2. 对局编排与调试</button>
-      <button class="tab-btn" data-tab="accounts">3. 玩家账号 <span class="badge badge-muted">Step C.2</span></button>
+      <button class="tab-btn" data-tab="accounts">3. 玩家账号管理</button>
       <button class="tab-btn" data-tab="maps">4. 点位与学习 <span class="badge badge-muted">Step A.3</span></button>
       <button class="tab-btn" data-tab="backups">5. 状态与备份</button>
     </nav>
@@ -92,10 +92,10 @@
                 </div>
               </div>
               <div class="mt-md">
-                <div class="sub-header"><span>可选角色模型（Careers，多选随机）</span></div>
+                <div class="sub-header"><span>可选角色模型（悬停按钮查看英文 ID，多选随机）</span></div>
                 <div id="fTplCareersChips" class="chip-grid"></div>
                 <div class="inline-controls mt-xs">
-                  <input type="text" id="fCustomCareerInput" placeholder="手动补充角色代号（如 feihuwoman）" />
+                  <input type="text" id="fCustomCareerInput" placeholder="手动补充英文角色 ID（如 feihuwoman）" />
                   <button class="btn btn-sm" id="btnAddCustomCareer">添加角色</button>
                 </div>
               </div>
@@ -104,15 +104,15 @@
             <div class="card section-card">
               <div class="section-title-row">
                 <h2>难度与反应覆写 (difficultyOverride)</h2>
-                <span class="muted">inherit 表示跟随对局全局难度</span>
+                <span id="diffBenchmarkHint" class="muted">未填项采用当前基准档位默认值</span>
               </div>
               <div class="grid-5">
                 <label class="field"><span>基准档位</span>
                   <select id="fDiffMode">
                     <option value="inherit">inherit (跟随全局)</option>
-                    <option value="easy">easy</option>
-                    <option value="normal">normal</option>
-                    <option value="hard">hard</option>
+                    <option value="easy">easy (简单)</option>
+                    <option value="normal">normal (普通)</option>
+                    <option value="hard">hard (困难)</option>
                   </select>
                 </label>
                 <label class="field"><span>最小反应 (ms)</span><input type="number" id="fDiffReactMin" placeholder="默认" min="80" max="2000" /></label>
@@ -202,7 +202,6 @@
             </label>
             <label class="field"><span>全局默认难度 (bot_difficulty)</span>
               <select id="fOvBotDiff">
-                <option value="auto">auto (继承默认/大厅)</option>
                 <option value="easy">easy (简单)</option>
                 <option value="normal">normal (普通)</option>
                 <option value="hard">hard (困难)</option>
@@ -287,37 +286,127 @@
           <div class="section-title-row">
             <div>
               <h2 class="inline-heading">局内调试开关 (debug)</h2>
-              <span class="badge badge-warn">服务端生效逻辑将在 Step C.1 接入</span>
+              <span class="badge badge-ok">已接入服务端 Step C.1 生效</span>
             </div>
           </div>
           <div class="grid-2">
-            <label class="switch-inline"><input type="checkbox" id="fDebugUnlimitedBag" /> 启用无限切背包（绕过 CanChangeBag，Step C.1 生效）</label>
-            <label class="field"><span>结算刀战小剧场时长(秒)（Step C.1 生效）</span><input type="number" id="fDebugCelebrationSec" min="1" max="120" step="1" /></label>
+            <label class="switch-inline"><input type="checkbox" id="fDebugUnlimitedBag" /> 启用无限切背包（绕过出生区/开火限制，仅禁用感染者/英雄等特殊变身态）</label>
+            <label class="field"><span>经典团战结算刀战小剧场时长(秒，3~60s)</span><input type="number" id="fDebugCelebrationSec" min="3" max="60" step="1" /></label>
           </div>
         </div>
       </div>
     </section>
 
-    <!-- TAB 3: PLAYER ACCOUNTS PLACEHOLDER -->
+    <!-- TAB 3: PLAYER ACCOUNTS & PROFILE EDITOR (Step C.2) -->
     <section id="tab-accounts" class="tab-panel">
-      <div class="card section-card">
-        <div class="section-title-row">
-          <h2>玩家多账号切换与档案编辑器</h2>
-          <span class="badge badge-warn">规划于 Step C.2 实现</span>
+      <div class="stack-lg">
+        <div class="alert-banner">
+          提示：修改或切换本地账号建议在<strong>大厅关闭时</strong>操作；若大厅已运行，请重启大厅后生效，避免大厅内存状态覆写已保存的档案。
         </div>
-        <p class="hint">本轮 Step B 保持架构边界，暂不修改 <code>user_profile.json</code> 或大厅账号存储逻辑。</p>
-        <div class="grid-3 mt-md">
-          <div class="placeholder-card">
-            <h3>多本地账号管理</h3>
-            <p>规划支持一键切换测试账号、导出/导入档案快照，以及隔离不同玩家角色成长数据。</p>
+
+        <div class="card section-card">
+          <div class="section-title-row">
+            <div>
+              <h2 class="inline-heading">本地多账号仓库</h2>
+              <span id="profCatalogStatus" class="muted">加载物品目录中...</span>
+            </div>
+            <div class="btn-row wrap">
+              <button class="btn btn-primary btn-sm" id="btnCloneProfile">+ 克隆新建小号</button>
+              <button class="btn btn-sm" id="btnActivateProfile">设为当前活跃账号</button>
+              <button class="btn btn-sm" id="btnRenameProfileLabel">重命名标签</button>
+              <button class="btn btn-danger btn-sm" id="btnDeleteProfile">删除账号</button>
+              <button class="btn btn-success" id="btnSaveProfile">保存当前账号档案</button>
+            </div>
           </div>
-          <div class="placeholder-card">
-            <h3>属性与资产编辑</h3>
-            <p>规划可视化调整角色 ID、等级、VIP 档位、金币/点券/军费等基础面板属性。</p>
+          <div id="accountsBar" class="accounts-bar"></div>
+        </div>
+
+        <div id="profileEditorWrap" class="stack-lg hidden">
+          <!-- High-Freq A -->
+          <div class="card section-card">
+            <div class="section-title-row">
+              <h2>基础资料 (High-Freq A)</h2>
+              <span id="profAccountMeta" class="badge badge-info"></span>
+            </div>
+            <div class="grid-5">
+              <label class="field"><span>账号备注标签</span><input type="text" id="pLabel" /></label>
+              <label class="field"><span>玩家昵称 (playerName)</span><input type="text" id="pPlayerName" /></label>
+              <label class="field"><span>默认阵营 (team)</span>
+                <select id="pTeam">
+                  <option value="1">1 - 风暴联盟 (T)</option>
+                  <option value="2">2 - 雷霆战警 (CT)</option>
+                </select>
+              </label>
+              <label class="field"><span>等级 (lv)</span><input type="number" id="pLv" min="1" /></label>
+              <label class="field"><span>VIP 等级 (vipLv)</span><input type="number" id="pVipLv" min="0" /></label>
+              <label class="field"><span>战队 ID (clanId)</span><input type="number" id="pClanId" min="0" /></label>
+              <label class="field"><span>战队名 (clanName)</span><input type="text" id="pClanName" /></label>
+              <label class="field"><span>金币 (gold)</span><input type="number" id="pGold" min="0" /></label>
+              <label class="field"><span>GP</span><input type="number" id="pGp" min="0" /></label>
+              <label class="field"><span>点券 (gift)</span><input type="number" id="pGift" min="0" /></label>
+              <label class="field"><span>信誉分</span><input type="number" id="pReputation" min="0" max="1000" /></label>
+              <label class="field"><span>喷漆 ID (sprayId)</span><input type="number" id="pSprayId" min="1" /></label>
+              <label class="field"><span>称号 (equippedTitle)</span><input type="text" id="pTitle" /></label>
+            </div>
+            <div class="mt-sm">
+              <div class="sub-header"><span>4 槽击杀图标 (killIcons[0..3])</span></div>
+              <div class="grid-4">
+                <input type="text" id="pKillIcon0" placeholder="常规击杀" />
+                <input type="text" id="pKillIcon1" placeholder="爆头击杀" />
+                <input type="text" id="pKillIcon2" placeholder="近战击杀" />
+                <input type="text" id="pKillIcon3" placeholder="穿墙击杀" />
+              </div>
+            </div>
           </div>
-          <div class="placeholder-card">
-            <h3>5 背包与武器皮肤装配</h3>
-            <p>规划直接检索 <code>catalog_21669.json</code> 与武器表，一键编辑 1~5 号背包及武器/角色皮肤。</p>
+
+          <!-- High-Freq B -->
+          <div class="card section-card">
+            <div class="section-title-row">
+              <h2>5 套背包可视化装配 (High-Freq B · bags[0..4])</h2>
+              <div class="inline-controls">
+                <span id="pSelectedBagBadge" class="badge badge-ok">默认出战：1 号背包</span>
+                <button class="btn btn-sm btn-primary" id="btnSetDefaultBag">设当前页签为默认出战背包</button>
+              </div>
+            </div>
+            <div id="profileBagTabs" class="bag-tab-row"></div>
+            <div id="profileBagEditor" class="grid-2"></div>
+          </div>
+
+          <!-- High-Freq C -->
+          <div class="card section-card">
+            <div class="section-title-row">
+              <h2>武器皮肤绑定 (High-Freq C · equippedSkins)</h2>
+              <button class="btn btn-primary btn-sm" id="btnAddSkinBind">+ 新增皮肤绑定</button>
+            </div>
+            <p class="hint">以 <code>weaponStorageId (整数字符串) → skinStorageId (整数)</code> 精确写入 <code>equippedSkins</code>，兼容 Java 大厅 <code>ProfileManager</code> 持久化。</p>
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>武器名称 (storageId)</th>
+                  <th>已绑定皮肤 (skinStorageId)</th>
+                  <th>操作</th>
+                </tr>
+              </thead>
+              <tbody id="pEquippedSkinsBody"></tbody>
+            </table>
+          </div>
+
+          <!-- Low-Freq JSON -->
+          <div class="card section-card">
+            <div class="section-title-row">
+              <div>
+                <h2 class="inline-heading">低频外观与库存高级 JSON（默认折叠）</h2>
+                <span id="pAdvancedJsonStatus" class="badge badge-ok">JSON 校验正常</span>
+              </div>
+              <div class="inline-controls">
+                <button class="btn btn-sm" id="btnFormatAdvancedJson">格式化 JSON</button>
+                <button class="btn btn-sm" id="btnToggleAdvancedJson">展开/收起</button>
+              </div>
+            </div>
+            <p class="hint">含 <code>avatarAppearances</code>、<code>avatarParts</code>、<code>propertyWings</code>、<code>envoyAppearances</code>、<code>mounts</code>、<code>storageAmounts</code>、<code>equippedPersonalise</code>、<code>userSettings</code>、<code>pvpTactical</code>、<code>rpgTactical</code>；未改动的未知字段保存时完整保留。</p>
+            <div id="pAdvancedJsonPanel" class="hidden">
+              <textarea id="pAdvancedJsonText" class="json-editor" spellcheck="false"></textarea>
+            </div>
           </div>
         </div>
       </div>
@@ -398,17 +487,18 @@
     </section>
   </main>
 
-  <!-- WEAPON PICKER MODAL -->
+  <!-- SHARED PICKER MODAL (Bot Weapons / Profile Bag Items / Skin Binding) -->
   <div id="weaponModal" class="modal hidden">
     <div class="modal-backdrop" id="weaponModalBackdrop"></div>
     <div class="modal-box card">
       <div class="section-title-row">
-        <h3 id="weaponModalTitle">选择武器与皮肤</h3>
+        <h3 id="weaponModalTitle">选择物品</h3>
         <button class="btn btn-sm" id="btnCloseWeaponModal">关闭</button>
       </div>
       <div class="filter-bar mt-sm">
-        <input type="text" id="weaponSearchInput" placeholder="输入中文名或英文代号（如 巴雷特 / awp / 沙鹰 / rpk）..." />
+        <input type="text" id="weaponSearchInput" placeholder="输入中文名、英文代号或 TID..." />
         <button class="btn btn-sm" id="btnAddWildcard">插入 "*" 全池通配符</button>
+        <button class="btn btn-sm hidden" id="btnClearSlotChoice">清空当前槽位</button>
       </div>
       <div id="weaponTypePills" class="pill-row mt-sm"></div>
       <div id="weaponPickerList" class="weapon-picker-list mt-sm"></div>

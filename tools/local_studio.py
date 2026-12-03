@@ -39,13 +39,27 @@ WEAPON_BALANCE_PATH = DATA_DIR / "weapon_balance.json"
 WEAPON_TABLE_PATH = REPO_ROOT / "Game source" / "06_singleplayer" / "tables_json" / "Weapon.json"
 WEAPON_SKIN_TABLE_PATH = REPO_ROOT / "Game source" / "06_singleplayer" / "tables_json" / "WeaponSkinInfo.json"
 
+LOBBY_HOST_DIR = REPO_ROOT / "_work" / "lobby_host"
+USER_PROFILE_PATH = LOBBY_HOST_DIR / "user_profile.json"
+PROFILES_DIR = LOBBY_HOST_DIR / "profiles"
+ACCOUNTS_INDEX_PATH = PROFILES_DIR / "accounts_index.json"
+LOBBY_CATALOG_PATH = REPO_ROOT / "_work" / "clean_lobby" / "catalog_21669.json"
+
 MAX_BACKUPS_PER_FILE = 20
 FILE_LOCK = threading.Lock()
+_CATALOG_CACHE: tuple[float, dict[str, Any]] | None = None
 
 ALLOWED_TARGETS: dict[str, Path] = {
     "studio_overrides.local.json": OVERRIDES_PATH,
     "bot_templates.json": TEMPLATES_PATH,
     "bot_styles.json": STYLES_PATH,
+    "user_profile.json": USER_PROFILE_PATH,
+}
+
+DIFFICULTY_PRESETS: dict[str, dict[str, float]] = {
+    "easy": {"reactionMin": 500, "reactionMax": 750, "turnRate": 155, "aimError": 2.4},
+    "normal": {"reactionMin": 350, "reactionMax": 550, "turnRate": 220, "aimError": 1.35},
+    "hard": {"reactionMin": 250, "reactionMax": 420, "turnRate": 335, "aimError": 0.8},
 }
 
 BUILTIN_STYLES: list[dict[str, Any]] = [
@@ -182,7 +196,7 @@ def default_overrides() -> dict[str, Any]:
     return {
         "schemaVersion": 1,
         "bot_mode": "auto",
-        "bot_difficulty": "auto",
+        "bot_difficulty": "normal",
         "mode_bot_counts": {
             "default": {"enabled": False, "ally_bot_count": 3, "enemy_bot_count": 4},
             "tdm": {"enabled": False, "ally_bot_count": 1, "enemy_bot_count": 8},
@@ -233,6 +247,8 @@ def load_overrides() -> dict[str, Any]:
         loaded = read_json_lenient(OVERRIDES_PATH)
         if isinstance(loaded, dict):
             data = deep_merge_dict(data, loaded)
+        if str(data.get("bot_difficulty", "")).strip().lower() not in ("easy", "normal", "hard"):
+            data["bot_difficulty"] = "normal"
         return data
 
     if LEGACY_BOT_MODE_PATH.exists():
@@ -241,8 +257,10 @@ def load_overrides() -> dict[str, Any]:
             if isinstance(legacy, dict):
                 if isinstance(legacy.get("bot_mode"), str) and legacy["bot_mode"].strip():
                     data["bot_mode"] = legacy["bot_mode"].strip()
-                if isinstance(legacy.get("bot_difficulty"), str) and legacy["bot_difficulty"].strip():
-                    data["bot_difficulty"] = legacy["bot_difficulty"].strip()
+                if isinstance(legacy.get("bot_difficulty"), str):
+                    ldiff = legacy["bot_difficulty"].strip().lower()
+                    if ldiff in ("easy", "normal", "hard"):
+                        data["bot_difficulty"] = ldiff
         except Exception:
             pass
     return data
@@ -309,11 +327,14 @@ def validate_overrides(payload: Any) -> dict[str, Any]:
     out["schemaVersion"] = 1
 
     valid_modes = {"auto", "combat", "static", "peaceful", "off"}
-    valid_diffs = {"auto", "easy", "normal", "hard"}
+    valid_diffs = {"easy", "normal", "hard"}
     out["bot_mode"] = str(out.get("bot_mode", "auto")).strip().lower()
     if out["bot_mode"] not in valid_modes:
         raise ValueError(f"Invalid bot_mode: {out['bot_mode']}")
-    out["bot_difficulty"] = str(out.get("bot_difficulty", "auto")).strip().lower()
+    raw_diff = str(out.get("bot_difficulty", "normal")).strip().lower()
+    if raw_diff == "auto":
+        raw_diff = "normal"
+    out["bot_difficulty"] = raw_diff
     if out["bot_difficulty"] not in valid_diffs:
         raise ValueError(f"Invalid bot_difficulty: {out['bot_difficulty']}")
 
@@ -578,6 +599,115 @@ def validate_styles(payload: Any) -> dict[str, Any]:
     }
 
 
+def _load_lobby_catalog_cached() -> dict[str, Any]:
+    global _CATALOG_CACHE
+    if not LOBBY_CATALOG_PATH.exists():
+        return {"careerNames": {}, "profileCatalog": {"weapons": {"primary": [], "secondary": [], "melee": [], "bom1": [], "bom2": [], "bom3": [], "tactical": []}, "roles": [], "skins": [], "source": "missing"}}
+    mtime = LOBBY_CATALOG_PATH.stat().st_mtime
+    if _CATALOG_CACHE and _CATALOG_CACHE[0] == mtime:
+        return _CATALOG_CACHE[1]
+
+    raw = read_json_lenient(LOBBY_CATALOG_PATH)
+    items = raw.get("items", []) if isinstance(raw, dict) else []
+
+    career_rank: dict[str, tuple[int, str]] = {}
+    weapons: dict[str, list[dict[str, Any]]] = {
+        "primary": [], "secondary": [], "melee": [], "bom1": [], "bom2": [], "bom3": [], "tactical": []
+    }
+    roles: list[dict[str, Any]] = []
+    skins: list[dict[str, Any]] = []
+
+    primary_sub = {1: "步枪", 2: "狙击", 3: "冲锋", 4: "机枪", 5: "霰弹"}
+    skin_slot_labels = {1: "主武器皮肤", 2: "副武器皮肤", 3: "近战皮肤", 4: "投掷皮肤", 6: "战术皮肤", 0: "角色/其他皮肤"}
+
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        t = item.get("t")
+        tid = int(item.get("id", 0) or 0)
+        name = str(item.get("n", "") or "").strip()
+        code = str(item.get("c", "") or "").strip()
+        sl = int(item.get("sl", 0) or 0)
+        st = int(item.get("st", 0) or 0)
+        g = int(item.get("g", 0) or 0)
+        if tid <= 0:
+            continue
+
+        if t == 1:
+            entry = {
+                "tid": tid,
+                "storageId": 10000000 + tid,
+                "codeName": code,
+                "name": name or code,
+                "slot": sl,
+                "subType": st,
+            }
+            if sl == 1:
+                entry["typeLabel"] = primary_sub.get(st, "主武器")
+                weapons["primary"].append(entry)
+            elif sl == 2:
+                entry["typeLabel"] = "手枪"
+                weapons["secondary"].append(entry)
+            elif sl == 3:
+                entry["typeLabel"] = "近战"
+                weapons["melee"].append(entry)
+            elif sl == 4:
+                if st == 9:
+                    entry["typeLabel"] = "闪光弹"
+                    weapons["bom2"].append(entry)
+                elif st == 8:
+                    entry["typeLabel"] = "烟雾/特殊"
+                    weapons["bom3"].append(entry)
+                else:
+                    entry["typeLabel"] = "高爆手雷"
+                    weapons["bom1"].append(entry)
+            elif sl == 6:
+                entry["typeLabel"] = "战术武器"
+                weapons["tactical"].append(entry)
+        elif t == 2:
+            if code:
+                rank = (0 if sl == 1 else 10) + (0 if st == 1 else 5)
+                key = code.lower()
+                prev = career_rank.get(key)
+                if prev is None or rank < prev[0]:
+                    career_rank[key] = (rank, name or code)
+            if sl == 1:
+                roles.append({
+                    "tid": tid,
+                    "storageId": 20000000 + tid,
+                    "codeName": code,
+                    "name": name or code,
+                    "group": g,
+                    "subType": st,
+                })
+        elif t == 8:
+            skins.append({
+                "tid": tid,
+                "storageId": 80000000 + tid,
+                "codeName": code,
+                "name": name or code,
+                "slot": sl,
+                "slotLabel": skin_slot_labels.get(sl, "其他皮肤"),
+            })
+
+    for lst in weapons.values():
+        lst.sort(key=lambda x: (x["name"], x["tid"]))
+    roles.sort(key=lambda x: (x["subType"], x["group"], x["tid"]))
+    skins.sort(key=lambda x: (x["slot"], x["name"], x["tid"]))
+
+    parsed = {
+        "careerNames": {k: v[1] for k, v in career_rank.items()},
+        "profileCatalog": {
+            "source": str(LOBBY_CATALOG_PATH.relative_to(REPO_ROOT)).replace("\\", "/"),
+            "weapons": weapons,
+            "roles": roles,
+            "skins": skins,
+        },
+    }
+    _CATALOG_CACHE = (mtime, parsed)
+    return parsed
+
+
 def build_catalogs() -> dict[str, Any]:
     skins_by_weapon: dict[str, list[str]] = {}
     if WEAPON_SKIN_TABLE_PATH.exists():
@@ -663,6 +793,9 @@ def build_catalogs() -> dict[str, Any]:
         except Exception:
             pass
     all_careers = sorted(set(careers_doc["1"] + careers_doc["2"]))
+    lobby_cat = _load_lobby_catalog_cached()
+    career_name_map = lobby_cat["careerNames"]
+    career_names = {c: career_name_map.get(c.lower(), c) for c in all_careers}
 
     modes: list[dict[str, Any]] = []
     if CAPABILITIES_PATH.exists():
@@ -686,8 +819,363 @@ def build_catalogs() -> dict[str, Any]:
             "team1": careers_doc["1"],
             "team2": careers_doc["2"],
             "all": all_careers,
+            "names": career_names,
         },
+        "difficultyPresets": DIFFICULTY_PRESETS,
         "modes": modes,
+    }
+
+
+def _default_profile_doc() -> dict[str, Any]:
+    bag = {
+        "roleTID": 3,
+        "roleCTID": 4,
+        "master": {"storageId": 10000001.0, "tid": 1, "codeName": "m4a1"},
+        "secondary": {"storageId": 10000003.0, "tid": 3, "codeName": "deagle"},
+        "closed": {"storageId": 10000009.0, "tid": 9, "codeName": "dagger"},
+        "bom1": {"storageId": 10000010.0, "tid": 10, "codeName": "grenade"},
+        "bom2": {"storageId": 10000020.0, "tid": 20, "codeName": "flashgrenade"},
+        "bom3": {"storageId": 10012020.0, "tid": 12020, "codeName": "smoke"},
+    }
+    return {
+        "selectedBagIndex": 0,
+        "selectedAvatarBagIndex": 0,
+        "defaultAvatar": 3,
+        "defaultCareer": "baofeng",
+        "playerName": "离线测试玩家",
+        "lastChangePlayerName": 0,
+        "team": 1,
+        "lv": 1,
+        "vipLv": 0,
+        "clanId": 1,
+        "clanName": "无端离线战队",
+        "gold": 0,
+        "gp": 0,
+        "gift": 0,
+        "reputationScore": 100,
+        "avatarAppearances": [],
+        "avatarParts": [],
+        "propertyWings": [],
+        "envoyAppearances": [],
+        "killIcons": ["defaultkill", "headshot", "knifekill", "wallkill"],
+        "userSettings": {},
+        "bags": [json.loads(json.dumps(bag)) for _ in range(5)],
+        "equippedSkins": {},
+        "storageAmounts": {},
+        "equippedPersonalise": {},
+        "sprayId": 100,
+        "activeMedalLine": 0,
+        "pvpTactical": None,
+        "rpgTactical": None,
+        "equippedTitle": "",
+        "mounts": {},
+    }
+
+
+def _sanitize_account_id(raw_id: str) -> str:
+    clean = raw_id.strip()
+    if not clean or not re.match(r"^[A-Za-z0-9_\-]+$", clean):
+        raise ValueError("Invalid account id")
+    return clean
+
+
+def _account_file_path(account_id: str) -> Path:
+    return PROFILES_DIR / f"{_sanitize_account_id(account_id)}.json"
+
+
+def _write_json_plain_atomic(target: Path, payload: Any) -> None:
+    target.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path = target.with_name(f"{target.name}.tmp.{os.getpid()}")
+    try:
+        tmp_path.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        os.replace(tmp_path, target)
+    except Exception:
+        if tmp_path.exists():
+            try:
+                tmp_path.unlink()
+            except OSError:
+                pass
+        raise
+
+
+def validate_profile(payload: Any, existing: dict[str, Any] | None = None) -> dict[str, Any]:
+    if not isinstance(payload, dict):
+        raise ValueError("Profile payload must be a JSON object")
+
+    out: dict[str, Any] = {}
+    if isinstance(existing, dict):
+        for k, v in existing.items():
+            out[k] = v
+    for k, v in payload.items():
+        out[k] = v
+
+    out["selectedBagIndex"] = max(0, min(4, int(out.get("selectedBagIndex", 0) or 0)))
+    out["selectedAvatarBagIndex"] = max(0, int(out.get("selectedAvatarBagIndex", 0) or 0))
+    out["defaultAvatar"] = max(1, int(out.get("defaultAvatar", 3) or 3))
+    out["defaultCareer"] = str(out.get("defaultCareer", "baofeng") or "baofeng").strip()
+    out["playerName"] = str(out.get("playerName", "") or "").strip() or "玩家"
+    out["lastChangePlayerName"] = int(out.get("lastChangePlayerName", 0) or 0)
+    team = int(out.get("team", 1) or 1)
+    out["team"] = 2 if team == 2 else 1
+    out["lv"] = max(1, int(out.get("lv", 1) or 1))
+    out["vipLv"] = max(0, int(out.get("vipLv", 0) or 0))
+    out["clanId"] = max(0, int(out.get("clanId", 0) or 0))
+    out["clanName"] = str(out.get("clanName", "") or "")
+    out["gold"] = max(0, int(out.get("gold", 0) or 0))
+    out["gp"] = max(0, int(out.get("gp", 0) or 0))
+    out["gift"] = max(0, int(out.get("gift", 0) or 0))
+    out["reputationScore"] = max(0, min(1000, int(out.get("reputationScore", 100) or 0)))
+    out["sprayId"] = max(1, int(out.get("sprayId", 100) or 100))
+    out["activeMedalLine"] = max(0, int(out.get("activeMedalLine", 0) or 0))
+    out["equippedTitle"] = str(out.get("equippedTitle", "") or "")
+
+    icons_raw = out.get("killIcons")
+    defaults_icons = ["defaultkill", "headshot", "knifekill", "wallkill"]
+    if not isinstance(icons_raw, list):
+        out["killIcons"] = list(defaults_icons)
+    else:
+        cleaned_icons = [str(x or "").strip() for x in icons_raw[:4]]
+        while len(cleaned_icons) < 4:
+            cleaned_icons.append(defaults_icons[len(cleaned_icons)])
+        out["killIcons"] = cleaned_icons
+
+    bags_raw = out.get("bags")
+    if not isinstance(bags_raw, list) or len(bags_raw) == 0:
+        raise ValueError("bags must be a non-empty array")
+    cleaned_bags: list[dict[str, Any]] = []
+    for i in range(5):
+        src_bag = bags_raw[i] if i < len(bags_raw) and isinstance(bags_raw[i], dict) else {}
+        bag_out: dict[str, Any] = {
+            "roleTID": int(src_bag.get("roleTID", 3) or 3),
+            "roleCTID": int(src_bag.get("roleCTID", 4) or 4),
+        }
+        for slot_key in ("master", "secondary", "closed", "bom1", "bom2", "bom3"):
+            slot_val = src_bag.get(slot_key)
+            if slot_val is None:
+                bag_out[slot_key] = None
+            elif isinstance(slot_val, dict):
+                tid = int(slot_val.get("tid", 0) or 0)
+                code = str(slot_val.get("codeName", "") or "").strip()
+                if tid > 0 and code:
+                    bag_out[slot_key] = {
+                        "storageId": float(slot_val.get("storageId") or (10000000 + tid)),
+                        "tid": tid,
+                        "codeName": code,
+                    }
+                else:
+                    bag_out[slot_key] = None
+            else:
+                raise ValueError(f"Invalid bag slot '{slot_key}' at bag[{i}]")
+        cleaned_bags.append(bag_out)
+    out["bags"] = cleaned_bags
+
+    skins_raw = out.get("equippedSkins")
+    if skins_raw is None:
+        skins_raw = {}
+    if not isinstance(skins_raw, dict):
+        raise ValueError("equippedSkins must be an object")
+    cleaned_skins: dict[str, int] = {}
+    for k, v in skins_raw.items():
+        wkey = str(int(float(k))) if str(k).strip().replace(".", "", 1).isdigit() else str(k).strip()
+        if not wkey.isdigit():
+            raise ValueError(f"equippedSkins key '{k}' must be a numeric weapon storageId")
+        sval = int(float(v))
+        if sval <= 0:
+            raise ValueError(f"equippedSkins['{k}'] value must be a positive skin storageId integer")
+        cleaned_skins[wkey] = sval
+    out["equippedSkins"] = cleaned_skins
+
+    for list_key in ("avatarAppearances", "avatarParts", "propertyWings", "envoyAppearances"):
+        if not isinstance(out.get(list_key), list):
+            out[list_key] = []
+    for dict_key in ("userSettings", "storageAmounts", "equippedPersonalise", "mounts"):
+        if not isinstance(out.get(dict_key), dict):
+            out[dict_key] = {}
+
+    return out
+
+
+def ensure_profiles_initialized() -> dict[str, Any]:
+    PROFILES_DIR.mkdir(parents=True, exist_ok=True)
+    if ACCOUNTS_INDEX_PATH.exists():
+        index_doc = read_json_lenient(ACCOUNTS_INDEX_PATH)
+        if isinstance(index_doc, dict) and isinstance(index_doc.get("accounts"), list):
+            return index_doc
+
+    initial_profile = read_json_lenient(USER_PROFILE_PATH) if USER_PROFILE_PATH.exists() else _default_profile_doc()
+    acc_id = "acc_default"
+    _write_json_plain_atomic(_account_file_path(acc_id), initial_profile)
+    player_name = str(initial_profile.get("playerName", "") or "").strip() or "默认账号"
+    index_doc = {
+        "schemaVersion": 1,
+        "activeAccountId": acc_id,
+        "accounts": [{"id": acc_id, "label": player_name}],
+    }
+    _write_json_plain_atomic(ACCOUNTS_INDEX_PATH, index_doc)
+    return index_doc
+
+
+def list_profiles_summary() -> dict[str, Any]:
+    idx_doc = ensure_profiles_initialized()
+    active_id = str(idx_doc.get("activeAccountId", "") or "")
+    accounts_out: list[dict[str, Any]] = []
+    for meta in idx_doc.get("accounts", []):
+        if not isinstance(meta, dict):
+            continue
+        aid = str(meta.get("id", "") or "").strip()
+        if not aid:
+            continue
+        pfile = _account_file_path(aid)
+        if aid == active_id and USER_PROFILE_PATH.exists():
+            prof = read_json_lenient(USER_PROFILE_PATH)
+        elif pfile.exists():
+            prof = read_json_lenient(pfile)
+        else:
+            continue
+        accounts_out.append({
+            "id": aid,
+            "label": str(meta.get("label", "") or prof.get("playerName", aid)),
+            "playerName": str(prof.get("playerName", aid)),
+            "lv": int(prof.get("lv", 1) or 1),
+            "vipLv": int(prof.get("vipLv", 0) or 0),
+            "team": int(prof.get("team", 1) or 1),
+            "isActive": aid == active_id,
+        })
+    return {"activeAccountId": active_id, "accounts": accounts_out}
+
+
+def get_profile_detail(account_id: str) -> dict[str, Any]:
+    idx_doc = ensure_profiles_initialized()
+    aid = _sanitize_account_id(account_id)
+    active_id = str(idx_doc.get("activeAccountId", "") or "")
+    meta = next((a for a in idx_doc.get("accounts", []) if a.get("id") == aid), None)
+    if meta is None:
+        raise FileNotFoundError(f"Account '{aid}' not found")
+    pfile = _account_file_path(aid)
+    if aid == active_id and USER_PROFILE_PATH.exists():
+        profile = read_json_lenient(USER_PROFILE_PATH)
+    elif pfile.exists():
+        profile = read_json_lenient(pfile)
+    else:
+        raise FileNotFoundError(f"Profile file missing for '{aid}'")
+    return {
+        "account": {
+            "id": aid,
+            "label": str(meta.get("label", "") or profile.get("playerName", aid)),
+            "isActive": aid == active_id,
+        },
+        "profile": profile,
+    }
+
+
+def create_profile_account(payload: dict[str, Any]) -> dict[str, Any]:
+    idx_doc = ensure_profiles_initialized()
+    clone_from = str(payload.get("cloneFromId", "") or "").strip()
+    label = str(payload.get("label", "") or "").strip()
+    base_profile: dict[str, Any]
+    if clone_from:
+        src_detail = get_profile_detail(clone_from)
+        base_profile = json.loads(json.dumps(src_detail["profile"]))
+    elif USER_PROFILE_PATH.exists():
+        base_profile = read_json_lenient(USER_PROFILE_PATH)
+    else:
+        base_profile = _default_profile_doc()
+
+    stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    existing_ids = {a.get("id") for a in idx_doc.get("accounts", [])}
+    new_id = f"acc_{stamp}"
+    seq = 1
+    while new_id in existing_ids:
+        seq += 1
+        new_id = f"acc_{stamp}_{seq}"
+
+    if not label:
+        label = f"{base_profile.get('playerName', '账号')}_副本"
+    if isinstance(payload.get("playerName"), str) and payload["playerName"].strip():
+        base_profile["playerName"] = payload["playerName"].strip()
+
+    validated = validate_profile(base_profile)
+    _write_json_plain_atomic(_account_file_path(new_id), validated)
+    idx_doc.setdefault("accounts", []).append({"id": new_id, "label": label})
+    _write_json_plain_atomic(ACCOUNTS_INDEX_PATH, idx_doc)
+    return {
+        "id": new_id,
+        "label": label,
+        "playerName": validated["playerName"],
+        "lv": validated["lv"],
+        "vipLv": validated["vipLv"],
+        "isActive": False,
+    }
+
+
+def save_profile_account(account_id: str, payload: dict[str, Any]) -> dict[str, Any]:
+    idx_doc = ensure_profiles_initialized()
+    aid = _sanitize_account_id(account_id)
+    meta = next((a for a in idx_doc.get("accounts", []) if a.get("id") == aid), None)
+    if meta is None:
+        raise FileNotFoundError(f"Account '{aid}' not found")
+
+    profile_in = payload.get("profile") if "profile" in payload else payload
+    pfile = _account_file_path(aid)
+    existing_profile = read_json_lenient(pfile) if pfile.exists() else None
+    validated = validate_profile(profile_in, existing=existing_profile)
+
+    if isinstance(payload.get("label"), str) and payload["label"].strip():
+        meta["label"] = payload["label"].strip()
+        _write_json_plain_atomic(ACCOUNTS_INDEX_PATH, idx_doc)
+
+    active_id = str(idx_doc.get("activeAccountId", "") or "")
+    bak_name: str | None = None
+    _write_json_plain_atomic(pfile, validated)
+    if aid == active_id:
+        bak_name = atomic_write_json(USER_PROFILE_PATH, validated)
+
+    return {"ok": True, "backup": bak_name, "isActive": aid == active_id, "profile": validated}
+
+
+def delete_profile_account(account_id: str) -> None:
+    idx_doc = ensure_profiles_initialized()
+    aid = _sanitize_account_id(account_id)
+    active_id = str(idx_doc.get("activeAccountId", "") or "")
+    if aid == active_id:
+        raise ValueError("无法删除当前活跃账号，请先切换到其他账号后再删除")
+    accounts = idx_doc.get("accounts", [])
+    idx = next((i for i, a in enumerate(accounts) if a.get("id") == aid), -1)
+    if idx < 0:
+        raise FileNotFoundError(f"Account '{aid}' not found")
+    pfile = _account_file_path(aid)
+    if pfile.exists():
+        pfile.unlink()
+    accounts.pop(idx)
+    _write_json_plain_atomic(ACCOUNTS_INDEX_PATH, idx_doc)
+
+
+def activate_profile_account(account_id: str) -> dict[str, Any]:
+    idx_doc = ensure_profiles_initialized()
+    target_id = _sanitize_account_id(account_id)
+    if not any(a.get("id") == target_id for a in idx_doc.get("accounts", [])):
+        raise FileNotFoundError(f"Account '{target_id}' not found")
+    target_file = _account_file_path(target_id)
+    if not target_file.exists():
+        raise FileNotFoundError(f"Profile file missing for '{target_id}'")
+
+    old_active_id = str(idx_doc.get("activeAccountId", "") or "")
+    if old_active_id and USER_PROFILE_PATH.exists():
+        try:
+            live_disk_profile = read_json_lenient(USER_PROFILE_PATH)
+            _write_json_plain_atomic(_account_file_path(old_active_id), live_disk_profile)
+        except Exception:
+            pass
+
+    target_profile = validate_profile(read_json_lenient(target_file))
+    bak_name = atomic_write_json(USER_PROFILE_PATH, target_profile)
+    idx_doc["activeAccountId"] = target_id
+    _write_json_plain_atomic(ACCOUNTS_INDEX_PATH, idx_doc)
+    return {
+        "ok": True,
+        "activeAccountId": target_id,
+        "backup": bak_name,
+        "profile": target_profile,
     }
 
 
@@ -698,7 +1186,9 @@ def list_backups_and_status() -> dict[str, Any]:
         ("bot_mode.local.json", LEGACY_BOT_MODE_PATH, "旧版 Bot 开关覆写（向下兼容）"),
         ("bot_templates.json", TEMPLATES_PATH, "Bot 模板库与战队预设"),
         ("bot_styles.json", STYLES_PATH, "Bot 自定义风格库"),
+        ("user_profile.json", USER_PROFILE_PATH, "当前活跃玩家档案（大厅实际读取）"),
         ("Weapon.json", WEAPON_TABLE_PATH, "客户端武器静态目录（只读数据源）"),
+        ("catalog_21669.json", LOBBY_CATALOG_PATH, "大厅完整物品/角色/皮肤目录（只读数据源）"),
     ]
     for label, path, desc in tracked:
         exists = path.exists()
@@ -757,10 +1247,20 @@ def restore_backup(filename: str) -> tuple[str, str | None]:
         validated = validate_overrides(payload)
     elif target_key == "bot_templates.json":
         validated = validate_templates(payload)
+    elif target_key == "user_profile.json":
+        validated = validate_profile(payload)
     else:
         validated = validate_styles(payload)
 
     safety_bak = atomic_write_json(ALLOWED_TARGETS[target_key], validated)
+    if target_key == "user_profile.json" and ACCOUNTS_INDEX_PATH.exists():
+        try:
+            idx_doc = ensure_profiles_initialized()
+            active_id = str(idx_doc.get("activeAccountId", "") or "")
+            if active_id:
+                _write_json_plain_atomic(_account_file_path(active_id), validated)
+        except Exception:
+            pass
     return target_key, safety_bak
 
 
@@ -815,6 +1315,18 @@ class StudioHandler(BaseHTTPRequestHandler):
         try:
             if path == "/api/catalogs":
                 self._send_json(HTTPStatus.OK, build_catalogs())
+            elif path == "/api/profile/catalog":
+                self._send_json(HTTPStatus.OK, _load_lobby_catalog_cached()["profileCatalog"])
+            elif path == "/api/profiles":
+                with FILE_LOCK:
+                    self._send_json(HTTPStatus.OK, list_profiles_summary())
+            elif path.startswith("/api/profiles/"):
+                aid = path[len("/api/profiles/"):].strip("/")
+                if not aid or "/" in aid:
+                    self._send_json(HTTPStatus.NOT_FOUND, {"error": "Unknown profile path"})
+                else:
+                    with FILE_LOCK:
+                        self._send_json(HTTPStatus.OK, get_profile_detail(aid))
             elif path == "/api/overrides":
                 with FILE_LOCK:
                     self._send_json(HTTPStatus.OK, load_overrides())
@@ -836,6 +1348,10 @@ class StudioHandler(BaseHTTPRequestHandler):
                     self._send_json(HTTPStatus.OK, list_backups_and_status())
             else:
                 self._serve_static(path)
+        except FileNotFoundError as exc:
+            self._send_json(HTTPStatus.NOT_FOUND, {"error": str(exc)})
+        except ValueError as exc:
+            self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
         except Exception as exc:
             self._send_json(HTTPStatus.INTERNAL_SERVER_ERROR, {"error": str(exc)})
 
@@ -856,8 +1372,18 @@ class StudioHandler(BaseHTTPRequestHandler):
                     validated = validate_styles(payload)
                     bak = atomic_write_json(STYLES_PATH, validated)
                     self._send_json(HTTPStatus.OK, {"ok": True, "backup": bak, "data": validated})
+                elif path.startswith("/api/profiles/"):
+                    aid = path[len("/api/profiles/"):].strip("/")
+                    if not aid or "/" in aid:
+                        self._send_json(HTTPStatus.NOT_FOUND, {"error": "Unknown profile path"})
+                    else:
+                        if not isinstance(payload, dict):
+                            raise ValueError("Request body must be a JSON object")
+                        self._send_json(HTTPStatus.OK, save_profile_account(aid, payload))
                 else:
                     self._send_json(HTTPStatus.NOT_FOUND, {"error": "Unknown API endpoint"})
+        except FileNotFoundError as exc:
+            self._send_json(HTTPStatus.NOT_FOUND, {"error": str(exc)})
         except ValueError as exc:
             self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
         except Exception as exc:
@@ -879,6 +1405,39 @@ class StudioHandler(BaseHTTPRequestHandler):
                         "restoredFrom": filename,
                         "safetyBackup": safety_bak,
                     })
+            elif path == "/api/profiles":
+                payload = self._read_json_body()
+                if not isinstance(payload, dict):
+                    raise ValueError("Request body must be an object")
+                with FILE_LOCK:
+                    self._send_json(HTTPStatus.OK, {"ok": True, "account": create_profile_account(payload)})
+            elif path.startswith("/api/profiles/") and path.endswith("/activate"):
+                aid = path[len("/api/profiles/"):-len("/activate")].strip("/")
+                if not aid or "/" in aid:
+                    self._send_json(HTTPStatus.NOT_FOUND, {"error": "Unknown profile activate path"})
+                else:
+                    with FILE_LOCK:
+                        self._send_json(HTTPStatus.OK, activate_profile_account(aid))
+            else:
+                self._send_json(HTTPStatus.NOT_FOUND, {"error": "Unknown API endpoint"})
+        except FileNotFoundError as exc:
+            self._send_json(HTTPStatus.NOT_FOUND, {"error": str(exc)})
+        except ValueError as exc:
+            self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+        except Exception as exc:
+            self._send_json(HTTPStatus.INTERNAL_SERVER_ERROR, {"error": str(exc)})
+
+    def do_DELETE(self) -> None:  # noqa: N802
+        path = urlparse(self.path).path
+        try:
+            if path.startswith("/api/profiles/"):
+                aid = path[len("/api/profiles/"):].strip("/")
+                if not aid or "/" in aid:
+                    self._send_json(HTTPStatus.NOT_FOUND, {"error": "Unknown profile path"})
+                else:
+                    with FILE_LOCK:
+                        delete_profile_account(aid)
+                        self._send_json(HTTPStatus.OK, {"ok": True, "deletedId": aid})
             else:
                 self._send_json(HTTPStatus.NOT_FOUND, {"error": "Unknown API endpoint"})
         except FileNotFoundError as exc:

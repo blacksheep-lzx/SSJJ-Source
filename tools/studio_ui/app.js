@@ -1,18 +1,57 @@
 (() => {
   "use strict";
 
+  const LOW_FREQ_KEYS = [
+    "avatarAppearances",
+    "avatarParts",
+    "propertyWings",
+    "envoyAppearances",
+    "mounts",
+    "storageAmounts",
+    "equippedPersonalise",
+    "userSettings",
+    "pvpTactical",
+    "rpgTactical",
+  ];
+
+  const DEFAULT_DIFFICULTY_PRESETS = {
+    easy: { reactionMin: 500, reactionMax: 750, turnRate: 155, aimError: 2.4 },
+    normal: { reactionMin: 350, reactionMax: 550, turnRate: 220, aimError: 1.35 },
+    hard: { reactionMin: 250, reactionMax: 420, turnRate: 335, aimError: 0.8 },
+  };
+
   const state = {
-    catalogs: { weapons: [], careers: { team1: [], team2: [], all: [] }, modes: [], weaponSource: "" },
+    catalogs: {
+      weapons: [],
+      careers: { team1: [], team2: [], all: [], names: {} },
+      difficultyPresets: DEFAULT_DIFFICULTY_PRESETS,
+      modes: [],
+      weaponSource: "",
+    },
     weaponsByName: new Map(),
+    profileCatalog: null,
+    profileWeaponByStorageId: new Map(),
+    profileSkinByStorageId: new Map(),
+    profileRoleByTid: new Map(),
+
     templatesDoc: { schemaVersion: 1, templates: [], rosters: [] },
     stylesDoc: { schemaVersion: 1, styles: [], builtinStyles: [], styleParams: [] },
     overridesDoc: {},
     backupsDoc: { files: [], backups: [] },
+
+    profilesIndex: { activeAccountId: "", accounts: [] },
+    selectedAccountId: "",
+    selectedAccountLabel: "",
+    currentProfile: null,
+    activeBagTab: 0,
+
     selectedTplIdx: 0,
     dirtyTemplates: false,
     dirtyOverrides: false,
+    dirtyProfile: false,
     modalContext: null,
     modalTypeFilter: "all",
+    pendingSkinWeaponStorageId: null,
   };
 
   const MODE_COUNT_ROWS = [
@@ -26,6 +65,15 @@
     { key: "biohazard", label: "biohazard (生化模式)", isFfa: false, desc: "race_type = 6" },
   ];
 
+  const BAG_WEAPON_SLOTS = [
+    { key: "master", label: "主武器 (master)", catKey: "primary" },
+    { key: "secondary", label: "副武器 (secondary)", catKey: "secondary" },
+    { key: "closed", label: "近战武器 (closed)", catKey: "melee" },
+    { key: "bom1", label: "投掷1 - 高爆手雷 (bom1)", catKey: "bom1" },
+    { key: "bom2", label: "投掷2 - 闪光弹 (bom2)", catKey: "bom2" },
+    { key: "bom3", label: "投掷3 - 烟雾/特殊 (bom3)", catKey: "bom3" },
+  ];
+
   const $ = (id) => document.getElementById(id);
 
   function showToast(msg, isError = false) {
@@ -33,11 +81,11 @@
     el.textContent = msg;
     el.className = isError ? "toast error" : "toast";
     clearTimeout(showToast._timer);
-    showToast._timer = setTimeout(() => el.classList.add("hidden"), 3200);
+    showToast._timer = setTimeout(() => el.classList.add("hidden"), 3400);
   }
 
   function updateDirtyBadge() {
-    const anyDirty = state.dirtyTemplates || state.dirtyOverrides;
+    const anyDirty = state.dirtyTemplates || state.dirtyOverrides || state.dirtyProfile;
     $("dirtyBadge").classList.toggle("hidden", !anyDirty);
   }
 
@@ -49,11 +97,12 @@
   }
 
   async function apiSend(method, url, body) {
-    const res = await fetch(url, {
-      method,
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-    });
+    const opts = { method, headers: {} };
+    if (body !== undefined) {
+      opts.headers["Content-Type"] = "application/json";
+      opts.body = JSON.stringify(body);
+    }
+    const res = await fetch(url, opts);
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
     return data;
@@ -84,6 +133,30 @@
       : `${info.name} (${info.typeLabel})`;
   }
 
+  function getCareerDisplayName(careerId) {
+    const map = (state.catalogs.careers && state.catalogs.careers.names) || {};
+    return map[careerId] || careerId;
+  }
+
+  function resolveEffectiveDifficultyMode() {
+    const mode = $("fDiffMode").value || "inherit";
+    if (mode !== "inherit") return mode;
+    const globalDiff = (state.overridesDoc && state.overridesDoc.bot_difficulty) || "normal";
+    return ["easy", "normal", "hard"].includes(globalDiff) ? globalDiff : "normal";
+  }
+
+  function updateDifficultyPlaceholders() {
+    const presets = state.catalogs.difficultyPresets || DEFAULT_DIFFICULTY_PRESETS;
+    const effMode = resolveEffectiveDifficultyMode();
+    const base = presets[effMode] || presets.normal;
+    $("fDiffReactMin").placeholder = `默认 ${base.reactionMin}`;
+    $("fDiffReactMax").placeholder = `默认 ${base.reactionMax}`;
+    $("fDiffTurnRate").placeholder = `默认 ${base.turnRate}`;
+    $("fDiffAimError").placeholder = `默认 ${base.aimError}`;
+    const modeTag = $("fDiffMode").value === "inherit" ? `inherit → ${effMode}` : effMode;
+    $("diffBenchmarkHint").textContent = `当前参考基准 [${modeTag}]：反应 ${base.reactionMin}~${base.reactionMax}ms · 转身 ${base.turnRate}°/s · 偏差 ${base.aimError}°`;
+  }
+
   function switchTab(tabName) {
     document.querySelectorAll(".tab-btn").forEach((b) => {
       b.classList.toggle("active", b.dataset.tab === tabName);
@@ -92,6 +165,7 @@
       p.classList.toggle("active", p.id === `tab-${tabName}`);
     });
     if (tabName === "backups") refreshBackups();
+    if (tabName === "accounts" && !state.profileCatalog) initProfileTab();
   }
 
   // ---------------- TAB 1: BOT TEMPLATES ----------------
@@ -164,6 +238,7 @@
     $("fDiffReactMax").value = diff.reactionMax ?? "";
     $("fDiffTurnRate").value = diff.turnRate ?? "";
     $("fDiffAimError").value = diff.aimError ?? "";
+    updateDifficultyPlaceholders();
 
     renderCareerChips(tpl);
     renderLoadouts(tpl);
@@ -181,7 +256,8 @@
       const btn = document.createElement("button");
       btn.type = "button";
       btn.className = "chip" + (selected.has(c) ? " selected" : "");
-      btn.textContent = c;
+      btn.textContent = getCareerDisplayName(c);
+      btn.title = c;
       btn.addEventListener("click", () => {
         if (!tpl.careers) tpl.careers = [];
         const pos = tpl.careers.indexOf(c);
@@ -257,7 +333,7 @@
         const addBtn = document.createElement("button");
         addBtn.className = "btn btn-sm";
         addBtn.textContent = `+ 添加${title.replace("候选", "")}`;
-        addBtn.addEventListener("click", () => openWeaponModal(lidx, slot));
+        addBtn.addEventListener("click", () => openBotWeaponModal(lidx, slot));
         sHead.append(sTitle, addBtn);
         sblock.appendChild(sHead);
 
@@ -452,6 +528,7 @@
     });
 
     const syncDiff = () => {
+      updateDifficultyPlaceholders();
       const t = cur(); if (!t) return;
       t.difficultyOverride = {
         mode: $("fDiffMode").value,
@@ -562,15 +639,71 @@
     });
   }
 
-  // ---------------- WEAPON PICKER MODAL ----------------
+  // ---------------- SHARED PICKER MODAL (BOTS + PROFILE BAGS + SKINS) ----------------
 
-  function openWeaponModal(loadoutIdx, slotName) {
-    state.modalContext = { loadoutIdx, slotName };
+  function openBotWeaponModal(loadoutIdx, slotName) {
+    state.modalContext = { kind: "botWeapon", loadoutIdx, slotName };
     state.modalTypeFilter = slotName === "secondary" ? "手枪" : (slotName === "melee" ? "近战" : "all");
     $("weaponModalTitle").textContent = `添加武器到 [${slotName === "primary" ? "主武器" : (slotName === "secondary" ? "副武器" : "近战")}]`;
     $("weaponSearchInput").value = "";
-    renderWeaponTypePills();
-    renderWeaponModalList();
+    $("btnAddWildcard").classList.remove("hidden");
+    $("btnClearSlotChoice").classList.add("hidden");
+    renderModalTypePills(["all", "步枪", "狙击", "机枪", "冲锋", "霰弹", "手枪", "近战", "重武器", "投掷"]);
+    renderPickerList();
+    $("weaponModal").classList.remove("hidden");
+    $("weaponSearchInput").focus();
+  }
+
+  function openProfileWeaponModal(bagIndex, slotKey, slotLabel) {
+    state.modalContext = { kind: "profileWeapon", bagIndex, slotKey };
+    state.modalTypeFilter = "all";
+    $("weaponModalTitle").textContent = `背包 ${bagIndex + 1} · 选择 ${slotLabel}`;
+    $("weaponSearchInput").value = "";
+    $("btnAddWildcard").classList.add("hidden");
+    $("btnClearSlotChoice").classList.remove("hidden");
+    renderModalTypePills(slotKey === "master" ? ["all", "步枪", "狙击", "冲锋", "机枪", "霰弹"] : []);
+    renderPickerList();
+    $("weaponModal").classList.remove("hidden");
+    $("weaponSearchInput").focus();
+  }
+
+  function openProfileRoleModal(bagIndex, roleField) {
+    state.modalContext = { kind: "profileRole", bagIndex, roleField };
+    state.modalTypeFilter = roleField === "roleTID" ? "风暴" : "雷霆";
+    $("weaponModalTitle").textContent = `背包 ${bagIndex + 1} · 选择 ${roleField === "roleTID" ? "风暴联盟 (roleTID)" : "雷霆战警 (roleCTID)"}`;
+    $("weaponSearchInput").value = "";
+    $("btnAddWildcard").classList.add("hidden");
+    $("btnClearSlotChoice").classList.add("hidden");
+    renderModalTypePills(["all", "风暴", "雷霆"]);
+    renderPickerList();
+    $("weaponModal").classList.remove("hidden");
+    $("weaponSearchInput").focus();
+  }
+
+  function openSkinBindWeaponModal() {
+    state.modalContext = { kind: "skinBindWeapon" };
+    state.modalTypeFilter = "all";
+    $("weaponModalTitle").textContent = "第 1 步 / 2：选择要绑定皮肤的武器";
+    $("weaponSearchInput").value = "";
+    $("btnAddWildcard").classList.add("hidden");
+    $("btnClearSlotChoice").classList.add("hidden");
+    renderModalTypePills(["all", "步枪", "狙击", "冲锋", "机枪", "霰弹", "手枪", "近战", "高爆手雷"]);
+    renderPickerList();
+    $("weaponModal").classList.remove("hidden");
+    $("weaponSearchInput").focus();
+  }
+
+  function openSkinBindSkinModal(weaponStorageId) {
+    state.pendingSkinWeaponStorageId = weaponStorageId;
+    state.modalContext = { kind: "skinBindSkin", weaponStorageId };
+    state.modalTypeFilter = "all";
+    const wInfo = state.profileWeaponByStorageId.get(String(weaponStorageId));
+    $("weaponModalTitle").textContent = `第 2 步 / 2：为 [${wInfo ? wInfo.name : weaponStorageId}] 选择皮肤`;
+    $("weaponSearchInput").value = "";
+    $("btnAddWildcard").classList.add("hidden");
+    $("btnClearSlotChoice").classList.add("hidden");
+    renderModalTypePills(["all", "主武器皮肤", "副武器皮肤", "近战皮肤", "投掷皮肤"]);
+    renderPickerList();
     $("weaponModal").classList.remove("hidden");
     $("weaponSearchInput").focus();
   }
@@ -580,10 +713,10 @@
     state.modalContext = null;
   }
 
-  function renderWeaponTypePills() {
-    const types = ["all", "步枪", "狙击", "机枪", "冲锋", "霰弹", "手枪", "近战", "重武器", "投掷"];
+  function renderModalTypePills(types) {
     const box = $("weaponTypePills");
     box.innerHTML = "";
+    if (!types || types.length === 0) return;
     types.forEach((tp) => {
       const b = document.createElement("button");
       b.type = "button";
@@ -591,69 +724,165 @@
       b.textContent = tp === "all" ? "全部类型" : tp;
       b.addEventListener("click", () => {
         state.modalTypeFilter = tp;
-        renderWeaponTypePills();
-        renderWeaponModalList();
+        renderModalTypePills(types);
+        renderPickerList();
       });
       box.appendChild(b);
     });
   }
 
-  function renderWeaponModalList() {
+  function renderPickerList() {
     const listEl = $("weaponPickerList");
     listEl.innerHTML = "";
+    const ctx = state.modalContext;
+    if (!ctx) return;
+
     const q = ($("weaponSearchInput").value || "").trim().toLowerCase();
     const tFilter = state.modalTypeFilter;
     const filtered = [];
-    for (const w of state.catalogs.weapons || []) {
-      if (tFilter !== "all" && w.typeLabel !== tFilter) continue;
-      if (q) {
-        const hay = `${w.name} ${w.displayName} ${w.typeLabel}`.toLowerCase();
-        if (!hay.includes(q)) continue;
+
+    if (ctx.kind === "botWeapon") {
+      for (const w of state.catalogs.weapons || []) {
+        if (tFilter !== "all" && w.typeLabel !== tFilter) continue;
+        if (q && !`${w.name} ${w.displayName} ${w.typeLabel}`.toLowerCase().includes(q)) continue;
+        filtered.push({
+          title: w.displayName || w.name,
+          code: `[${w.name}]`,
+          badge: w.typeLabel,
+          extra: w.skins.length ? `${w.skins.length} 皮肤` : "",
+          onPick: () => insertBotWeaponChoice(w.name),
+        });
+        if (filtered.length >= 120) break;
       }
-      filtered.push(w);
-      if (filtered.length >= 120) break;
+    } else if (ctx.kind === "profileWeapon") {
+      const slotSpec = BAG_WEAPON_SLOTS.find((s) => s.key === ctx.slotKey);
+      const pool = (state.profileCatalog && state.profileCatalog.weapons[slotSpec.catKey]) || [];
+      for (const w of pool) {
+        if (tFilter !== "all" && w.typeLabel !== tFilter) continue;
+        if (q && !`${w.name} ${w.codeName} ${w.tid} ${w.typeLabel}`.toLowerCase().includes(q)) continue;
+        filtered.push({
+          title: w.name,
+          code: `[${w.codeName} · tid=${w.tid}]`,
+          badge: w.typeLabel,
+          extra: `storage=${w.storageId}`,
+          onPick: () => {
+            const bag = state.currentProfile.bags[ctx.bagIndex];
+            bag[ctx.slotKey] = { storageId: w.storageId, tid: w.tid, codeName: w.codeName };
+            markProfileDirty();
+            renderProfileBagEditor();
+            closeWeaponModal();
+          },
+        });
+        if (filtered.length >= 120) break;
+      }
+    } else if (ctx.kind === "profileRole") {
+      const pool = (state.profileCatalog && state.profileCatalog.roles) || [];
+      for (const r of pool) {
+        if (tFilter === "风暴" && r.group !== 1) continue;
+        if (tFilter === "雷霆" && r.group !== 2) continue;
+        if (q && !`${r.name} ${r.codeName} ${r.tid}`.toLowerCase().includes(q)) continue;
+        const gLabel = r.group === 1 ? "风暴" : (r.group === 2 ? "雷霆" : "通用");
+        filtered.push({
+          title: r.name,
+          code: `[${r.codeName} · tid=${r.tid}]`,
+          badge: gLabel,
+          extra: r.subType === 2 ? "翅膀/变体" : "",
+          onPick: () => {
+            const bag = state.currentProfile.bags[ctx.bagIndex];
+            bag[ctx.roleField] = r.tid;
+            markProfileDirty();
+            renderProfileBagEditor();
+            closeWeaponModal();
+          },
+        });
+        if (filtered.length >= 120) break;
+      }
+    } else if (ctx.kind === "skinBindWeapon") {
+      const weaponsMap = (state.profileCatalog && state.profileCatalog.weapons) || {};
+      const pool = [
+        ...(weaponsMap.primary || []),
+        ...(weaponsMap.secondary || []),
+        ...(weaponsMap.melee || []),
+        ...(weaponsMap.bom1 || []),
+        ...(weaponsMap.bom2 || []),
+        ...(weaponsMap.bom3 || []),
+      ];
+      for (const w of pool) {
+        if (tFilter !== "all" && w.typeLabel !== tFilter) continue;
+        if (q && !`${w.name} ${w.codeName} ${w.tid} ${w.storageId}`.toLowerCase().includes(q)) continue;
+        filtered.push({
+          title: w.name,
+          code: `[${w.codeName} · storage=${w.storageId}]`,
+          badge: w.typeLabel,
+          extra: "",
+          onPick: () => openSkinBindSkinModal(String(w.storageId)),
+        });
+        if (filtered.length >= 120) break;
+      }
+    } else if (ctx.kind === "skinBindSkin") {
+      const pool = (state.profileCatalog && state.profileCatalog.skins) || [];
+      for (const sk of pool) {
+        if (tFilter !== "all" && sk.slotLabel !== tFilter) continue;
+        if (q && !`${sk.name} ${sk.codeName} ${sk.tid} ${sk.storageId}`.toLowerCase().includes(q)) continue;
+        filtered.push({
+          title: sk.name,
+          code: `[${sk.codeName} · storage=${sk.storageId}]`,
+          badge: sk.slotLabel,
+          extra: "",
+          onPick: () => {
+            if (!state.currentProfile.equippedSkins) state.currentProfile.equippedSkins = {};
+            state.currentProfile.equippedSkins[String(ctx.weaponStorageId)] = sk.storageId;
+            markProfileDirty();
+            renderEquippedSkinsTable();
+            closeWeaponModal();
+          },
+        });
+        if (filtered.length >= 120) break;
+      }
     }
 
     if (filtered.length === 0) {
       const empty = document.createElement("div");
       empty.className = "hint";
-      empty.textContent = "未匹配到武器，请换个关键词或切换上方类型筛选。";
+      empty.textContent = "未匹配到符合条件的条目，请更换关键词或切换筛选标签。";
       listEl.appendChild(empty);
       return;
     }
 
-    filtered.forEach((w) => {
+    filtered.forEach((item) => {
       const row = document.createElement("div");
       row.className = "weapon-row";
       const left = document.createElement("div");
-      left.innerHTML = "";
       const title = document.createElement("strong");
-      title.textContent = w.displayName || w.name;
+      title.textContent = item.title;
       const code = document.createElement("span");
       code.className = "muted mono";
-      code.textContent = ` [${w.name}]`;
+      code.textContent = ` ${item.code}`;
       left.append(title, code);
 
       const right = document.createElement("div");
       right.className = "inline-controls";
+      if (item.extra) {
+        const ex = document.createElement("span");
+        ex.className = "muted";
+        ex.textContent = item.extra;
+        right.appendChild(ex);
+      }
       const badge = document.createElement("span");
       badge.className = "badge badge-info";
-      badge.textContent = w.typeLabel;
-      const skinCount = document.createElement("span");
-      skinCount.className = "muted";
-      skinCount.textContent = w.skins.length ? `${w.skins.length} 皮肤` : "";
-      right.append(skinCount, badge);
+      badge.textContent = item.badge;
+      right.appendChild(badge);
 
       row.append(left, right);
-      row.addEventListener("click", () => insertWeaponChoice(w.name));
+      row.addEventListener("click", item.onPick);
       listEl.appendChild(row);
     });
   }
 
-  function insertWeaponChoice(weaponName) {
+  function insertBotWeaponChoice(weaponName) {
     const ctx = state.modalContext;
     const tpl = (state.templatesDoc.templates || [])[state.selectedTplIdx];
-    if (!ctx || !tpl) return;
+    if (!ctx || ctx.kind !== "botWeapon" || !tpl) return;
     const lo = tpl.loadouts[ctx.loadoutIdx];
     if (!lo[ctx.slotName]) lo[ctx.slotName] = [];
     lo[ctx.slotName].push({ weapon: weaponName, skin: "" });
@@ -667,12 +896,13 @@
   function renderMatchTab() {
     const ov = state.overridesDoc;
     $("fOvBotMode").value = ov.bot_mode || "auto";
-    $("fOvBotDiff").value = ov.bot_difficulty || "auto";
+    $("fOvBotDiff").value = ["easy", "normal", "hard"].includes(ov.bot_difficulty) ? ov.bot_difficulty : "normal";
 
     renderModeCountsTable();
     renderByRaceTypeRules();
     renderRosterControls();
     renderDebugAndLearning();
+    updateDifficultyPlaceholders();
   }
 
   function renderModeCountsTable() {
@@ -704,10 +934,7 @@
       const tdB = document.createElement("td");
       if (spec.isFfa) {
         const tot = document.createElement("input");
-        tot.type = "number";
-        tot.min = "0";
-        tot.max = "31";
-        tot.style.width = "84px";
+        tot.type = "number"; tot.min = "0"; tot.max = "31"; tot.style.width = "84px";
         tot.value = rule.total_bot_count ?? 15;
         tot.addEventListener("input", () => {
           rule.total_bot_count = Math.max(0, Math.min(31, parseInt(tot.value || "0", 10)));
@@ -717,20 +944,14 @@
         tdB.textContent = "— (个人战无友方)";
       } else {
         const ally = document.createElement("input");
-        ally.type = "number";
-        ally.min = "0";
-        ally.max = "31";
-        ally.style.width = "84px";
+        ally.type = "number"; ally.min = "0"; ally.max = "31"; ally.style.width = "84px";
         ally.value = rule.ally_bot_count ?? 3;
         ally.addEventListener("input", () => {
           rule.ally_bot_count = Math.max(0, Math.min(31, parseInt(ally.value || "0", 10)));
           markOverridesDirty();
         });
         const enemy = document.createElement("input");
-        enemy.type = "number";
-        enemy.min = "0";
-        enemy.max = "31";
-        enemy.style.width = "84px";
+        enemy.type = "number"; enemy.min = "0"; enemy.max = "31"; enemy.style.width = "84px";
         enemy.value = rule.enemy_bot_count ?? 4;
         enemy.addEventListener("input", () => {
           rule.enemy_bot_count = Math.max(0, Math.min(31, parseInt(enemy.value || "0", 10)));
@@ -946,6 +1167,446 @@
     renderModeCountsTable();
   }
 
+  // ---------------- TAB 3: PLAYER ACCOUNTS & PROFILE EDITOR (Step C.2) ----------------
+
+  function markProfileDirty() {
+    state.dirtyProfile = true;
+    updateDirtyBadge();
+  }
+
+  async function initProfileTab() {
+    try {
+      const [cat, idx] = await Promise.all([
+        apiGet("/api/profile/catalog"),
+        apiGet("/api/profiles"),
+      ]);
+      state.profileCatalog = cat;
+      state.profileWeaponByStorageId.clear();
+      Object.values(cat.weapons || {}).forEach((arr) => {
+        (arr || []).forEach((w) => state.profileWeaponByStorageId.set(String(w.storageId), w));
+      });
+      state.profileSkinByStorageId.clear();
+      (cat.skins || []).forEach((sk) => state.profileSkinByStorageId.set(String(sk.storageId), sk));
+      state.profileRoleByTid.clear();
+      (cat.roles || []).forEach((r) => {
+        const key = Number(r.tid);
+        const prev = state.profileRoleByTid.get(key);
+        if (!prev || r.subType === 1) state.profileRoleByTid.set(key, r);
+      });
+
+      const totalW = Object.values(cat.weapons || {}).reduce((acc, a) => acc + (a ? a.length : 0), 0);
+      $("profCatalogStatus").textContent = `大厅目录就绪：武器 ${totalW} / 角色 ${(cat.roles || []).length} / 皮肤 ${(cat.skins || []).length}`;
+      state.profilesIndex = idx;
+      renderAccountsBar();
+      const toSelect = state.selectedAccountId || idx.activeAccountId || (idx.accounts[0] && idx.accounts[0].id);
+      if (toSelect) await selectProfileAccount(toSelect);
+    } catch (err) {
+      $("profCatalogStatus").textContent = `目录加载失败: ${err.message}`;
+      showToast(`加载玩家账号目录失败: ${err.message}`, true);
+    }
+  }
+
+  async function refreshProfilesIndex() {
+    const idx = await apiGet("/api/profiles");
+    state.profilesIndex = idx;
+    renderAccountsBar();
+  }
+
+  function renderAccountsBar() {
+    const bar = $("accountsBar");
+    bar.innerHTML = "";
+    (state.profilesIndex.accounts || []).forEach((acc) => {
+      const pill = document.createElement("div");
+      pill.className = "account-pill"
+        + (acc.id === state.selectedAccountId ? " selected" : "")
+        + (acc.isActive ? " active-acc" : "");
+
+      const top = document.createElement("div");
+      top.className = "row-between";
+      const nameSpan = document.createElement("strong");
+      nameSpan.textContent = acc.label || acc.playerName;
+      top.appendChild(nameSpan);
+      if (acc.isActive) {
+        const badge = document.createElement("span");
+        badge.className = "badge badge-ok";
+        badge.textContent = "活跃";
+        top.appendChild(badge);
+      }
+
+      const sub = document.createElement("div");
+      sub.className = "muted";
+      sub.textContent = `${acc.playerName} · Lv.${acc.lv} VIP${acc.vipLv} [${acc.id}]`;
+
+      pill.append(top, sub);
+      pill.addEventListener("click", () => selectProfileAccount(acc.id));
+      bar.appendChild(pill);
+    });
+  }
+
+  async function selectProfileAccount(accountId) {
+    try {
+      const detail = await apiGet(`/api/profiles/${encodeURIComponent(accountId)}`);
+      state.selectedAccountId = detail.account.id;
+      state.selectedAccountLabel = detail.account.label;
+      state.currentProfile = detail.profile;
+      state.activeBagTab = Math.max(0, Math.min(4, Number(detail.profile.selectedBagIndex || 0)));
+      state.dirtyProfile = false;
+      updateDirtyBadge();
+      renderAccountsBar();
+      renderProfileEditor(detail.account);
+    } catch (err) {
+      showToast(`读取账号失败: ${err.message}`, true);
+    }
+  }
+
+  function renderProfileEditor(accMeta) {
+    const prof = state.currentProfile;
+    $("profileEditorWrap").classList.toggle("hidden", !prof);
+    if (!prof) return;
+
+    $("profAccountMeta").textContent = `${accMeta.id}${accMeta.isActive ? " (当前活跃 · 同步写入 user_profile.json)" : " (离线库存账号)"}`;
+    $("btnActivateProfile").disabled = !!accMeta.isActive;
+    $("btnDeleteProfile").disabled = !!accMeta.isActive;
+
+    $("pLabel").value = state.selectedAccountLabel || "";
+    $("pPlayerName").value = prof.playerName || "";
+    $("pTeam").value = String(prof.team === 2 ? 2 : 1);
+    $("pLv").value = prof.lv ?? 1;
+    $("pVipLv").value = prof.vipLv ?? 0;
+    $("pClanId").value = prof.clanId ?? 0;
+    $("pClanName").value = prof.clanName || "";
+    $("pGold").value = prof.gold ?? 0;
+    $("pGp").value = prof.gp ?? 0;
+    $("pGift").value = prof.gift ?? 0;
+    $("pReputation").value = prof.reputationScore ?? 100;
+    $("pSprayId").value = prof.sprayId ?? 100;
+    $("pTitle").value = prof.equippedTitle || "";
+
+    const icons = prof.killIcons || ["defaultkill", "headshot", "knifekill", "wallkill"];
+    $("pKillIcon0").value = icons[0] || "";
+    $("pKillIcon1").value = icons[1] || "";
+    $("pKillIcon2").value = icons[2] || "";
+    $("pKillIcon3").value = icons[3] || "";
+
+    renderProfileBagTabs();
+    renderProfileBagEditor();
+    renderEquippedSkinsTable();
+    renderAdvancedProfileJson();
+  }
+
+  function renderProfileBagTabs() {
+    const prof = state.currentProfile;
+    const selIdx = Number(prof.selectedBagIndex || 0);
+    $("pSelectedBagBadge").textContent = `默认出战：${selIdx + 1} 号背包`;
+
+    const row = $("profileBagTabs");
+    row.innerHTML = "";
+    for (let i = 0; i < 5; i++) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "bag-tab-btn" + (i === state.activeBagTab ? " active" : "");
+      btn.textContent = `背包 ${i + 1}${i === selIdx ? " ★默认" : ""}`;
+      btn.addEventListener("click", () => {
+        state.activeBagTab = i;
+        renderProfileBagTabs();
+        renderProfileBagEditor();
+      });
+      row.appendChild(btn);
+    }
+  }
+
+  function renderProfileBagEditor() {
+    const prof = state.currentProfile;
+    const bag = (prof.bags || [])[state.activeBagTab];
+    const grid = $("profileBagEditor");
+    grid.innerHTML = "";
+    if (!bag) return;
+
+    [
+      { field: "roleTID", title: "风暴联盟角色 (roleTID)" },
+      { field: "roleCTID", title: "雷霆战警角色 (roleCTID)" },
+    ].forEach(({ field, title }) => {
+      const tid = Number(bag[field] || 0);
+      const role = state.profileRoleByTid.get(tid);
+      const card = document.createElement("div");
+      card.className = "slot-picker-card";
+      const left = document.createElement("div");
+      const lbl = document.createElement("div");
+      lbl.className = "muted";
+      lbl.textContent = title;
+      const val = document.createElement("div");
+      val.innerHTML = "";
+      const strong = document.createElement("strong");
+      strong.textContent = role ? role.name : `TID ${tid}`;
+      const code = document.createElement("span");
+      code.className = "muted mono";
+      code.textContent = role ? ` [${role.codeName} · tid=${tid}]` : "";
+      val.append(strong, code);
+      left.append(lbl, val);
+
+      const btn = document.createElement("button");
+      btn.className = "btn btn-sm";
+      btn.textContent = "更换角色";
+      btn.addEventListener("click", () => openProfileRoleModal(state.activeBagTab, field));
+      card.append(left, btn);
+      grid.appendChild(card);
+    });
+
+    BAG_WEAPON_SLOTS.forEach((slotSpec) => {
+      const sObj = bag[slotSpec.key];
+      const wInfo = sObj ? state.profileWeaponByStorageId.get(String(Math.trunc(Number(sObj.storageId || (10000000 + sObj.tid))))) : null;
+      const card = document.createElement("div");
+      card.className = "slot-picker-card";
+
+      const left = document.createElement("div");
+      const lbl = document.createElement("div");
+      lbl.className = "muted";
+      lbl.textContent = slotSpec.label;
+      const val = document.createElement("div");
+      if (sObj) {
+        const strong = document.createElement("strong");
+        strong.textContent = wInfo ? wInfo.name : sObj.codeName;
+        const code = document.createElement("span");
+        code.className = "muted mono";
+        code.textContent = ` [${sObj.codeName} · tid=${sObj.tid}]`;
+        val.append(strong, code);
+      } else {
+        const em = document.createElement("span");
+        em.className = "muted";
+        em.textContent = "（空槽位）";
+        val.appendChild(em);
+      }
+      left.append(lbl, val);
+
+      const btn = document.createElement("button");
+      btn.className = "btn btn-sm";
+      btn.textContent = "选择武器";
+      btn.addEventListener("click", () => openProfileWeaponModal(state.activeBagTab, slotSpec.key, slotSpec.label));
+      card.append(left, btn);
+      grid.appendChild(card);
+    });
+  }
+
+  function renderEquippedSkinsTable() {
+    const prof = state.currentProfile;
+    const skinsMap = (prof && prof.equippedSkins) || {};
+    const body = $("pEquippedSkinsBody");
+    body.innerHTML = "";
+    const keys = Object.keys(skinsMap);
+    if (keys.length === 0) {
+      const tr = document.createElement("tr");
+      const td = document.createElement("td");
+      td.colSpan = 3;
+      td.className = "muted";
+      td.textContent = "暂无已绑定的武器皮肤（点击右上角“+ 新增皮肤绑定”添加）。";
+      tr.appendChild(td);
+      body.appendChild(tr);
+      return;
+    }
+
+    keys.forEach((wSid) => {
+      const skinSid = skinsMap[wSid];
+      const wInfo = state.profileWeaponByStorageId.get(String(wSid));
+      const sInfo = state.profileSkinByStorageId.get(String(skinSid));
+      const tr = document.createElement("tr");
+
+      const tdW = document.createElement("td");
+      tdW.textContent = wInfo ? `${wInfo.name} [${wInfo.codeName}] (${wSid})` : `武器 ${wSid}`;
+
+      const tdS = document.createElement("td");
+      tdS.textContent = sInfo ? `${sInfo.name} [${sInfo.codeName}] (${skinSid})` : `皮肤 ${skinSid}`;
+
+      const tdOp = document.createElement("td");
+      const btn = document.createElement("button");
+      btn.className = "btn btn-danger btn-sm";
+      btn.textContent = "解绑";
+      btn.addEventListener("click", () => {
+        delete prof.equippedSkins[wSid];
+        markProfileDirty();
+        renderEquippedSkinsTable();
+      });
+      tdOp.appendChild(btn);
+
+      tr.append(tdW, tdS, tdOp);
+      body.appendChild(tr);
+    });
+  }
+
+  function renderAdvancedProfileJson() {
+    const prof = state.currentProfile;
+    const sub = {};
+    LOW_FREQ_KEYS.forEach((k) => {
+      if (k in prof) sub[k] = prof[k];
+    });
+    $("pAdvancedJsonText").value = JSON.stringify(sub, null, 2);
+    validateAdvancedJsonInput();
+  }
+
+  function validateAdvancedJsonInput() {
+    const status = $("pAdvancedJsonStatus");
+    try {
+      const parsed = JSON.parse($("pAdvancedJsonText").value || "{}");
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+        throw new Error("必须是 JSON 对象");
+      }
+      status.className = "badge badge-ok";
+      status.textContent = "JSON 校验正常";
+      return parsed;
+    } catch (err) {
+      status.className = "badge badge-err";
+      status.textContent = `JSON 语法错误: ${err.message}`;
+      return null;
+    }
+  }
+
+  function bindProfileFieldEvents() {
+    const syncBasic = () => {
+      const p = state.currentProfile;
+      if (!p) return;
+      state.selectedAccountLabel = $("pLabel").value.trim() || p.playerName;
+      p.playerName = $("pPlayerName").value;
+      p.team = parseInt($("pTeam").value, 10) === 2 ? 2 : 1;
+      p.lv = Math.max(1, parseInt($("pLv").value || "1", 10));
+      p.vipLv = Math.max(0, parseInt($("pVipLv").value || "0", 10));
+      p.clanId = Math.max(0, parseInt($("pClanId").value || "0", 10));
+      p.clanName = $("pClanName").value;
+      p.gold = Math.max(0, parseInt($("pGold").value || "0", 10));
+      p.gp = Math.max(0, parseInt($("pGp").value || "0", 10));
+      p.gift = Math.max(0, parseInt($("pGift").value || "0", 10));
+      p.reputationScore = Math.max(0, Math.min(1000, parseInt($("pReputation").value || "100", 10)));
+      p.sprayId = Math.max(1, parseInt($("pSprayId").value || "100", 10));
+      p.equippedTitle = $("pTitle").value;
+      p.killIcons = [
+        $("pKillIcon0").value.trim() || "defaultkill",
+        $("pKillIcon1").value.trim() || "headshot",
+        $("pKillIcon2").value.trim() || "knifekill",
+        $("pKillIcon3").value.trim() || "wallkill",
+      ];
+      markProfileDirty();
+    };
+    ["pLabel", "pPlayerName", "pTeam", "pLv", "pVipLv", "pClanId", "pClanName", "pGold", "pGp", "pGift", "pReputation", "pSprayId", "pTitle", "pKillIcon0", "pKillIcon1", "pKillIcon2", "pKillIcon3"].forEach((id) => {
+      $(id).addEventListener("input", syncBasic);
+    });
+
+    $("btnSetDefaultBag").addEventListener("click", () => {
+      if (!state.currentProfile) return;
+      state.currentProfile.selectedBagIndex = state.activeBagTab;
+      markProfileDirty();
+      renderProfileBagTabs();
+    });
+
+    $("btnAddSkinBind").addEventListener("click", () => {
+      if (!state.currentProfile) return;
+      openSkinBindWeaponModal();
+    });
+
+    $("btnToggleAdvancedJson").addEventListener("click", () => {
+      $("pAdvancedJsonPanel").classList.toggle("hidden");
+    });
+
+    $("pAdvancedJsonText").addEventListener("input", () => {
+      validateAdvancedJsonInput();
+      markProfileDirty();
+    });
+
+    $("btnFormatAdvancedJson").addEventListener("click", () => {
+      const parsed = validateAdvancedJsonInput();
+      if (!parsed) {
+        showToast("高级 JSON 区语法有误，无法格式化", true);
+        return;
+      }
+      $("pAdvancedJsonText").value = JSON.stringify(parsed, null, 2);
+      showToast("已格式化高级 JSON");
+    });
+
+    $("btnSaveProfile").addEventListener("click", async () => {
+      if (!state.currentProfile || !state.selectedAccountId) return;
+      const adv = validateAdvancedJsonInput();
+      if (!adv) {
+        showToast("低频高级 JSON 区存在语法错误，已拦截保存！", true);
+        return;
+      }
+      const payloadProfile = JSON.parse(JSON.stringify(state.currentProfile));
+      LOW_FREQ_KEYS.forEach((k) => {
+        if (k in adv) payloadProfile[k] = adv[k];
+      });
+      try {
+        const res = await apiSend("PUT", `/api/profiles/${encodeURIComponent(state.selectedAccountId)}`, {
+          label: state.selectedAccountLabel,
+          profile: payloadProfile,
+        });
+        state.currentProfile = res.profile;
+        state.dirtyProfile = false;
+        updateDirtyBadge();
+        await refreshProfilesIndex();
+        showToast(`已保存账号档案 [${state.selectedAccountLabel}]${res.isActive ? "（已同步 user_profile.json）" : ""}`);
+      } catch (err) {
+        showToast(`保存档案失败: ${err.message}`, true);
+      }
+    });
+
+    $("btnCloneProfile").addEventListener("click", async () => {
+      const srcId = state.selectedAccountId || state.profilesIndex.activeAccountId;
+      const defaultLabel = `${state.selectedAccountLabel || "小号"}_副本`;
+      const label = prompt("请输入新账号备注标签：", defaultLabel);
+      if (label === null) return;
+      try {
+        const res = await apiSend("POST", "/api/profiles", { cloneFromId: srcId, label: label.trim() || defaultLabel });
+        await refreshProfilesIndex();
+        await selectProfileAccount(res.account.id);
+        showToast(`已克隆新账号 [${res.account.label}]`);
+      } catch (err) {
+        showToast(`克隆账号失败: ${err.message}`, true);
+      }
+    });
+
+    $("btnRenameProfileLabel").addEventListener("click", async () => {
+      if (!state.selectedAccountId || !state.currentProfile) return;
+      const next = prompt("请输入新的账号备注标签：", state.selectedAccountLabel);
+      if (next === null || !next.trim()) return;
+      state.selectedAccountLabel = next.trim();
+      $("pLabel").value = state.selectedAccountLabel;
+      try {
+        await apiSend("PUT", `/api/profiles/${encodeURIComponent(state.selectedAccountId)}`, {
+          label: state.selectedAccountLabel,
+          profile: state.currentProfile,
+        });
+        await refreshProfilesIndex();
+        showToast("标签已重命名");
+      } catch (err) {
+        showToast(`重命名失败: ${err.message}`, true);
+      }
+    });
+
+    $("btnActivateProfile").addEventListener("click", async () => {
+      if (!state.selectedAccountId) return;
+      try {
+        if (state.dirtyProfile) {
+          $("btnSaveProfile").click();
+        }
+        const res = await apiSend("POST", `/api/profiles/${encodeURIComponent(state.selectedAccountId)}/activate`);
+        await refreshProfilesIndex();
+        await selectProfileAccount(res.activeAccountId);
+        showToast(`已将 [${state.selectedAccountLabel}] 设为当前活跃账号（请重启大厅生效）`);
+      } catch (err) {
+        showToast(`切换活跃账号失败: ${err.message}`, true);
+      }
+    });
+
+    $("btnDeleteProfile").addEventListener("click", async () => {
+      if (!state.selectedAccountId) return;
+      if (!confirm(`确定删除本地账号 [${state.selectedAccountLabel}]？`)) return;
+      try {
+        await apiSend("DELETE", `/api/profiles/${encodeURIComponent(state.selectedAccountId)}`);
+        state.selectedAccountId = "";
+        await initProfileTab();
+        showToast("账号已删除");
+      } catch (err) {
+        showToast(`删除账号失败: ${err.message}`, true);
+      }
+    });
+  }
+
   // ---------------- TAB 5: BACKUPS & STATUS ----------------
 
   async function refreshBackups() {
@@ -957,7 +1618,6 @@
       fBody.innerHTML = "";
       (doc.files || []).forEach((f) => {
         const tr = document.createElement("tr");
-        tr.innerHTML = "";
         const td1 = document.createElement("td"); td1.className = "mono"; td1.textContent = f.name;
         const td2 = document.createElement("td"); td2.textContent = f.description;
         const td3 = document.createElement("td");
@@ -979,7 +1639,7 @@
         const td = document.createElement("td");
         td.colSpan = 5;
         td.className = "muted";
-        td.textContent = "暂无备份记录（首次执行保存后自动生成）。";
+        td.textContent = "暂无备份记录（首次执行保存或切换账号后自动生成）。";
         tr.appendChild(td);
         bBody.appendChild(tr);
         return;
@@ -1000,6 +1660,9 @@
             const res = await apiSend("POST", "/api/backups/restore", { filename: bak.filename });
             showToast(`已回滚 ${res.restoredTarget} (来源: ${res.restoredFrom})`);
             await reloadAllConfigDocs();
+            if (res.restoredTarget === "user_profile.json" && state.profileCatalog) {
+              await initProfileTab();
+            }
             await refreshBackups();
           } catch (err) {
             showToast(`回滚失败: ${err.message}`, true);
@@ -1133,7 +1796,11 @@
     $("btnSaveLearningPlaceholder").addEventListener("click", saveOverridesDoc);
 
     $("fOvBotMode").addEventListener("change", () => { state.overridesDoc.bot_mode = $("fOvBotMode").value; markOverridesDirty(); });
-    $("fOvBotDiff").addEventListener("change", () => { state.overridesDoc.bot_difficulty = $("fOvBotDiff").value; markOverridesDirty(); });
+    $("fOvBotDiff").addEventListener("change", () => {
+      state.overridesDoc.bot_difficulty = $("fOvBotDiff").value;
+      markOverridesDirty();
+      updateDifficultyPlaceholders();
+    });
     document.querySelectorAll("[data-preset]").forEach((b) => {
       b.addEventListener("click", () => applyMatchPreset(b.dataset.preset));
     });
@@ -1184,7 +1851,7 @@
       markOverridesDirty();
     });
     $("fDebugCelebrationSec").addEventListener("input", () => {
-      state.overridesDoc.debug.match_over_celebration_sec = Math.max(1, parseFloat($("fDebugCelebrationSec").value) || 12);
+      state.overridesDoc.debug.match_over_celebration_sec = Math.max(3, Math.min(60, parseFloat($("fDebugCelebrationSec").value) || 12));
       markOverridesDirty();
     });
 
@@ -1199,11 +1866,20 @@
 
     $("btnCloseWeaponModal").addEventListener("click", closeWeaponModal);
     $("weaponModalBackdrop").addEventListener("click", closeWeaponModal);
-    $("weaponSearchInput").addEventListener("input", renderWeaponModalList);
-    $("btnAddWildcard").addEventListener("click", () => insertWeaponChoice("*"));
+    $("weaponSearchInput").addEventListener("input", renderPickerList);
+    $("btnAddWildcard").addEventListener("click", () => insertBotWeaponChoice("*"));
+    $("btnClearSlotChoice").addEventListener("click", () => {
+      const ctx = state.modalContext;
+      if (!ctx || ctx.kind !== "profileWeapon" || !state.currentProfile) return;
+      state.currentProfile.bags[ctx.bagIndex][ctx.slotKey] = null;
+      markProfileDirty();
+      renderProfileBagEditor();
+      closeWeaponModal();
+    });
     $("btnRefreshBackups").addEventListener("click", refreshBackups);
 
     bindTemplateFieldEvents();
+    bindProfileFieldEvents();
   }
 
   async function init() {

@@ -172,6 +172,7 @@ _work/spawn_*.py
 _work/make_*.py
 # 玩家存档含个人账号数据，不入库
 _work/lobby_host/user_profile*.json*
+_work/lobby_host/profiles/
 _work/lobby_host/java_build/
 _work/mode_sweep_logs/
 _work/pve_selftest/
