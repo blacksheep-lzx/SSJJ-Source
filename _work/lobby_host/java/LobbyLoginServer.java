@@ -221,6 +221,7 @@ public class LobbyLoginServer {
     }
     static Map<Integer, WeaponMeta> weaponMetaMap = new HashMap<>();
     static Map<?, ?> avatarCatalog = Map.of();
+    static Set<Integer> validRootAvatarIds = new LinkedHashSet<>();
     static Map<?, ?> skinCatalog = Map.of();
     static Map<?, ?> avatarPartCatalog = Map.of();
     static Map<?, ?> channelRuleCatalog = Map.of();
@@ -269,6 +270,14 @@ public class LobbyLoginServer {
             byte[] b = Files.readAllBytes(Paths.get("../cache/gamedata1.amf3"));
             Map<?, ?> m = (Map<?, ?>) new Amf3Decoder(b).decodeOne();
             if (m.get("shop_avatar") instanceof Map<?, ?> avatars) avatarCatalog = avatars;
+            if (m.get("rootAvatar") instanceof Map<?, ?> roots) {
+                for (Object k : roots.keySet()) {
+                    try {
+                        int rid = Integer.parseInt(String.valueOf(k));
+                        if (rid > 0) validRootAvatarIds.add(rid);
+                    } catch (NumberFormatException ignored) {}
+                }
+            }
             if (m.get("shop_skin") instanceof Map<?, ?> skins) skinCatalog = skins;
             if (m.get("shop_avatarParts") instanceof Map<?, ?> parts) avatarPartCatalog = parts;
             if (m.get("channelRule") instanceof Map<?, ?> channelRules) channelRuleCatalog = channelRules;
@@ -600,6 +609,7 @@ public class LobbyLoginServer {
     static volatile Process activeBattleProc = null;
 
     static String[] resolveCareerAndSkin(ProfileManager.Profile profile, int bagIdx, int team) {
+        normalizeProfileRoles(profile);
         int roleId = profile.defaultAvatar;
         if (profile.bags != null && !profile.bags.isEmpty()) {
             int clamped = Math.max(0, Math.min(profile.bags.size() - 1, bagIdx));
@@ -732,6 +742,7 @@ public class LobbyLoginServer {
 
     static BattleSeat makeBattleSeat(LobbySession member) {
         ProfileManager.Profile profile = ProfileManager.load(member.profileFile, member.playerName);
+        normalizeProfileRoles(profile);
         int bagIndex = Math.max(0, Math.min(profile.bags.size() - 1, profile.selectedAvatarBagIndex));
         var avatarBag = profile.bags.get(bagIndex);
         int roleId = member.team == 2 ? avatarBag.roleCTID : avatarBag.roleTID;
@@ -945,6 +956,49 @@ public class LobbyLoginServer {
 
     static Amf3TypedObject avatarFor(Map<String, Object> avatars, int id) {
         return avatars.get(String.valueOf(id)) instanceof Amf3TypedObject avatar ? avatar : null;
+    }
+
+    static int normalizeRootAvatarId(int roleId, int expectedGroup) {
+        if (roleId == 1) roleId = 150;
+        else if (roleId == 2) roleId = 151;
+        if (!validRootAvatarIds.isEmpty() && !validRootAvatarIds.contains(roleId)) {
+            return expectedGroup == 2 ? 151 : 150;
+        }
+        return roleId;
+    }
+
+    static void normalizeProfileRoles(ProfileManager.Profile profile) {
+        if (profile == null) return;
+        profile.selectedAvatarBagIndex = Math.max(0, Math.min(1, profile.selectedAvatarBagIndex));
+        int defaultGroup = roleGroupMap.getOrDefault(profile.defaultAvatar, profile.team == 2 ? 2 : 1);
+        int healedDefault = normalizeRootAvatarId(profile.defaultAvatar, defaultGroup);
+        if (healedDefault != profile.defaultAvatar) {
+            profile.defaultAvatar = healedDefault;
+            if (healedDefault == 150 && (profile.defaultCareer == null || profile.defaultCareer.isBlank())) {
+                profile.defaultCareer = "type2";
+            } else if (healedDefault == 151 && (profile.defaultCareer == null || profile.defaultCareer.isBlank())) {
+                profile.defaultCareer = "police";
+            }
+        }
+        if (profile.bags != null) {
+            for (ProfileManager.BagSlot bag : profile.bags) {
+                if (bag == null) continue;
+                bag.roleTID = normalizeRootAvatarId(bag.roleTID, 1);
+                bag.roleCTID = normalizeRootAvatarId(bag.roleCTID, 2);
+            }
+        }
+        if (profile.storageAmounts != null && !profile.storageAmounts.isEmpty()) {
+            Integer legT = profile.storageAmounts.get(20000001L);
+            if (legT != null && legT > 0) {
+                profile.storageAmounts.putIfAbsent(20000150L, legT);
+                if (profile.customInventoryOnly) profile.storageAmounts.remove(20000001L);
+            }
+            Integer legCt = profile.storageAmounts.get(20000002L);
+            if (legCt != null && legCt > 0) {
+                profile.storageAmounts.putIfAbsent(20000151L, legCt);
+                if (profile.customInventoryOnly) profile.storageAmounts.remove(20000002L);
+            }
+        }
     }
 
     static boolean selectAvatar(ProfileManager.Profile profile, Map<String, Object> avatars, int id) {
@@ -1171,6 +1225,9 @@ public class LobbyLoginServer {
         long defaultAvatarId = 20000000L + profile.defaultAvatar;
         ownedIds.add(defaultAvatarId);
         equippedIds.add(defaultAvatarId);
+        long shAvatarId = 20002001L; // matches UserInfo.avatarSH = 2001
+        ownedIds.add(shAvatarId);
+        equippedIds.add(shAvatarId);
         for (ProfileManager.BagSlot bag : profile.bags) {
             long tidRoleId = 20000000L + bag.roleTID;
             long ctRoleId = 20000000L + bag.roleCTID;
@@ -1613,13 +1670,20 @@ public class LobbyLoginServer {
                     }
                     profile.persistent = localSecond || session.characterId == 1000200072528.0;
                     System.out.println("[LobbyServer] Lobby player=" + (long)session.characterId + " profile=" + session.profileFile.getName());
+                    normalizeProfileRoles(profile);
                     ensureDefaultRenameCard(profile);
                     final ProfileManager.Profile loadedProfile = profile;
+                    // Build storageMap first so rootAvatarDataHashMap stays in lockstep with
+                    // owned role items under customInventoryOnly and filters out non-rootAvatar IDs.
+                    final Map<String, Object> storageMap = buildPlayerStorageMap(profile);
                     rootAvatarDataHashMap.clear();
                     grandSlamRootAvatarMap.forEach((id, value) -> {
                         if (!(value instanceof Amf3TypedObject original)) return;
+                        int rid = Integer.parseInt(id);
+                        if (!validRootAvatarIds.isEmpty() && !validRootAvatarIds.contains(rid)) return;
+                        if (loadedProfile.customInventoryOnly && !storageMap.containsKey(String.valueOf(20000000L + rid))) return;
                         var avatar = copyBean(original);
-                        applyAvatarAppearance(avatar, loadedProfile, Integer.parseInt(id));
+                        applyAvatarAppearance(avatar, loadedProfile, rid);
                         rootAvatarDataHashMap.put(id, avatar);
                     });
 
@@ -1641,12 +1705,7 @@ public class LobbyLoginServer {
                         .set("bagDataScore", AdventureLobby.power(profile));
                     var globalBag = bagArray.get(0);
 
-                    // The static storage catalog is metadata, not the player's inventory.
-                    // Sending all 21k catalog rows makes StorageProxy treat catalog packs
-                    // as owned items and spam thousands of missing shop_pack errors.
-                    var storageMap = buildPlayerStorageMap(profile);
-
-                    var activeAvatarBag = profile.bags.get(profile.selectedAvatarBagIndex);
+                    var activeAvatarBag = profile.bags.get(Math.max(0, Math.min(1, profile.selectedAvatarBagIndex)));
                     var raT = avatarFor(rootAvatarDataHashMap, activeAvatarBag.roleTID);
                     var raCT = avatarFor(rootAvatarDataHashMap, activeAvatarBag.roleCTID);
 
@@ -2038,7 +2097,8 @@ public class LobbyLoginServer {
                         room.broadcast("callBackRefreshUserEndGame", List.of(charIds));
                     } else {
                         ProfileManager.Profile latestProfile = ProfileManager.load(session.profileFile, null);
-                        String[] resolvedRole = resolveCareerAndSkin(latestProfile, latestProfile.selectedBagIndex, session.team);
+                        int avatarPresetIdx = Math.max(0, Math.min(1, latestProfile.selectedAvatarBagIndex));
+                        String[] resolvedRole = resolveCareerAndSkin(latestProfile, avatarPresetIdx, session.team);
                         session.career = resolvedRole[0];
                         session.selectedBagIndex = latestProfile.selectedBagIndex;
                         launchBattleClient(resolvedRole[0], resolvedRole[1], latestProfile.selectedBagIndex,
@@ -2114,7 +2174,8 @@ public class LobbyLoginServer {
                     send(out, "callBackGetMatchState", List.of(0));
                 } else if ("startRaceMatch".equals(fn)) {
                     ProfileManager.Profile latestProfile = ProfileManager.load(session.profileFile, null);
-                    String[] resolvedRole = resolveCareerAndSkin(latestProfile, latestProfile.selectedBagIndex, latestProfile.team);
+                    int avatarPresetIdx = Math.max(0, Math.min(1, latestProfile.selectedAvatarBagIndex));
+                    String[] resolvedRole = resolveCareerAndSkin(latestProfile, avatarPresetIdx, latestProfile.team);
                     session.career = resolvedRole[0];
                     session.selectedBagIndex = latestProfile.selectedBagIndex;
                     launchBattleClient(resolvedRole[0], resolvedRole[1], latestProfile.selectedBagIndex, 12, 2003, latestProfile.team, 4, 5, 1, 27100, 27101);

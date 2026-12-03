@@ -380,6 +380,16 @@
             </div>
           </div>
 
+          <!-- Avatar Presets (Official Config 1 / Config 2) -->
+          <div class="card section-card">
+            <div class="section-title-row">
+              <h2>角色出战配置 (配置一 / 配置二 · 与大厅角色页对齐)</h2>
+              <span id="pAvatarPresetBadge" class="badge badge-ok">当前出战：配置一</span>
+            </div>
+            <p class="hint">官方大厅角色独立于 5 个武器背包，仅提供 <strong>配置一 / 配置二</strong> 两套预设（每套含风暴联盟 T 与雷霆战警 CT 各 1 名角色）；单人与联机开局均以当前选中的角色配置为准。</p>
+            <div id="avatarPresetsGrid" class="grid-2 mt-sm"></div>
+          </div>
+
           <!-- High-Freq B -->
           <div class="card section-card">
             <div class="section-title-row">
@@ -610,7 +620,10 @@
       </div>
       <div class="row-between mt-xs">
         <span id="invPickerCount" class="muted">加载中...</span>
-        <button class="btn btn-sm btn-primary" id="btnInvAddPage" type="button">将本页全部加入仓库</button>
+        <div class="inline-controls">
+          <button class="btn btn-sm" id="btnInvAddPage" type="button">将本页全部加入仓库</button>
+          <button class="btn btn-sm btn-primary" id="btnInvAddAllFiltered" type="button">将当前筛选全部加入仓库</button>
+        </div>
       </div>
       <div id="invPickerList" class="weapon-picker-list mt-sm"></div>
       <div class="row-between mt-sm">

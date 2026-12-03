@@ -771,7 +771,7 @@ class _Amf3MinimalReader:
 def _load_gamedata_meta_cached() -> dict[str, Any]:
     global _GAMEDATA_META_CACHE
     if not GAMEDATA_AMF3_PATH.exists():
-        return {"weaponYearsByTid": {}, "weaponYearsByCode": {}, "shopItemMetaByTid": {}}
+        return {"weaponYearsByTid": {}, "weaponYearsByCode": {}, "shopItemMetaByTid": {}, "rootAvatarIds": set()}
     mtime = GAMEDATA_AMF3_PATH.stat().st_mtime
     if _GAMEDATA_META_CACHE and _GAMEDATA_META_CACHE[0] == mtime:
         return _GAMEDATA_META_CACHE[1]
@@ -779,6 +779,7 @@ def _load_gamedata_meta_cached() -> dict[str, Any]:
     weapon_years_by_tid: dict[int, str] = {}
     weapon_years_by_code: dict[str, str] = {}
     shop_item_meta_by_tid: dict[int, tuple[int, int | None]] = {}
+    root_avatar_ids: set[int] = set()
 
     try:
         raw_root = _Amf3MinimalReader(GAMEDATA_AMF3_PATH.read_bytes()).read()
@@ -810,6 +811,14 @@ def _load_gamedata_meta_cached() -> dict[str, Any]:
                     rpg_raw = row.get("rpgType")
                     rpg = int(rpg_raw) if isinstance(rpg_raw, (int, float)) else None
                     shop_item_meta_by_tid[tid] = (itype, rpg)
+            ra = raw_root.get("rootAvatar")
+            if isinstance(ra, dict):
+                for k in ra.keys():
+                    ks = str(k).strip()
+                    if ks.isdigit():
+                        rid = int(ks)
+                        if rid > 0:
+                            root_avatar_ids.add(rid)
     except Exception:
         pass
 
@@ -817,6 +826,7 @@ def _load_gamedata_meta_cached() -> dict[str, Any]:
         "weaponYearsByTid": weapon_years_by_tid,
         "weaponYearsByCode": weapon_years_by_code,
         "shopItemMetaByTid": shop_item_meta_by_tid,
+        "rootAvatarIds": root_avatar_ids,
     }
     _GAMEDATA_META_CACHE = (mtime, meta)
     return meta
@@ -869,6 +879,7 @@ def _load_lobby_catalog_cached() -> dict[str, Any]:
     gd_meta = _load_gamedata_meta_cached()
     weapon_years_by_tid: dict[int, str] = gd_meta["weaponYearsByTid"]
     shop_item_meta: dict[int, tuple[int, int | None]] = gd_meta["shopItemMetaByTid"]
+    root_avatar_ids: set[int] = gd_meta.get("rootAvatarIds", set())
 
     career_rank: dict[str, tuple[int, str]] = {}
     weapon_quality_rank: dict[str, tuple[int, int, str]] = {}
@@ -993,15 +1004,21 @@ def _load_lobby_catalog_cached() -> dict[str, Any]:
                     "group": g,
                     "subType": st,
                 }
-                roles.append(role_entry)
                 if code and g in (1, 2):
                     ck = code.lower()
                     target_map = roles_t1_best if g == 1 else roles_t2_best
                     cur_best = target_map.get(ck)
                     if cur_best is None or (st == 1 and cur_best["subType"] != 1) or (st == cur_best["subType"] and tid < cur_best["tid"]):
                         target_map[ck] = role_entry
-                inv_cat, inv_cat_label = "role", "角色"
-                sub_label = "风暴联盟" if g == 1 else ("雷霆战警" if g == 2 else ("生化/突变" if g == 3 else "通用角色"))
+                if root_avatar_ids and tid not in root_avatar_ids:
+                    if tid in (1, 2):
+                        continue
+                    inv_cat, inv_cat_label = "role_other", "角色宠物/配件"
+                    sub_label = "角色皮肤/变体"
+                else:
+                    roles.append(role_entry)
+                    inv_cat, inv_cat_label = "role", "角色"
+                    sub_label = "风暴联盟" if g == 1 else ("雷霆战警" if g == 2 else ("生化/突变" if g == 3 else "通用角色"))
             else:
                 inv_cat, inv_cat_label = "role_other", "角色宠物/配件"
                 sub_label = "宠物/部件"
@@ -1046,7 +1063,7 @@ def _load_lobby_catalog_cached() -> dict[str, Any]:
 
     for lst in weapons.values():
         lst.sort(key=lambda x: (x["name"], x["tid"]))
-    roles.sort(key=lambda x: (x["subType"], x["group"], x["tid"]))
+    roles.sort(key=lambda x: (0 if x["tid"] in (150, 151) else 1, x["subType"], x["group"], x["tid"]))
     skins.sort(key=lambda x: (x["slot"], x["name"], x["tid"]))
     inventory_items.sort(key=lambda x: (x["t"], x["tid"]))
 
@@ -1283,6 +1300,7 @@ def search_inventory(
     q: str = "",
     page: int = 1,
     page_size: int = 60,
+    all_items: bool = False,
 ) -> dict[str, Any]:
     cat_data = _load_lobby_catalog_cached()
     items = cat_data["inventoryItems"]
@@ -1314,15 +1332,26 @@ def search_inventory(
                 continue
         matched.append(item)
 
+    total = len(matched)
+    if all_items:
+        limit = 2000
+        return {
+            "total": total,
+            "page": 1,
+            "pageSize": min(total, limit),
+            "truncated": total > limit,
+            "items": matched[:limit],
+        }
+
     page_size = max(1, min(200, page_size))
     page = max(1, page)
-    total = len(matched)
     start = (page - 1) * page_size
     end = start + page_size
     return {
         "total": total,
         "page": page,
         "pageSize": page_size,
+        "truncated": False,
         "items": matched[start:end],
     }
 
@@ -1416,6 +1445,15 @@ def _write_json_plain_atomic(target: Path, payload: Any) -> None:
         raise
 
 
+def _heal_role_tid(raw_tid: Any, default_tid: int) -> int:
+    tid = int(raw_tid or default_tid)
+    if tid == 1:
+        return 150
+    if tid == 2:
+        return 151
+    return max(1, tid)
+
+
 def validate_profile(payload: Any, existing: dict[str, Any] | None = None) -> dict[str, Any]:
     if not isinstance(payload, dict):
         raise ValueError("Profile payload must be a JSON object")
@@ -1428,8 +1466,8 @@ def validate_profile(payload: Any, existing: dict[str, Any] | None = None) -> di
         out[k] = v
 
     out["selectedBagIndex"] = max(0, min(4, int(out.get("selectedBagIndex", 0) or 0)))
-    out["selectedAvatarBagIndex"] = max(0, int(out.get("selectedAvatarBagIndex", 0) or 0))
-    out["defaultAvatar"] = max(1, int(out.get("defaultAvatar", 3) or 3))
+    out["selectedAvatarBagIndex"] = max(0, min(1, int(out.get("selectedAvatarBagIndex", 0) or 0)))
+    out["defaultAvatar"] = _heal_role_tid(out.get("defaultAvatar", 3), 3)
     out["defaultCareer"] = str(out.get("defaultCareer", "baofeng") or "baofeng").strip()
     out["playerName"] = str(out.get("playerName", "") or "").strip() or "玩家"
     out["lastChangePlayerName"] = int(out.get("lastChangePlayerName", 0) or 0)
@@ -1464,8 +1502,8 @@ def validate_profile(payload: Any, existing: dict[str, Any] | None = None) -> di
     for i in range(5):
         src_bag = bags_raw[i] if i < len(bags_raw) and isinstance(bags_raw[i], dict) else {}
         bag_out: dict[str, Any] = {
-            "roleTID": int(src_bag.get("roleTID", 3) or 3),
-            "roleCTID": int(src_bag.get("roleCTID", 4) or 4),
+            "roleTID": _heal_role_tid(src_bag.get("roleTID", 3), 3),
+            "roleCTID": _heal_role_tid(src_bag.get("roleCTID", 4), 4),
         }
         for slot_key in ("master", "secondary", "closed", "bom1", "bom2", "bom3"):
             slot_val = src_bag.get(slot_key)
@@ -1526,6 +1564,10 @@ def validate_profile(payload: Any, existing: dict[str, Any] | None = None) -> di
             raise ValueError(f"storageAmounts['{k}'] must be an integer amount") from exc
         if out["customInventoryOnly"] and amt <= 0:
             continue
+        if s_key == "20000001" and amt > 0:
+            s_key = "20000150"
+        elif s_key == "20000002" and amt > 0:
+            s_key = "20000151"
         cleaned_amounts[s_key] = amt
     out["storageAmounts"] = cleaned_amounts
 
@@ -1864,6 +1906,7 @@ class StudioHandler(BaseHTTPRequestHandler):
                     return vals[0] if vals else default
                 page = int(q1("page", "1") or "1")
                 page_size = int(q1("pageSize", "60") or "60")
+                all_flag = q1("all", "0").lower() in ("1", "true", "yes")
                 res = search_inventory(
                     cat=q1("cat", "all"),
                     sub=q1("sub", "all"),
@@ -1872,6 +1915,7 @@ class StudioHandler(BaseHTTPRequestHandler):
                     q=q1("q", ""),
                     page=page,
                     page_size=page_size,
+                    all_items=all_flag,
                 )
                 self._send_json(HTTPStatus.OK, res)
             elif path == "/api/profiles":

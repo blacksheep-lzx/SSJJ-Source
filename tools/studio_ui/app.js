@@ -945,8 +945,10 @@
           onPick: () => {
             const bag = state.currentProfile.bags[ctx.bagIndex];
             bag[ctx.roleField] = r.tid;
+            syncDefaultAvatarFromPreset();
             markProfileDirty();
-            renderProfileBagEditor();
+            renderAvatarPresets();
+            renderInventorySection();
             closeWeaponModal();
           },
         });
@@ -1550,6 +1552,7 @@
     $("pKillIcon2").value = icons[2] || "";
     $("pKillIcon3").value = icons[3] || "";
 
+    renderAvatarPresets();
     renderProfileBagTabs();
     renderProfileBagEditor();
     renderInventorySection();
@@ -1926,6 +1929,97 @@
     });
   }
 
+  function syncDefaultAvatarFromPreset() {
+    const prof = state.currentProfile;
+    if (!prof || !Array.isArray(prof.bags) || prof.bags.length === 0) return;
+    const presetIdx = Math.max(0, Math.min(1, Number(prof.selectedAvatarBagIndex || 0)));
+    prof.selectedAvatarBagIndex = presetIdx;
+    const bag = prof.bags[presetIdx] || prof.bags[0];
+    const targetTid = Number(prof.team === 2 ? bag.roleCTID : bag.roleTID) || 0;
+    if (targetTid > 0) {
+      prof.defaultAvatar = targetTid;
+      const role = state.profileRoleByTid.get(targetTid);
+      if (role && role.codeName) prof.defaultCareer = role.codeName;
+    }
+  }
+
+  function renderAvatarPresets() {
+    const prof = state.currentProfile;
+    const grid = $("avatarPresetsGrid");
+    if (!prof || !grid) return;
+    grid.innerHTML = "";
+    const activeIdx = Math.max(0, Math.min(1, Number(prof.selectedAvatarBagIndex || 0)));
+    $("pAvatarPresetBadge").textContent = `当前出战：配置${activeIdx === 0 ? "一" : "二"}`;
+
+    [0, 1].forEach((idx) => {
+      const bag = (prof.bags || [])[idx];
+      if (!bag) return;
+      const isActive = idx === activeIdx;
+      const box = document.createElement("div");
+      box.className = "card sub-card stack-sm" + (isActive ? " inv-row-owned" : "");
+
+      const head = document.createElement("div");
+      head.className = "row-between";
+      const title = document.createElement("strong");
+      title.textContent = `配置${idx === 0 ? "一" : "二"}`;
+      const rightHead = document.createElement("div");
+      rightHead.className = "inline-controls";
+      if (isActive) {
+        const badge = document.createElement("span");
+        badge.className = "badge badge-ok";
+        badge.textContent = "★ 当前出战";
+        rightHead.appendChild(badge);
+      } else {
+        const selBtn = document.createElement("button");
+        selBtn.type = "button";
+        selBtn.className = "btn btn-sm btn-primary";
+        selBtn.textContent = "设为当前出战";
+        selBtn.addEventListener("click", () => {
+          prof.selectedAvatarBagIndex = idx;
+          syncDefaultAvatarFromPreset();
+          markProfileDirty();
+          renderAvatarPresets();
+        });
+        rightHead.appendChild(selBtn);
+      }
+      head.append(title, rightHead);
+      box.appendChild(head);
+
+      [
+        { field: "roleTID", label: "风暴联盟角色 (T)" },
+        { field: "roleCTID", label: "雷霆战警角色 (CT)" },
+      ].forEach(({ field, label }) => {
+        const rawTid = Number(bag[field] || 0);
+        const tid = rawTid === 1 ? 150 : (rawTid === 2 ? 151 : rawTid);
+        const role = state.profileRoleByTid.get(tid);
+        const row = document.createElement("div");
+        row.className = "slot-picker-card";
+        const left = document.createElement("div");
+        const lbl = document.createElement("div");
+        lbl.className = "muted";
+        lbl.textContent = label;
+        const val = document.createElement("div");
+        const strong = document.createElement("strong");
+        strong.textContent = role ? role.name : `TID ${tid}`;
+        const code = document.createElement("span");
+        code.className = "muted mono";
+        code.textContent = role ? ` [${role.codeName} · tid=${tid}]` : "";
+        val.append(strong, code);
+        left.append(lbl, val);
+
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "btn btn-sm";
+        btn.textContent = "更换角色";
+        btn.addEventListener("click", () => openProfileRoleModal(idx, field));
+        row.append(left, btn);
+        box.appendChild(row);
+      });
+
+      grid.appendChild(box);
+    });
+  }
+
   function renderProfileBagTabs() {
     const prof = state.currentProfile;
     const selIdx = Number(prof.selectedBagIndex || 0);
@@ -1953,36 +2047,6 @@
     const grid = $("profileBagEditor");
     grid.innerHTML = "";
     if (!bag) return;
-
-    [
-      { field: "roleTID", title: "风暴联盟角色 (roleTID)" },
-      { field: "roleCTID", title: "雷霆战警角色 (roleCTID)" },
-    ].forEach(({ field, title }) => {
-      const tid = Number(bag[field] || 0);
-      const role = state.profileRoleByTid.get(tid);
-      const card = document.createElement("div");
-      card.className = "slot-picker-card";
-      const left = document.createElement("div");
-      const lbl = document.createElement("div");
-      lbl.className = "muted";
-      lbl.textContent = title;
-      const val = document.createElement("div");
-      val.innerHTML = "";
-      const strong = document.createElement("strong");
-      strong.textContent = role ? role.name : `TID ${tid}`;
-      const code = document.createElement("span");
-      code.className = "muted mono";
-      code.textContent = role ? ` [${role.codeName} · tid=${tid}]` : "";
-      val.append(strong, code);
-      left.append(lbl, val);
-
-      const btn = document.createElement("button");
-      btn.className = "btn btn-sm";
-      btn.textContent = "更换角色";
-      btn.addEventListener("click", () => openProfileRoleModal(state.activeBagTab, field));
-      card.append(left, btn);
-      grid.appendChild(card);
-    });
 
     BAG_WEAPON_SLOTS.forEach((slotSpec) => {
       const sObj = bag[slotSpec.key];
@@ -2098,6 +2162,7 @@
       state.selectedAccountLabel = $("pLabel").value.trim() || p.playerName;
       p.playerName = $("pPlayerName").value;
       p.team = parseInt($("pTeam").value, 10) === 2 ? 2 : 1;
+      syncDefaultAvatarFromPreset();
       p.lv = Math.max(1, parseInt($("pLv").value || "1", 10));
       p.vipLv = Math.max(0, parseInt($("pVipLv").value || "0", 10));
       p.clanId = Math.max(0, parseInt($("pClanId").value || "0", 10));
@@ -2287,6 +2352,39 @@
       });
       renderInventoryPickerList();
       showToast(`已将本页 ${items.length} 件物品加入库存`);
+    });
+
+    $("btnInvAddAllFiltered").addEventListener("click", async () => {
+      const resInfo = state.invPickerResults;
+      const total = resInfo ? Number(resInfo.total || 0) : 0;
+      if (total <= 0) return;
+      if (total > 2000) {
+        showToast(`当前筛选共有 ${total} 件物品（单次批量上限 2000 件），请先选择具体大类或缩小筛选范围。`, true);
+        return;
+      }
+      if (total > 100 && !confirm(`确定将当前筛选命中的全部 ${total} 件物品一次性加入个人仓库吗？`)) {
+        return;
+      }
+      try {
+        const params = new URLSearchParams({
+          cat: state.invPickerCat || "all",
+          sub: $("invPickerSub").value || "all",
+          quality: $("invPickerQuality").value || "all",
+          year: $("invPickerYear").value || "all",
+          q: ($("invPickerSearch").value || "").trim(),
+          all: "1",
+        });
+        const allRes = await apiGet(`/api/inventory/search?${params.toString()}`);
+        const allItems = allRes.items || [];
+        const customQty = parseInt($("invPickerQty").value, 10);
+        allItems.forEach((item) => {
+          addItemToInventory(item, Number.isFinite(customQty) && customQty > 0 ? customQty : item.defaultAmount);
+        });
+        renderInventoryPickerList();
+        showToast(`已将当前筛选全部 ${allItems.length} 件物品加入库存`);
+      } catch (err) {
+        showToast(`批量加入失败: ${err.message}`, true);
+      }
     });
 
     $("btnCloneProfile").addEventListener("click", async () => {
