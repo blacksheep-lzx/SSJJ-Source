@@ -8,6 +8,14 @@ using SSJJ.Server.Snapshot;
 
 namespace SSJJ.Server.Bots
 {
+    public readonly record struct BotResolvedLoadout(
+        string Primary,
+        string PrimarySkin,
+        string? Secondary,
+        string SecondarySkin,
+        string Melee,
+        string MeleeSkin);
+
     /// <summary>
     /// 服务端权威人机 AI（融合 S1 拟人决策大脑 PlayerBotBrain、掩体换弹、巡逻寻路，
     /// 以及本地 static/peaceful 模式、闪光/烟雾视线、近战延迟挥砍与受击减速同步）
@@ -33,6 +41,7 @@ namespace SSJJ.Server.Bots
         private readonly OfficialPhysicsWorld? _officialPhysics;
         private readonly BspNavGraph? _navGraph;
         private readonly bool _freeForAll;
+        private readonly bool _isMeleeOnly;
         private readonly string _difficulty;
         private readonly string _botMode;
         private readonly bool _encounterBehavior;
@@ -40,6 +49,10 @@ namespace SSJJ.Server.Bots
         private readonly float _spawnY;
         private readonly float _spawnZ;
         private readonly float _spawnYaw;
+        private readonly int _spawnArmor;
+        private readonly Func<BotAgent, Random, BotResolvedLoadout?>? _loadoutRerollResolver;
+        private readonly bool? _globalRerollOnRespawn;
+        private readonly float? _globalRerollChance;
 
         internal GameTables Tables => _tables;
         internal OfficialPhysicsWorld? OfficialPhysics => _officialPhysics;
@@ -55,8 +68,12 @@ namespace SSJJ.Server.Bots
         }
 
         public BotStyleProfile Style { get; set; }
+        public BotTemplate? Template { get; }
+        public bool HasDefuser { get; set; }
         public string? SecondaryWeapon { get; set; }
+        public string SecondaryWeaponSkin { get; set; } = "";
         public string MeleeWeapon { get; set; } = "dagger";
+        public string MeleeWeaponSkin { get; set; } = "";
 
         public string BotMode => _botMode;
         public bool IsStatic => _botMode == "static";
@@ -106,7 +123,16 @@ namespace SSJJ.Server.Bots
             bool encounterBehavior = false,
             BotStyleProfile? style = null,
             BotTacticalCoordinator? coordinator = null,
-            Func<int, int, List<PlayerBasicInfo>, BspSpawnPoint>? spawnResolver = null)
+            Func<int, int, List<PlayerBasicInfo>, BspSpawnPoint>? spawnResolver = null,
+            BotProfile? profileOverride = null,
+            int armor = 100,
+            bool hasDefuser = false,
+            BotTemplate? template = null,
+            string? secondaryWeaponSkin = null,
+            string? meleeWeaponSkin = null,
+            Func<BotAgent, Random, BotResolvedLoadout?>? loadoutRerollResolver = null,
+            bool? globalRerollOnRespawn = null,
+            float? globalRerollChance = null)
         {
             Id = id;
             Team = team;
@@ -115,6 +141,7 @@ namespace SSJJ.Server.Bots
             _officialPhysics = officialPhysics;
             _navGraph = navGraph;
             _freeForAll = freeForAll;
+            _isMeleeOnly = isMeleeOnly;
             _difficulty = ServerConfig.NormalizeBotDifficulty(difficulty) ?? "normal";
             _botMode = ServerConfig.NormalizeBotMode(botMode) ?? "combat";
             _encounterBehavior = encounterBehavior;
@@ -122,16 +149,24 @@ namespace SSJJ.Server.Bots
             _spawnY = y;
             _spawnZ = z;
             _spawnYaw = yaw;
+            _spawnArmor = Math.Clamp(armor, 0, 100);
             _wallFollowSign = (id & 1) == 0 ? 1f : -1f;
             _coordinator = coordinator;
             _spawnResolver = spawnResolver;
+            _loadoutRerollResolver = loadoutRerollResolver;
+            _globalRerollOnRespawn = globalRerollOnRespawn;
+            _globalRerollChance = globalRerollChance;
+            Template = template;
+            HasDefuser = hasDefuser;
+            SecondaryWeaponSkin = secondaryWeaponSkin ?? "";
+            MeleeWeaponSkin = meleeWeaponSkin ?? "";
             Style = (style ?? BotStyleProfile.Balanced).Clamped();
 
             int botSeed = unchecked(seed ^ (id * 265443576));
             _rng = new Random(botSeed);
             if (!encounterBehavior)
             {
-                _brain = new PlayerBotBrain(id, _rng, BotProfile.For(_difficulty));
+                _brain = new PlayerBotBrain(id, _rng, profileOverride ?? BotProfile.For(_difficulty));
                 _brain.Reset(0);
                 _tacticalBrain = new BotTacticalBrain(this, _brain, _coordinator);
             }
@@ -144,7 +179,7 @@ namespace SSJJ.Server.Bots
             int slot = (isMeleeOnly || (wDef?.IsMelee ?? false))
                 ? 3
                 : (wDef?.WeaponType == 0 ? 2 : 1);
-            int maxClip = wDef?.MaxClip ?? (slot == 3 ? 0 : 30);
+            int maxClip = slot == 3 ? 0 : (wDef?.MaxClip ?? 30);
 
             Snap = new PlayerBasicInfo
             {
@@ -154,7 +189,7 @@ namespace SSJJ.Server.Bots
                 Career = career,
                 Hp = 100,
                 MaxHp = 100,
-                Zhuangjia = 100,
+                Zhuangjia = _spawnArmor,
                 Hudun = 0,
                 IsBot = true,
                 BotQuality = quality,
@@ -165,7 +200,7 @@ namespace SSJJ.Server.Bots
                 CurrentWeaponIndex = slot,
                 CurrentClip = maxClip,
                 MaxClip = maxClip,
-                CurrentCarryClip = maxClip * 4,
+                CurrentCarryClip = maxClip > 0 ? Math.Max(wDef?.MaxCarryClip ?? 0, maxClip * 4) : 0,
                 PosX = x,
                 PosY = y,
                 PosZ = z,
@@ -199,10 +234,11 @@ namespace SSJJ.Server.Bots
             _c4SavedWeapon = null;
             Weapon.ResetPendingMelee();
             var def = _tables.GetWeapon(meleeWeapon);
+            string resolvedMelee = string.IsNullOrWhiteSpace(def.Name) ? "dagger" : def.Name;
             Snap.CurrentWeapon = 3;
             Snap.CurrentWeaponIndex = 3;
-            Snap.CurrentWeaponName = string.IsNullOrWhiteSpace(def.Name) ? "dagger" : def.Name;
-            Snap.CurrentWeaponSkinName = "";
+            Snap.CurrentWeaponName = resolvedMelee;
+            Snap.CurrentWeaponSkinName = string.Equals(resolvedMelee, MeleeWeapon, StringComparison.OrdinalIgnoreCase) ? MeleeWeaponSkin : "";
             Snap.MaxClip = 0;
             Snap.CurrentClip = 0;
             Snap.CurrentCarryClip = 0;
@@ -316,7 +352,7 @@ namespace SSJJ.Server.Bots
             Snap.CurrentWeapon = 2;
             Snap.CurrentWeaponIndex = 2;
             Snap.CurrentWeaponName = secDef.Name;
-            Snap.CurrentWeaponSkinName = "";
+            Snap.CurrentWeaponSkinName = SecondaryWeaponSkin;
             Snap.MaxClip = _secondaryAmmo.Value.MaxClip;
             Snap.CurrentClip = _secondaryAmmo.Value.Clip;
             Snap.CurrentCarryClip = _secondaryAmmo.Value.Carry;
@@ -370,7 +406,7 @@ namespace SSJJ.Server.Bots
             Weapon.ResetPendingMelee();
             Snap.CurrentWeapon = Snap.CurrentWeaponIndex = 3;
             Snap.CurrentWeaponName = meleeName;
-            Snap.CurrentWeaponSkinName = "";
+            Snap.CurrentWeaponSkinName = string.Equals(meleeName, MeleeWeapon, StringComparison.OrdinalIgnoreCase) ? MeleeWeaponSkin : "";
             Snap.MaxClip = 0;
             Snap.CurrentClip = 0;
             Snap.CurrentCarryClip = 0;
@@ -400,7 +436,7 @@ namespace SSJJ.Server.Bots
 
             G_Combat.ResetSpawnAnimation(Snap);
             Snap.Hp = Snap.MaxHp > 0 ? Snap.MaxHp : 100;
-            Snap.Zhuangjia = 100;
+            Snap.Zhuangjia = _spawnArmor;
             Snap.Hudun = 0;
             Snap.BlindRemainSec = 0f;
             Snap.InvincibleTime = Math.Max(0, invincibleMs);
@@ -444,7 +480,41 @@ namespace SSJJ.Server.Bots
             }
             _emptyGun = null;
 
-            if (Snap.MaxClip > 0)
+            bool rerolled = false;
+            if (!_isMeleeOnly && Template != null && _loadoutRerollResolver != null && Template.HasRerollVariance())
+            {
+                bool rerollEnabled = _globalRerollOnRespawn ?? Template.RerollOnRespawn;
+                float rerollChance = Math.Clamp(_globalRerollChance ?? Template.RerollChance, 0f, 1f);
+                if (rerollEnabled && rerollChance > 0f && _rng.NextDouble() < rerollChance)
+                {
+                    var next = _loadoutRerollResolver(this, _rng);
+                    if (next.HasValue)
+                    {
+                        var r = next.Value;
+                        var newDef = _tables.GetWeapon(r.Primary);
+                        int slot = newDef.IsMelee ? 3 : (newDef.WeaponType == 0 ? 2 : 1);
+                        int maxClip = slot == 3 ? 0 : (newDef.MaxClip > 0 ? newDef.MaxClip : 30);
+                        Snap.CurrentWeapon = slot;
+                        Snap.CurrentWeaponIndex = slot;
+                        Snap.CurrentWeaponName = r.Primary;
+                        Snap.CurrentWeaponSkinName = r.PrimarySkin;
+                        Snap.MaxClip = maxClip;
+                        Snap.CurrentClip = maxClip;
+                        Snap.CurrentCarryClip = maxClip > 0 ? Math.Max(newDef.MaxCarryClip, maxClip * 4) : 0;
+                        Snap.WeaponAccuracy = newDef.DefaultAccuracy;
+                        SecondaryWeapon = r.Secondary;
+                        SecondaryWeaponSkin = r.SecondarySkin;
+                        MeleeWeapon = r.Melee;
+                        MeleeWeaponSkin = r.MeleeSkin;
+                        Snap.NextAttackTimer = Snap.NextSecondaryAttackTimer = Snap.ClientTime + 250;
+                        rerolled = true;
+                        Console.WriteLine(
+                            $"[Bot] P{Id} ({Name}) respawn reroll -> primary={r.Primary}{(string.IsNullOrEmpty(r.PrimarySkin) ? "" : $"[{r.PrimarySkin}]")} secondary={r.Secondary ?? "none"} melee={r.Melee}");
+                    }
+                }
+            }
+
+            if (!rerolled && Snap.MaxClip > 0)
             {
                 Snap.CurrentClip = Snap.MaxClip;
                 Snap.CurrentCarryClip = Math.Max(Snap.CurrentCarryClip, Snap.MaxClip * 4);

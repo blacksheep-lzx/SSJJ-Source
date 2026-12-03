@@ -23,8 +23,14 @@ namespace SSJJ.Server.Bots
         private static readonly string[] SpawnCamperPrimaryPool = ["rpk", "ak47", "mp5", "m4a1"];
         private static readonly string[] BalancedPrimaryPool = ["m4a1", "ak47", "rpk", "mp5", "awp", "deagle", "usp45", "glock"];
         private static readonly string[] SecondaryPistolPool = ["deagle", "glock", "usp45"];
+        private static readonly string[] WildcardPrimaryPool = ["m4a1", "ak47", "awp", "mp5", "rpk", "spas12", "m3", "aug", "famas", "scar", "p90", "xm1014"];
+        private static readonly string[] WildcardSecondaryPool = ["deagle", "usp45", "glock", "92fs"];
+        private static readonly string[] WildcardMeleePool = ["dagger"];
 
         private readonly List<BotAgent> _agents = new List<BotAgent>();
+        private readonly HashSet<string> _preloadWeapons = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        private readonly HashSet<string> _preloadWeaponSkins = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        private readonly HashSet<string> _warnedInvalidWeapons = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         private readonly ServerConfig _cfg;
         private readonly GameTables _tables;
         private readonly BspMapData _bsp;
@@ -57,6 +63,9 @@ namespace SSJJ.Server.Bots
 
         public IReadOnlyList<BotAgent> Agents => _agents;
 
+        public IReadOnlyCollection<string> CollectPreloadWeapons() => _preloadWeapons;
+        public IReadOnlyCollection<string> CollectPreloadWeaponSkins() => _preloadWeaponSkins;
+
         public void BeginTick(List<PlayerBasicInfo> allEntities, int serverTimeMs)
         {
             _coordinator.BeginTick(allEntities, serverTimeMs);
@@ -70,6 +79,13 @@ namespace SSJJ.Server.Bots
         public void SpawnAll()
         {
             _agents.Clear();
+            _preloadWeapons.Clear();
+            _preloadWeaponSkins.Clear();
+            foreach (string w in DefaultBotPreloadWeapons)
+            {
+                if (_tables.HasWeaponDefinition(w)) _preloadWeapons.Add(w);
+            }
+
             int raceType = _cfg.EffectiveRaceType;
             if (ServerConfig.IsPve(raceType) || _cfg.BotMode == "off") return;
             bool ffa = ServerConfig.IsFreeForAll(raceType);
@@ -78,14 +94,60 @@ namespace SSJJ.Server.Bots
             var humanBags = _cfg.GetHumanBags(0);
             var activeBag = humanBags[Math.Clamp(_cfg.GetHumanActiveBag(0) - 1, 0, Math.Max(0, humanBags.Count - 1))];
             string meleeWpn = string.IsNullOrWhiteSpace(activeBag.Melee) ? "dagger" : activeBag.Melee;
+            if (meleeOnly && _tables.HasWeaponDefinition(meleeWpn))
+            {
+                _preloadWeapons.Add(meleeWpn);
+            }
+            if (raceType == 74 && _tables.HasWeaponDefinition("dagger"))
+            {
+                _preloadWeapons.Add("dagger");
+            }
 
             int botIdx = 0;
             int team1RosterIndex = 0;
             int team2RosterIndex = 0;
             var placedSpawns = new List<(float X, float Y, float Z, int Team)>();
             var spawnRng = _cfg.Seed == 12345 ? Random.Shared : _rng;
+            var nameCounts = new Dictionary<string, int>(StringComparer.Ordinal);
 
-            void AddBot(int team, string label, int num)
+            bool useTemplates = _templateStore.HasTemplates;
+            List<BotTemplate> poolTeam1 = useTemplates ? _templateStore.GetEnabledTemplatesForTeam(1, isFreeForAll: false) : new();
+            List<BotTemplate> poolTeam2 = useTemplates ? _templateStore.GetEnabledTemplatesForTeam(2, isFreeForAll: false) : new();
+            List<BotTemplate> poolFfa = useTemplates ? _templateStore.GetEnabledTemplatesForTeam(1, isFreeForAll: true) : new();
+            List<BotTemplate> remainingTeam1 = new(poolTeam1);
+            List<BotTemplate> remainingTeam2 = new(poolTeam2);
+            List<BotTemplate> remainingFfa = new(poolFfa);
+
+            BotRosterPreset? activeRoster = null;
+            if (useTemplates && string.Equals(_cfg.StudioRoster.SelectionMode, "roster_preset", StringComparison.OrdinalIgnoreCase))
+            {
+                if (!string.IsNullOrWhiteSpace(_cfg.StudioRoster.ActiveRosterId))
+                {
+                    activeRoster = _templateStore.GetRoster(_cfg.StudioRoster.ActiveRosterId);
+                    if (activeRoster == null)
+                    {
+                        Console.WriteLine($"[BotTemplates] WARNING: active_roster_id '{_cfg.StudioRoster.ActiveRosterId}' not found, falling back to weighted_random");
+                    }
+                }
+                else
+                {
+                    Console.WriteLine("[BotTemplates] WARNING: selection_mode=roster_preset with empty active_roster_id, falling back to weighted_random");
+                }
+            }
+
+            Queue<string>? presetQueue1 = activeRoster != null ? new Queue<string>(activeRoster.Team1TemplateIds) : null;
+            Queue<string>? presetQueue2 = activeRoster != null ? new Queue<string>(activeRoster.Team2TemplateIds) : null;
+            Queue<string>? presetQueueFfa = activeRoster != null ? new Queue<string>(activeRoster.FfaTemplateIds) : null;
+
+            string DeduplicateName(string rawName)
+            {
+                string clean = string.IsNullOrWhiteSpace(rawName) ? "AI" : rawName.Trim();
+                int next = nameCounts.TryGetValue(clean, out int c) ? c + 1 : 1;
+                nameCounts[clean] = next;
+                return next == 1 ? clean : $"{clean}#{next}";
+            }
+
+            void AddBot(int team, string fallbackLabel, int num)
             {
                 int id = FirstBotId + botIdx++;
                 var sp = _bsp.PickDispersedSpawn(team, ffa, placedSpawns, spawnRng);
@@ -98,30 +160,72 @@ namespace SSJJ.Server.Bots
                 }
                 placedSpawns.Add((x, y, z, team));
 
+                int botSeed = _cfg.Seed == 12345
+                    ? unchecked(Environment.TickCount ^ (id * 265443576))
+                    : unchecked(_cfg.Seed ^ (id * 265443576));
+                var botRng = new Random(botSeed);
+
                 int lineupTeam = team is 1 or 2 ? team : ((id & 1) == 0 ? 1 : 2);
                 string preferredCareer = ffa
                     ? (botIdx % 2 == 0 ? _cfg.Career : _cfg.BotCareer)
                     : (team == _cfg.PlayerTeam ? _cfg.Career : _cfg.BotCareer);
                 int rosterIndex = lineupTeam == 1 ? team1RosterIndex++ : team2RosterIndex++;
-                string career = ResolveTeamRosterCareer(preferredCareer, lineupTeam, rosterIndex);
 
-                var style = BotStyleProfile.BuiltInRotation[(botIdx - 1) % BotStyleProfile.BuiltInRotation.Length];
-                string weapon;
-                string? secondaryWeapon = null;
-                if (meleeOnly)
+                BotTemplate? tpl = null;
+                if (useTemplates)
                 {
-                    weapon = meleeWpn;
+                    tpl = ffa
+                        ? PickNextTemplate(presetQueueFfa, remainingFfa, poolFfa, botRng)
+                        : (team == 1
+                            ? PickNextTemplate(presetQueue1, remainingTeam1, poolTeam1, botRng)
+                            : PickNextTemplate(presetQueue2, remainingTeam2, poolTeam2, botRng));
                 }
-                else if (raceType == 74)
+
+                string label;
+                string career;
+                BotStyleProfile style;
+                BotProfile? profileOverride = null;
+                int armor = 100;
+                bool hasDefuser = false;
+                BotResolvedLoadout loadout;
+                Func<BotAgent, Random, BotResolvedLoadout?>? rerollResolver = null;
+
+                if (tpl != null)
                 {
-                    weapon = "dagger";
+                    label = DeduplicateName(tpl.Name);
+                    career = ResolveTemplateCareer(tpl, preferredCareer, lineupTeam, rosterIndex, botRng);
+                    var fallbackStyle = BotStyleProfile.BuiltInRotation[(botIdx - 1) % BotStyleProfile.BuiltInRotation.Length];
+                    style = _templateStore.GetStyle(tpl.StyleId, fallbackStyle);
+                    profileOverride = BotProfile.ApplyOverride(BotProfile.For(_cfg.BotDifficulty), tpl.DifficultyOverride);
+                    armor = tpl.Armor;
+                    hasDefuser = tpl.HasDefuser;
+                    loadout = ResolveTemplateLoadout(tpl, lineupTeam, meleeOnly, raceType, meleeWpn, botRng);
+                    RegisterTemplatePreload(tpl, lineupTeam, meleeOnly, raceType, meleeWpn);
+                    if (!meleeOnly && raceType != 74 && tpl.HasRerollVariance())
+                    {
+                        var capturedTpl = tpl;
+                        int capturedTeam = lineupTeam;
+                        rerollResolver = (_, r) => ResolveTemplateLoadout(capturedTpl, capturedTeam, meleeOnly: false, raceType, meleeWpn, r);
+                    }
                 }
                 else
                 {
-                    int loadoutSeed = _cfg.Seed == 12345
-                        ? unchecked(Environment.TickCount ^ (id * 265443576))
-                        : unchecked(_cfg.Seed ^ (id * 265443576));
-                    (weapon, secondaryWeapon) = PickBotLoadout(style, new Random(loadoutSeed));
+                    label = fallbackLabel;
+                    career = ResolveTeamRosterCareer(preferredCareer, lineupTeam, rosterIndex);
+                    style = BotStyleProfile.BuiltInRotation[(botIdx - 1) % BotStyleProfile.BuiltInRotation.Length];
+                    if (meleeOnly)
+                    {
+                        loadout = new BotResolvedLoadout(meleeWpn, "", null, "", meleeWpn, "");
+                    }
+                    else if (raceType == 74)
+                    {
+                        loadout = new BotResolvedLoadout("dagger", "", null, "", "dagger", "");
+                    }
+                    else
+                    {
+                        var (w, sec) = PickBotLoadout(style, botRng);
+                        loadout = new BotResolvedLoadout(w, "", sec, "", "dagger", "");
+                    }
                 }
 
                 var agent = new BotAgent(
@@ -129,8 +233,8 @@ namespace SSJJ.Server.Bots
                     team: team,
                     name: label,
                     career: career,
-                    weapon: weapon,
-                    weaponSkin: "",
+                    weapon: loadout.Primary,
+                    weaponSkin: loadout.PrimarySkin,
                     x: x,
                     y: y,
                     z: z,
@@ -146,8 +250,18 @@ namespace SSJJ.Server.Bots
                     seed: _cfg.Seed,
                     style: style,
                     coordinator: _coordinator,
-                    spawnResolver: PickRespawnForBot);
-                agent.SecondaryWeapon = secondaryWeapon;
+                    spawnResolver: PickRespawnForBot,
+                    profileOverride: profileOverride,
+                    armor: armor,
+                    hasDefuser: hasDefuser,
+                    template: tpl,
+                    secondaryWeaponSkin: loadout.SecondarySkin,
+                    meleeWeaponSkin: loadout.MeleeSkin,
+                    loadoutRerollResolver: rerollResolver,
+                    globalRerollOnRespawn: _cfg.StudioRoster.GlobalRerollOnRespawn,
+                    globalRerollChance: _cfg.StudioRoster.GlobalRerollChance);
+                agent.SecondaryWeapon = loadout.Secondary;
+                agent.MeleeWeapon = loadout.Melee;
 
                 _officialPhysics.RegisterEntity(id, team, career, true, x, y, z);
                 _officialPhysics.SetSpawnGhost(id, 1200);
@@ -176,11 +290,248 @@ namespace SSJJ.Server.Bots
                 }
             }
 
-            Console.WriteLine($"[SSJJ-Server][BOT-DIRECTOR] Spawned {_agents.Count} bots (ally={_cfg.AllyBots}, enemy={_cfg.EnemyBots}, raceType={raceType}, map={_cfg.MapId}, highGroundSpots={_coordinator.HighGroundSpotCount}, defensiveSpots={_coordinator.DefensiveSpotCount})");
+            Console.WriteLine($"[SSJJ-Server][BOT-DIRECTOR] Spawned {_agents.Count} bots (ally={_cfg.AllyBots}, enemy={_cfg.EnemyBots}, raceType={raceType}, map={_cfg.MapId}, highGroundSpots={_coordinator.HighGroundSpotCount}, defensiveSpots={_coordinator.DefensiveSpotCount}, preloadWeapons={_preloadWeapons.Count}, preloadSkins={_preloadWeaponSkins.Count})");
             for (int i = 0; i < _agents.Count; i++)
             {
                 var a = _agents[i];
-                Console.WriteLine($"[SSJJ-Server][BOT-DIRECTOR]   P{a.Id} {a.Name} T{a.Team} style={a.Style.Id} primary={a.Snap.CurrentWeaponName} secondary={a.SecondaryWeapon ?? "-"}");
+                Console.WriteLine($"[Bot] Spawned P{a.Id} {a.Name} T{a.Team} tpl={a.Template?.Id ?? "builtin"} style={a.Style.Id} armor={a.Snap.Zhuangjia} defuser={a.HasDefuser} primary={a.Snap.CurrentWeaponName} secondary={a.SecondaryWeapon ?? "none"} melee={a.MeleeWeapon}");
+            }
+        }
+
+        private BotTemplate? PickNextTemplate(Queue<string>? presetQueue, List<BotTemplate> remainingPool, IReadOnlyList<BotTemplate> fullPool, Random rng)
+        {
+            while (presetQueue != null && presetQueue.Count > 0)
+            {
+                string id = presetQueue.Dequeue();
+                var tpl = _templateStore.GetTemplate(id);
+                if (tpl is { Enabled: true })
+                {
+                    return tpl;
+                }
+                Console.WriteLine($"[BotTemplates] WARNING: roster entry '{id}' missing or disabled, falling back to pool");
+            }
+
+            if (fullPool.Count == 0) return null;
+            if (remainingPool.Count == 0)
+            {
+                remainingPool.AddRange(fullPool);
+            }
+
+            float totalWeight = 0f;
+            for (int i = 0; i < remainingPool.Count; i++)
+            {
+                totalWeight += Math.Max(0.01f, remainingPool[i].Weight);
+            }
+
+            double roll = rng.NextDouble() * totalWeight;
+            int chosen = remainingPool.Count - 1;
+            float acc = 0f;
+            for (int i = 0; i < remainingPool.Count; i++)
+            {
+                acc += Math.Max(0.01f, remainingPool[i].Weight);
+                if (roll <= acc)
+                {
+                    chosen = i;
+                    break;
+                }
+            }
+
+            var picked = remainingPool[chosen];
+            remainingPool.RemoveAt(chosen);
+            return picked;
+        }
+
+        private string ResolveTemplateCareer(BotTemplate tpl, string preferredCareer, int lineupTeam, int rosterIndex, Random rng)
+        {
+            if (tpl.Careers.Count > 0)
+            {
+                int start = rng.Next(tpl.Careers.Count);
+                for (int i = 0; i < tpl.Careers.Count; i++)
+                {
+                    string raw = tpl.Careers[(start + i) % tpl.Careers.Count];
+                    if (string.IsNullOrWhiteSpace(raw)) continue;
+                    return ResolveSafeBotCareer(raw, lineupTeam);
+                }
+            }
+            return ResolveTeamRosterCareer(preferredCareer, lineupTeam, rosterIndex);
+        }
+
+        private BotResolvedLoadout ResolveTemplateLoadout(
+            BotTemplate tpl,
+            int lineupTeam,
+            bool meleeOnly,
+            int raceType,
+            string modeMeleeWeapon,
+            Random rng)
+        {
+            if (meleeOnly)
+            {
+                var (m, mSkin) = PickTemplateWeaponChoice(tpl.Loadouts.SelectMany(l => l.Melee).ToList(), WildcardMeleePool, lineupTeam, modeMeleeWeapon, rng);
+                return new BotResolvedLoadout(m, mSkin, null, "", m, mSkin);
+            }
+            if (raceType == 74)
+            {
+                return new BotResolvedLoadout("dagger", "", null, "", "dagger", "");
+            }
+
+            BotLoadout? chosenLoadout = PickWeightedLoadout(tpl.Loadouts, rng);
+            if (chosenLoadout == null)
+            {
+                var style = _templateStore.GetStyle(tpl.StyleId);
+                var (fp, fsec) = PickBotLoadout(style, rng);
+                return new BotResolvedLoadout(fp, "", fsec, "", "dagger", "");
+            }
+
+            var (melee, meleeSkin) = PickTemplateWeaponChoice(chosenLoadout.Melee, WildcardMeleePool, lineupTeam, "dagger", rng);
+            var (sec, secSkin) = chosenLoadout.Secondary.Count > 0
+                ? PickTemplateWeaponChoice(chosenLoadout.Secondary, WildcardSecondaryPool, lineupTeam, "deagle", rng)
+                : ((string?)null, "");
+
+            string primary;
+            string primarySkin;
+            if (chosenLoadout.Primary.Count > 0)
+            {
+                (primary, primarySkin) = PickTemplateWeaponChoice(chosenLoadout.Primary, WildcardPrimaryPool, lineupTeam, "m4a1", rng);
+            }
+            else if (!string.IsNullOrWhiteSpace(sec))
+            {
+                primary = sec;
+                primarySkin = secSkin;
+                sec = null;
+                secSkin = "";
+            }
+            else
+            {
+                primary = melee;
+                primarySkin = meleeSkin;
+            }
+
+            var pDef = _tables.GetWeapon(primary);
+            if (pDef.WeaponType == 0)
+            {
+                sec = null;
+                secSkin = "";
+            }
+
+            return new BotResolvedLoadout(primary, primarySkin, sec, secSkin, melee, meleeSkin);
+        }
+
+        private static BotLoadout? PickWeightedLoadout(IReadOnlyList<BotLoadout> loadouts, Random rng)
+        {
+            if (loadouts.Count == 0) return null;
+            if (loadouts.Count == 1) return loadouts[0];
+            float total = 0f;
+            for (int i = 0; i < loadouts.Count; i++) total += Math.Max(0.01f, loadouts[i].Weight);
+            double roll = rng.NextDouble() * total;
+            float acc = 0f;
+            for (int i = 0; i < loadouts.Count; i++)
+            {
+                acc += Math.Max(0.01f, loadouts[i].Weight);
+                if (roll <= acc) return loadouts[i];
+            }
+            return loadouts[^1];
+        }
+
+        private (string Weapon, string Skin) PickTemplateWeaponChoice(
+            IReadOnlyList<WeaponChoice> choices,
+            string[] wildcardPool,
+            int lineupTeam,
+            string fallbackWeapon,
+            Random rng)
+        {
+            if (choices.Count == 0)
+            {
+                string fb = _tables.HasWeaponDefinition(fallbackWeapon) ? fallbackWeapon : "m4a1";
+                return (fb, "");
+            }
+
+            var choice = choices[rng.Next(choices.Count)];
+            string rawWeapon = choice.Weapon?.Trim() ?? "";
+            if (rawWeapon == "*")
+            {
+                var valid = wildcardPool.Where(_tables.HasWeaponDefinition).ToArray();
+                if (valid.Length > 0)
+                {
+                    return (valid[rng.Next(valid.Length)], "");
+                }
+                string fb = _tables.HasWeaponDefinition(fallbackWeapon) ? fallbackWeapon : "m4a1";
+                return (fb, "");
+            }
+
+            string resolved = _tables.ResolveWeaponName(rawWeapon, lineupTeam);
+            if (string.IsNullOrWhiteSpace(resolved) || !_tables.HasWeaponDefinition(resolved))
+            {
+                if (_warnedInvalidWeapons.Add(rawWeapon))
+                {
+                    Console.WriteLine($"[BotTemplates] WARNING: unknown weapon '{rawWeapon}' in template, falling back to '{fallbackWeapon}'");
+                }
+                string fb = _tables.HasWeaponDefinition(fallbackWeapon) ? fallbackWeapon : "m4a1";
+                return (fb, "");
+            }
+
+            string skin = "";
+            if (!string.IsNullOrWhiteSpace(choice.Skin))
+            {
+                string rawSkin = choice.Skin.Trim();
+                if (_tables.GetSkin(rawSkin) != null)
+                {
+                    skin = rawSkin;
+                }
+                else if (_warnedInvalidWeapons.Add($"skin:{rawSkin}"))
+                {
+                    Console.WriteLine($"[BotTemplates] WARNING: unknown weapon skin '{rawSkin}', stripping skin");
+                }
+            }
+            return (resolved, skin);
+        }
+
+        private void RegisterTemplatePreload(BotTemplate tpl, int lineupTeam, bool meleeOnly, int raceType, string modeMeleeWeapon)
+        {
+            if (raceType == 74)
+            {
+                if (_tables.HasWeaponDefinition("dagger")) _preloadWeapons.Add("dagger");
+                return;
+            }
+            if (meleeOnly && _tables.HasWeaponDefinition(modeMeleeWeapon))
+            {
+                _preloadWeapons.Add(modeMeleeWeapon);
+            }
+
+            foreach (var lo in tpl.Loadouts)
+            {
+                if (!meleeOnly)
+                {
+                    AddPreloadSlotChoices(lo.Primary, WildcardPrimaryPool, lineupTeam);
+                    AddPreloadSlotChoices(lo.Secondary, WildcardSecondaryPool, lineupTeam);
+                }
+                AddPreloadSlotChoices(lo.Melee, WildcardMeleePool, lineupTeam);
+            }
+        }
+
+        private void AddPreloadSlotChoices(IReadOnlyList<WeaponChoice> choices, string[] wildcardPool, int lineupTeam)
+        {
+            foreach (var ch in choices)
+            {
+                string raw = ch.Weapon?.Trim() ?? "";
+                if (string.IsNullOrEmpty(raw)) continue;
+                if (raw == "*")
+                {
+                    foreach (string w in wildcardPool)
+                    {
+                        if (_tables.HasWeaponDefinition(w)) _preloadWeapons.Add(w);
+                    }
+                    continue;
+                }
+
+                string resolved = _tables.ResolveWeaponName(raw, lineupTeam);
+                if (!string.IsNullOrWhiteSpace(resolved) && _tables.HasWeaponDefinition(resolved))
+                {
+                    _preloadWeapons.Add(resolved);
+                    if (!string.IsNullOrWhiteSpace(ch.Skin) && _tables.GetSkin(ch.Skin.Trim()) != null)
+                    {
+                        _preloadWeaponSkins.Add(ch.Skin.Trim());
+                    }
+                }
             }
         }
 

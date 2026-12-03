@@ -26,6 +26,8 @@ namespace SSJJ.Server.Network
         private readonly ServerConfig _cfg;
         private readonly GameTables? _tables;
         private readonly IReadOnlyCollection<string> _botCareers;
+        private readonly IReadOnlyCollection<string> _botPreloadWeapons;
+        private readonly IReadOnlyCollection<string> _botPreloadWeaponSkins;
         private TcpListener? _listener;
         private volatile bool _running;
         private NetworkStream? _flashProxyStream;
@@ -50,13 +52,17 @@ namespace SSJJ.Server.Network
             IPAddress? bindAddress = null,
             GameTables? tables = null,
             IReadOnlyCollection<string>? botCareers = null,
-            ClientSessionRegistry? sessions = null)
+            ClientSessionRegistry? sessions = null,
+            IReadOnlyCollection<string>? botPreloadWeapons = null,
+            IReadOnlyCollection<string>? botPreloadWeaponSkins = null)
         {
             _cfg = cfg;
             _port = port;
             _bindAddr = bindAddress ?? BindPolicy.Resolve();
             _tables = tables;
             _botCareers = botCareers ?? Array.Empty<string>();
+            _botPreloadWeapons = botPreloadWeapons ?? Array.Empty<string>();
+            _botPreloadWeaponSkins = botPreloadWeaponSkins ?? Array.Empty<string>();
             Sessions = sessions ?? new ClientSessionRegistry();
         }
 
@@ -477,6 +483,17 @@ namespace SSJJ.Server.Network
                 foreach (var bw in Bots.BotDirector.DefaultBotPreloadWeapons)
                 {
                     AddWeaponAndSkin(bw, null, weapons, weaponSkins);
+                }
+                foreach (var bw in _botPreloadWeapons)
+                {
+                    AddWeaponAndSkin(bw, null, weapons, weaponSkins);
+                }
+                foreach (var bSkin in _botPreloadWeaponSkins)
+                {
+                    if (!string.IsNullOrWhiteSpace(bSkin) && _tables?.GetSkin(bSkin) != null)
+                    {
+                        weaponSkins.Add(bSkin);
+                    }
                 }
             }
             if (ServerConfig.IsExplode(raceType))

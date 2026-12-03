@@ -1056,16 +1056,17 @@ namespace SSJJ.Server.GameModes
             }
             else
             {
+                int defuseMs = bestDefuser.HasDefuser ? Math.Max(2000, ExplodeRules.DefuseMs / 2) : ExplodeRules.DefuseMs;
                 if (_botDefuseActorId != bestDefuser.Id)
                 {
                     CancelBotDefuseProgress(tcp);
                     _botDefuseActorId = bestDefuser.Id;
                     _botDefuseProgressActive = true;
-                    tcp.BroadcastC4Progress(ProgressType.DEMOLITION, ExplodeRules.DefuseMs);
+                    tcp.BroadcastC4Progress(ProgressType.DEMOLITION, defuseMs);
                 }
 
                 _botDefuseProgressSec += dt;
-                if (_botDefuseProgressSec * 1000f >= ExplodeRules.DefuseMs)
+                if (_botDefuseProgressSec * 1000f >= defuseMs)
                     DefuseC4(bestDefuser.Snap, tcp);
             }
         }

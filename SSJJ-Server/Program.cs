@@ -190,7 +190,9 @@ namespace SSJJ.Server
             var sessions = new ClientSessionRegistry(cfg.MaxHumanPlayers);
             var tcp = new TcpBattleGateway(cfg, cfg.TcpPort, null, tables,
                 botDirector.Agents.Select(bot => bot.Snap.Career).ToArray(),
-                sessions: sessions);
+                sessions: sessions,
+                botPreloadWeapons: botDirector.CollectPreloadWeapons(),
+                botPreloadWeaponSkins: botDirector.CollectPreloadWeaponSkins());
             tcp.IsWarmupActive = () => modeCoord.IsWarmup;
             tcp.GetRemainingSectionTimeMs = () => modeCoord.RemainingSectionTimeMs;
             var udp = new UdpSyncGateway(sessions, cfg.UdpPort);
