@@ -49,7 +49,7 @@ namespace SSJJ.Server
 
             Console.WriteLine("=================================================================");
             Console.WriteLine($"  SSJJ-Server [Server-First Architecture] map={cfg.MapId} mode={cfg.Mode} (raceType={cfg.EffectiveRaceType})");
-            Console.WriteLine($"  Ports: TCP={cfg.TcpPort} UDP={cfg.UdpPort} Bots: ally={cfg.AllyBots} enemy={cfg.EnemyBots} ({cfg.BotCountConfigSource}) mode={cfg.BotMode} diff={cfg.BotDifficulty} ({cfg.BotConfigSource}) roster={cfg.StudioRoster.SelectionMode}");
+            Console.WriteLine($"  Ports: TCP={cfg.TcpPort} UDP={cfg.UdpPort} Bots: ally={cfg.AllyBots} enemy={cfg.EnemyBots} ({cfg.BotCountConfigSource}) mode={cfg.BotMode} diff={cfg.BotDifficulty} ({cfg.BotConfigSource}) roster={cfg.StudioRoster.SelectionMode} unlimitedBag={cfg.UnlimitedBag} celebrationSec={cfg.MatchOverCelebrationSec:F1}");
             Console.WriteLine("=================================================================");
 
             var tables = new GameTables();
@@ -998,8 +998,16 @@ namespace SSJJ.Server
                                 }
                             }
                             else if (!dropped && !modeCoord.IsWeaponMaster && !modeCoord.IsFlyKnife
-                                && (modeCoord.Biohazard == null || !BiohazardRound.IsInfected(human.Player)))
+                                && (modeCoord.Biohazard == null || (!BiohazardRound.IsInfected(human.Player) && !BiohazardRound.IsHero(human.Player))))
                             {
+                                if (human.Player.IsDead)
+                                {
+                                    human.Player.CanChangeBag = CanChangeBagWhileDead(human.Player, modeCoord, canChangeBagAtSpawn);
+                                }
+                                else if (cfg.UnlimitedBag)
+                                {
+                                    human.Player.CanChangeBag = CanUseLoadoutBagNow(cfg, tables, human, modeCoord, canChangeBagAtSpawn);
+                                }
                                 ApplyWeaponSlotSwitch(cfg, tables, human, cmd, meleeOnly, curMs);
                             }
                             else if (modeCoord.IsExplode && cmd.WeaponSlot == 6 && human.Player.HasC4)
@@ -1109,7 +1117,10 @@ namespace SSJJ.Server
                                 human.Player.CanChangeBag = !human.Player.IsDead && blade.IsAtSupplyPoint(human.Player);
                             else if (!human.Player.IsDead)
                             {
-                                human.Player.CanChangeBag &= human.LoadoutBounds.Contains(human.Player.PosX, human.Player.PosY, human.Player.PosZ);
+                                if (cfg.UnlimitedBag)
+                                    human.Player.CanChangeBag = CanUseLoadoutBagNow(cfg, tables, human, modeCoord, canChangeBagAtSpawn);
+                                else
+                                    human.Player.CanChangeBag &= human.LoadoutBounds.Contains(human.Player.PosX, human.Player.PosY, human.Player.PosZ);
                             }
                             human.PrevButtons = cmd.Buttons;
                             session.PreviousButtons = cmd.Buttons;
@@ -1143,7 +1154,7 @@ namespace SSJJ.Server
                     {
                         p.BurstShotsRemaining = 0;
                         p.BurstNextShotTime = 0;
-                        p.CanChangeBag = canChangeBagAtSpawn && (modeCoord.Biohazard == null || !BiohazardRound.IsInfected(p));
+                        p.CanChangeBag = CanChangeBagWhileDead(p, modeCoord, canChangeBagAtSpawn);
                         G_Combat.AdvanceDeathClock(p, curMs);
                         officialPhysics.StepCorpse(p, (int)(dt * 1000f));
                         if (modeCoord.Biohazard is { } bio)
@@ -1224,6 +1235,13 @@ namespace SSJJ.Server
                     modeCoord.Tick(dt, humanList, botDirector, allEntities, tcp, modeExps);
                     foreach (var exp in modeExps) pendingExplosions.Enqueue(exp);
                     weaponDrops?.PickUp(allEntities, officialPhysics);
+                    foreach (var h in humans.Values)
+                    {
+                        if (h.Player.IsDead)
+                        {
+                            h.Player.CanChangeBag = CanChangeBagWhileDead(h.Player, modeCoord, canChangeBagAtSpawn);
+                        }
+                    }
                 }
 
                 snapshotAcc += dt;
@@ -1404,7 +1422,16 @@ namespace SSJJ.Server
                 else if (sentGameOver && !sentGameWin)
                 {
                     gameOverElapsed += dt;
-                    if (gameOverElapsed >= 6.0)
+                    bool isClassicTdmCelebration = raceType is 3 or 2003
+                        && !modeCoord.IsExplode
+                        && modeCoord.Biohazard == null
+                        && !modeCoord.IsBigHead
+                        && modeCoord.Blade == null
+                        && !modeCoord.IsPve;
+                    double celebrationSec = isClassicTdmCelebration
+                        ? Math.Clamp(cfg.MatchOverCelebrationSec, 3.0, 60.0)
+                        : 6.0;
+                    if (gameOverElapsed >= celebrationSec)
                     {
                         sentGameWin = true;
                         if (tcp.IsClientSpawned)
@@ -1651,6 +1678,67 @@ namespace SSJJ.Server
             return null;
         }
 
+        private static bool CanChangeBagWhileDead(PlayerBasicInfo p, ModeCoordinator modeCoord, bool canChangeBagAtSpawn)
+        {
+            return canChangeBagAtSpawn && (modeCoord.Biohazard == null || (!BiohazardRound.IsInfected(p) && !BiohazardRound.IsHero(p)));
+        }
+
+        private static bool CanUseLoadoutBagNow(
+            ServerConfig cfg,
+            GameTables tables,
+            HumanRuntime human,
+            ModeCoordinator modeCoord,
+            bool canChangeBagAtSpawn)
+        {
+            if (!canChangeBagAtSpawn || modeCoord.IsPve || cfg.JumpPractice || modeCoord.Blade != null)
+            {
+                return false;
+            }
+
+            var p = human.Player;
+            if (modeCoord.Biohazard != null && (BiohazardRound.IsInfected(p) || BiohazardRound.IsHero(p)))
+            {
+                return false;
+            }
+
+            string currentWeapon = p.CurrentWeaponName;
+            if (string.IsNullOrWhiteSpace(currentWeapon)
+                || p.CurrentWeapon == 5
+                || string.Equals(currentWeapon, "c4", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(currentWeapon, "dagger", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+
+            var bags = cfg.GetHumanBags(p.CharacterId);
+            foreach (var bag in bags)
+            {
+                if (BagContainsWeapon(bag, currentWeapon, p.Team, tables))
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        private static bool BagContainsWeapon(BagSlotConfig bag, string currentWeapon, int team, GameTables tables)
+        {
+            bool Matches(string? configured)
+            {
+                if (string.IsNullOrWhiteSpace(configured)) return false;
+                if (string.Equals(configured, currentWeapon, StringComparison.OrdinalIgnoreCase)) return true;
+                string resolved = tables.ResolveWeaponName(configured, team);
+                return !string.IsNullOrWhiteSpace(resolved) && string.Equals(resolved, currentWeapon, StringComparison.OrdinalIgnoreCase);
+            }
+
+            return Matches(bag.Primary)
+                || Matches(bag.Secondary)
+                || Matches(bag.Melee)
+                || Matches(bag.Throwable)
+                || Matches(bag.Throwable2)
+                || Matches(bag.Throwable3);
+        }
+
         private static void ApplyWeaponSlotSwitch(ServerConfig cfg, GameTables tables, HumanRuntime human, DecodedUserCmd cmd, bool meleeOnly, int curMs)
         {
             var p = human.Player;
@@ -1742,8 +1830,30 @@ namespace SSJJ.Server
             }
 
             int prevBagId = p.CurrentBagId;
+            if (!p.IsDead && bagId != prevBagId)
+            {
+                // Cross-bag switch mid-combat: strictly abort active reload / melee windup / scope / charge / burst before equipping.
+                p.IsStartReload = false;
+                p.ReloadEndTime = 0;
+                p.ReloadAnimEndTime = 0f;
+                human.Weapon.ResetPendingMelee();
+                p.Fov = p.LastFov = 90;
+                p.ResumeZoom = false;
+                p.IsBowCharging = false;
+                p.ChargeFocusStartTime = 0;
+                p.BurstShotsRemaining = 0;
+                p.BurstNextShotTime = 0;
+                p.GrenadePullState = 0;
+                p.GrenadeThrowPending = false;
+                p.PendingPostThrowSwitchTime = 0;
+                p.PunchYaw = p.PunchPitch = p.DecayTime = 0;
+                p.RecoilRunUpMax = false;
+                p.ShotsFired = 0;
+                p.DelayFire = false;
+            }
             if (activeLoadout.Switch(p, bagId, sourceSlot, slot, weaponIndex, tables) && bagId != prevBagId)
             {
+                p.NextAttackTimer = Math.Max(p.NextAttackTimer, p.ClientTime + 250);
                 cfg.SetHumanActiveBag(p.CharacterId, bagId);
             }
         }

@@ -158,6 +158,8 @@ namespace SSJJ.Server.Config
         [JsonIgnore] public StudioRosterConfig StudioRoster { get; set; } = new();
         [JsonIgnore] public StudioDebugConfig StudioDebug { get; set; } = new();
         [JsonIgnore] public StudioLearningConfig StudioLearning { get; set; } = new();
+        [JsonIgnore] public bool UnlimitedBag { get => StudioDebug.UnlimitedBag; set => StudioDebug.UnlimitedBag = value; }
+        [JsonIgnore] public float MatchOverCelebrationSec { get => StudioDebug.MatchOverCelebrationSec; set => StudioDebug.MatchOverCelebrationSec = value; }
         [JsonIgnore] public string? BotTelemetryPath { get; set; }
         // 命中特效配置（对应客户端 BootConfigData.EffectIsOpen / PvpEffectType / PvpEffectColor / PveEffectType / PveEffectColor）
         // 默认开启（现代 21_64 客户端已移除旧版 event_95/96 血雾，依赖 139..146 命中特效）
@@ -655,6 +657,8 @@ namespace SSJJ.Server.Config
             int? cliBots = null;
             int? cliAllyBots = null;
             int? cliEnemyBots = null;
+            bool? cliUnlimitedBag = null;
+            float? cliCelebrationSec = null;
             for (int i = 0; i < args.Length; i++)
             {
                 switch (args[i])
@@ -760,6 +764,17 @@ namespace SSJJ.Server.Config
                         break;
                     case "--godmode":
                         cfg.GodMode = true;
+                        break;
+                    case "--unlimited-bag":
+                        cliUnlimitedBag = true;
+                        break;
+                    case "--celebration-sec":
+                        if (++i >= args.Length || !float.TryParse(args[i], out float celSec) || !float.IsFinite(celSec))
+                        {
+                            error = "--celebration-sec requires a finite number";
+                            return cfg;
+                        }
+                        cliCelebrationSec = Math.Clamp(celSec, 3.0f, 60.0f);
                         break;
                     case "--headless":
                         cfg.Headless = true;
@@ -904,11 +919,12 @@ namespace SSJJ.Server.Config
                             }
                             if (studioOverrides.Debug != null)
                             {
+                                float sec = studioOverrides.Debug.MatchOverCelebrationSec;
                                 cfg.StudioDebug = new StudioDebugConfig
                                 {
                                     UnlimitedBag = studioOverrides.Debug.UnlimitedBag,
-                                    MatchOverCelebrationSec = float.IsFinite(studioOverrides.Debug.MatchOverCelebrationSec) && studioOverrides.Debug.MatchOverCelebrationSec > 0f
-                                        ? studioOverrides.Debug.MatchOverCelebrationSec
+                                    MatchOverCelebrationSec = float.IsFinite(sec) && sec > 0f
+                                        ? Math.Clamp(sec, 3.0f, 60.0f)
                                         : 12.0f
                                 };
                             }
@@ -1040,6 +1056,14 @@ namespace SSJJ.Server.Config
                 cfg.EnemyBots = cliEnemyBots.Value;
                 cfg.BotCount = -1;
                 cfg.BotCountConfigSource = "cli";
+            }
+            if (cliUnlimitedBag.HasValue)
+            {
+                cfg.UnlimitedBag = cliUnlimitedBag.Value;
+            }
+            if (cliCelebrationSec.HasValue)
+            {
+                cfg.MatchOverCelebrationSec = cliCelebrationSec.Value;
             }
 
             cfg.EnsureDefaults();
