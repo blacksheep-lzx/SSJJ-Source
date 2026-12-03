@@ -13,6 +13,7 @@ import mimetypes
 import os
 import re
 import shutil
+import struct
 import threading
 import webbrowser
 from datetime import datetime
@@ -20,7 +21,7 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
 
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -44,10 +45,53 @@ USER_PROFILE_PATH = LOBBY_HOST_DIR / "user_profile.json"
 PROFILES_DIR = LOBBY_HOST_DIR / "profiles"
 ACCOUNTS_INDEX_PATH = PROFILES_DIR / "accounts_index.json"
 LOBBY_CATALOG_PATH = REPO_ROOT / "_work" / "clean_lobby" / "catalog_21669.json"
+GAMEDATA_AMF3_PATH = LOBBY_HOST_DIR / "cache" / "gamedata1.amf3"
+CAREER_ANIM_MODELS_PATH = DATA_DIR / "career_anim_models.json"
 
 MAX_BACKUPS_PER_FILE = 20
 FILE_LOCK = threading.Lock()
-_CATALOG_CACHE: tuple[float, dict[str, Any]] | None = None
+_CATALOG_CACHE: tuple[tuple[float, float], dict[str, Any]] | None = None
+_GAMEDATA_META_CACHE: tuple[float, dict[str, Any]] | None = None
+
+WEAPON_QUALITY_LABELS: dict[int, str] = {
+    8: "传说品质",
+    6: "黄金(NEW)",
+    2: "黄金品质",
+    1: "英雄品质",
+    3: "卓越品质",
+    4: "收藏武器",
+    0: "其它品质",
+    9: "其它品质",
+}
+WEAPON_QUALITY_ORDER: list[str] = [
+    "传说品质",
+    "黄金(NEW)",
+    "黄金品质",
+    "英雄品质",
+    "卓越品质",
+    "收藏武器",
+    "其它品质",
+]
+INVENTORY_CATEGORIES: list[dict[str, Any]] = [
+    {"id": "primary", "label": "主武器", "isWeapon": True},
+    {"id": "secondary", "label": "副武器", "isWeapon": True},
+    {"id": "melee", "label": "近战武器", "isWeapon": True},
+    {"id": "throwable", "label": "投掷武器", "isWeapon": True},
+    {"id": "tactical", "label": "战术武器", "isWeapon": True},
+    {"id": "role", "label": "角色", "isWeapon": False},
+    {"id": "role_other", "label": "角色宠物/配件", "isWeapon": False},
+    {"id": "skin", "label": "武器皮肤", "isWeapon": False},
+    {"id": "prop", "label": "道具", "isWeapon": False},
+    {"id": "material", "label": "材料/碎片", "isWeapon": False},
+    {"id": "pack", "label": "礼包/礼盒", "isWeapon": False},
+    {"id": "personalise", "label": "个性化/喷漆", "isWeapon": False},
+    {"id": "dye", "label": "染色盒", "isWeapon": False},
+    {"id": "accessory", "label": "武器配件", "isWeapon": False},
+    {"id": "avatar_part", "label": "角色饰品", "isWeapon": False},
+    {"id": "medal", "label": "勋章/称号", "isWeapon": False},
+    {"id": "ring", "label": "戒指", "isWeapon": False},
+]
+_MATERIAL_KEYWORDS = ("碎片", "零件", "水晶", "催化剂", "结晶", "蓝图", "图纸", "核心")
 
 ALLOWED_TARGETS: dict[str, Path] = {
     "studio_overrides.local.json": OVERRIDES_PATH,
@@ -509,7 +553,9 @@ def validate_templates(payload: Any) -> dict[str, Any]:
             "teamAffinity": aff,
             "weight": round(weight, 3),
             "tags": [str(x).strip() for x in (tpl.get("tags") or []) if str(x).strip()],
-            "careers": [str(x).strip() for x in (tpl.get("careers") or []) if str(x).strip()],
+            "careers": list(dict.fromkeys(str(x).strip() for x in (tpl.get("careers") or []) if str(x).strip())),
+            "careersTeam1": list(dict.fromkeys(str(x).strip() for x in (tpl.get("careersTeam1") or []) if str(x).strip())),
+            "careersTeam2": list(dict.fromkeys(str(x).strip() for x in (tpl.get("careersTeam2") or []) if str(x).strip())),
             "styleId": str(tpl.get("styleId", "balanced") or "balanced").strip(),
             "armor": armor,
             "hasDefuser": bool(tpl.get("hasDefuser", False)),
@@ -599,71 +645,338 @@ def validate_styles(payload: Any) -> dict[str, Any]:
     }
 
 
+def calc_storage_id(item_type: int, tid: int) -> int:
+    # Type 16 (avatar parts) uses +16_000_000 in storage_grand_slam.bin; all others use t * 10_000_000.
+    if item_type == 16:
+        return 16_000_000 + tid
+    return item_type * 10_000_000 + tid
+
+
+class _Amf3MinimalReader:
+    """Minimal stdlib AMF3 binary decoder for reading gamedata1.amf3 tables."""
+
+    def __init__(self, data: bytes) -> None:
+        self.d = data
+        self.p = 0
+        self.str_refs: list[str] = []
+        self.obj_refs: list[Any] = []
+        self.trait_refs: list[tuple[str, list[str], bool]] = []
+
+    def _u29(self) -> int:
+        acc = 0
+        for i in range(4):
+            b = self.d[self.p]
+            self.p += 1
+            if i == 3:
+                return (acc << 8) | b
+            acc = (acc << 7) | (b & 0x7F)
+            if not (b & 0x80):
+                return acc
+        return acc
+
+    def _str(self) -> str:
+        ref = self._u29()
+        if (ref & 1) == 0:
+            return self.str_refs[ref >> 1]
+        ln = ref >> 1
+        if ln == 0:
+            return ""
+        s = self.d[self.p : self.p + ln].decode("utf-8", errors="replace")
+        self.p += ln
+        self.str_refs.append(s)
+        return s
+
+    def read(self) -> Any:
+        t = self.d[self.p]
+        self.p += 1
+        if t in (0, 1):
+            return None
+        if t == 2:
+            return False
+        if t == 3:
+            return True
+        if t == 4:
+            v = self._u29()
+            return v - 0x20000000 if v >= 0x10000000 else v
+        if t == 5:
+            v = struct.unpack(">d", self.d[self.p : self.p + 8])[0]
+            self.p += 8
+            return v
+        if t == 6:
+            return self._str()
+        if t == 8:
+            ref = self._u29()
+            if (ref & 1) == 0:
+                return self.obj_refs[ref >> 1]
+            v = struct.unpack(">d", self.d[self.p : self.p + 8])[0]
+            self.p += 8
+            self.obj_refs.append(v)
+            return v
+        if t == 9:
+            ref = self._u29()
+            if (ref & 1) == 0:
+                return self.obj_refs[ref >> 1]
+            cnt = ref >> 1
+            assoc: dict[str, Any] = {}
+            arr: list[Any] = []
+            idx = len(self.obj_refs)
+            self.obj_refs.append(assoc)
+            while True:
+                k = self._str()
+                if not k:
+                    break
+                assoc[k] = self.read()
+            for _ in range(cnt):
+                arr.append(self.read())
+            res: Any = assoc if assoc and not arr else (arr if arr and not assoc else (assoc or arr))
+            self.obj_refs[idx] = res
+            return res
+        if t == 10:
+            ref = self._u29()
+            if (ref & 1) == 0:
+                return self.obj_refs[ref >> 1]
+            if (ref & 2) == 0:
+                trait = self.trait_refs[ref >> 2]
+            else:
+                dyn = bool(ref & 8)
+                scnt = ref >> 4
+                cname = self._str()
+                sealed = [self._str() for _ in range(scnt)]
+                trait = (cname, sealed, dyn)
+                self.trait_refs.append(trait)
+            _, sealed, dyn = trait
+            obj: dict[str, Any] = {}
+            self.obj_refs.append(obj)
+            for k in sealed:
+                obj[k] = self.read()
+            if dyn:
+                while True:
+                    k = self._str()
+                    if not k:
+                        break
+                    obj[k] = self.read()
+            return obj
+        if t == 12:
+            ref = self._u29()
+            if (ref & 1) == 0:
+                return self.obj_refs[ref >> 1]
+            ln = ref >> 1
+            v = self.d[self.p : self.p + ln]
+            self.p += ln
+            self.obj_refs.append(v)
+            return v
+        raise ValueError(f"Unsupported AMF3 marker {t} at offset {self.p - 1}")
+
+
+def _load_gamedata_meta_cached() -> dict[str, Any]:
+    global _GAMEDATA_META_CACHE
+    if not GAMEDATA_AMF3_PATH.exists():
+        return {"weaponYearsByTid": {}, "weaponYearsByCode": {}, "shopItemMetaByTid": {}}
+    mtime = GAMEDATA_AMF3_PATH.stat().st_mtime
+    if _GAMEDATA_META_CACHE and _GAMEDATA_META_CACHE[0] == mtime:
+        return _GAMEDATA_META_CACHE[1]
+
+    weapon_years_by_tid: dict[int, str] = {}
+    weapon_years_by_code: dict[str, str] = {}
+    shop_item_meta_by_tid: dict[int, tuple[int, int | None]] = {}
+
+    try:
+        raw_root = _Amf3MinimalReader(GAMEDATA_AMF3_PATH.read_bytes()).read()
+        if isinstance(raw_root, dict):
+            sw = raw_root.get("shop_weapon")
+            if isinstance(sw, dict):
+                for row in sw.values():
+                    if not isinstance(row, dict):
+                        continue
+                    tid = int(row.get("id", 0) or 0)
+                    code = str(row.get("codeName", "") or "").strip().lower()
+                    spec = str(row.get("specific", "") or "")
+                    m = re.search(r"(\d{4})年", spec)
+                    if m:
+                        yr = m.group(1)
+                        if tid > 0:
+                            weapon_years_by_tid[tid] = yr
+                        if code and (code not in weapon_years_by_code or yr < weapon_years_by_code[code]):
+                            weapon_years_by_code[code] = yr
+            si = raw_root.get("shop_item")
+            if isinstance(si, dict):
+                for row in si.values():
+                    if not isinstance(row, dict):
+                        continue
+                    tid = int(row.get("id", 0) or 0)
+                    if tid <= 0:
+                        continue
+                    itype = int(row.get("type", 0) or 0)
+                    rpg_raw = row.get("rpgType")
+                    rpg = int(rpg_raw) if isinstance(rpg_raw, (int, float)) else None
+                    shop_item_meta_by_tid[tid] = (itype, rpg)
+    except Exception:
+        pass
+
+    meta = {
+        "weaponYearsByTid": weapon_years_by_tid,
+        "weaponYearsByCode": weapon_years_by_code,
+        "shopItemMetaByTid": shop_item_meta_by_tid,
+    }
+    _GAMEDATA_META_CACHE = (mtime, meta)
+    return meta
+
+
+def _classify_type3_item(tid: int, name: str, shop_item_meta: dict[int, tuple[int, int | None]]) -> tuple[str, str, int]:
+    """Return (category_id, category_label, default_amount) for t==3 items."""
+    meta = shop_item_meta.get(tid)
+    if meta is not None:
+        itype, rpg_type = meta
+        if itype == 4:
+            return ("pack", "礼包/礼盒", 10)
+        if rpg_type in (1, 2, 3) or itype in (5, 101, 107, 117):
+            return ("material", "材料/碎片", 99)
+        return ("prop", "道具", 1)
+    if "礼盒" in name or "礼包" in name or "宝箱" in name:
+        return ("pack", "礼包/礼盒", 10)
+    if any(kw in name for kw in _MATERIAL_KEYWORDS):
+        return ("material", "材料/碎片", 99)
+    return ("prop", "道具", 1)
+
+
 def _load_lobby_catalog_cached() -> dict[str, Any]:
     global _CATALOG_CACHE
+    empty = {
+        "careerNames": {},
+        "weaponQualityByCode": {},
+        "rolesByFaction": {"1": [], "2": []},
+        "inventoryItems": [],
+        "inventoryByStorageId": {},
+        "inventoryCategoryCounts": {},
+        "inventoryYears": ["未标注"],
+        "profileCatalog": {
+            "weapons": {"primary": [], "secondary": [], "melee": [], "bom1": [], "bom2": [], "bom3": [], "tactical": []},
+            "roles": [],
+            "skins": [],
+            "source": "missing",
+        },
+    }
     if not LOBBY_CATALOG_PATH.exists():
-        return {"careerNames": {}, "profileCatalog": {"weapons": {"primary": [], "secondary": [], "melee": [], "bom1": [], "bom2": [], "bom3": [], "tactical": []}, "roles": [], "skins": [], "source": "missing"}}
-    mtime = LOBBY_CATALOG_PATH.stat().st_mtime
-    if _CATALOG_CACHE and _CATALOG_CACHE[0] == mtime:
+        return empty
+    cat_mtime = LOBBY_CATALOG_PATH.stat().st_mtime
+    gd_mtime = GAMEDATA_AMF3_PATH.stat().st_mtime if GAMEDATA_AMF3_PATH.exists() else 0.0
+    cache_key = (cat_mtime, gd_mtime)
+    if _CATALOG_CACHE and _CATALOG_CACHE[0] == cache_key:
         return _CATALOG_CACHE[1]
 
     raw = read_json_lenient(LOBBY_CATALOG_PATH)
     items = raw.get("items", []) if isinstance(raw, dict) else []
+    gd_meta = _load_gamedata_meta_cached()
+    weapon_years_by_tid: dict[int, str] = gd_meta["weaponYearsByTid"]
+    shop_item_meta: dict[int, tuple[int, int | None]] = gd_meta["shopItemMetaByTid"]
 
     career_rank: dict[str, tuple[int, str]] = {}
+    weapon_quality_rank: dict[str, tuple[int, int, str]] = {}
     weapons: dict[str, list[dict[str, Any]]] = {
         "primary": [], "secondary": [], "melee": [], "bom1": [], "bom2": [], "bom3": [], "tactical": []
     }
     roles: list[dict[str, Any]] = []
     skins: list[dict[str, Any]] = []
+    roles_t1_best: dict[str, dict[str, Any]] = {}
+    roles_t2_best: dict[str, dict[str, Any]] = {}
+    inventory_items: list[dict[str, Any]] = []
+    inventory_by_sid: dict[str, dict[str, Any]] = {}
+    cat_counts: dict[str, int] = {c["id"]: 0 for c in INVENTORY_CATEGORIES}
+    year_set: set[str] = set()
 
     primary_sub = {1: "步枪", 2: "狙击", 3: "冲锋", 4: "机枪", 5: "霰弹"}
     skin_slot_labels = {1: "主武器皮肤", 2: "副武器皮肤", 3: "近战皮肤", 4: "投掷皮肤", 6: "战术皮肤", 0: "角色/其他皮肤"}
+    simple_t_cats: dict[int, tuple[str, str, int]] = {
+        4: ("pack", "礼包/礼盒", 10),
+        10: ("personalise", "个性化/喷漆", 1),
+        11: ("dye", "染色盒", 10),
+        15: ("accessory", "武器配件", 1),
+        16: ("avatar_part", "角色饰品", 1),
+        17: ("medal", "勋章/称号", 1),
+        21: ("ring", "戒指", 1),
+    }
 
     for item in items:
         if not isinstance(item, dict):
             continue
-        t = item.get("t")
+        t = int(item.get("t", 0) or 0)
         tid = int(item.get("id", 0) or 0)
         name = str(item.get("n", "") or "").strip()
         code = str(item.get("c", "") or "").strip()
         sl = int(item.get("sl", 0) or 0)
         st = int(item.get("st", 0) or 0)
         g = int(item.get("g", 0) or 0)
-        if tid <= 0:
+        q = int(item.get("q", 0) or 0)
+        if tid <= 0 or t <= 0:
             continue
 
+        sid = calc_storage_id(t, tid)
+        inv_cat = ""
+        inv_cat_label = ""
+        sub_label = ""
+        q_label = ""
+        yr = ""
+        def_amt = 1
+
         if t == 1:
+            q_label = WEAPON_QUALITY_LABELS.get(q, "其它品质")
+            yr = weapon_years_by_tid.get(tid, "")
+            if yr:
+                year_set.add(yr)
+            if code:
+                ck = code.lower()
+                q_rank = (0 if st == 1 else 1, tid)
+                if ck not in weapon_quality_rank or q_rank < weapon_quality_rank[ck][:2]:
+                    weapon_quality_rank[ck] = (q_rank[0], tid, q_label)
+
             entry = {
                 "tid": tid,
-                "storageId": 10000000 + tid,
+                "storageId": sid,
                 "codeName": code,
                 "name": name or code,
                 "slot": sl,
                 "subType": st,
+                "quality": q,
+                "qualityLabel": q_label,
+                "year": yr,
             }
             if sl == 1:
-                entry["typeLabel"] = primary_sub.get(st, "主武器")
+                sub_label = primary_sub.get(st, "主武器")
+                entry["typeLabel"] = sub_label
                 weapons["primary"].append(entry)
+                inv_cat, inv_cat_label = "primary", "主武器"
             elif sl == 2:
-                entry["typeLabel"] = "手枪"
+                sub_label = "手枪"
+                entry["typeLabel"] = sub_label
                 weapons["secondary"].append(entry)
+                inv_cat, inv_cat_label = "secondary", "副武器"
             elif sl == 3:
-                entry["typeLabel"] = "近战"
+                sub_label = "近战"
+                entry["typeLabel"] = sub_label
                 weapons["melee"].append(entry)
+                inv_cat, inv_cat_label = "melee", "近战武器"
             elif sl == 4:
                 if st == 9:
-                    entry["typeLabel"] = "闪光弹"
+                    sub_label = "闪光弹"
+                    entry["typeLabel"] = sub_label
                     weapons["bom2"].append(entry)
                 elif st == 8:
-                    entry["typeLabel"] = "烟雾/特殊"
+                    sub_label = "烟雾/特殊"
+                    entry["typeLabel"] = sub_label
                     weapons["bom3"].append(entry)
                 else:
-                    entry["typeLabel"] = "高爆手雷"
+                    sub_label = "高爆手雷"
+                    entry["typeLabel"] = sub_label
                     weapons["bom1"].append(entry)
+                inv_cat, inv_cat_label = "throwable", "投掷武器"
             elif sl == 6:
-                entry["typeLabel"] = "战术武器"
+                sub_label = "战术武器"
+                entry["typeLabel"] = sub_label
                 weapons["tactical"].append(entry)
+                inv_cat, inv_cat_label = "tactical", "战术武器"
+            else:
+                inv_cat, inv_cat_label = "tactical", "战术/特殊武器"
+                sub_label = "其他武器"
         elif t == 2:
             if code:
                 rank = (0 if sl == 1 else 10) + (0 if st == 1 else 5)
@@ -672,39 +985,94 @@ def _load_lobby_catalog_cached() -> dict[str, Any]:
                 if prev is None or rank < prev[0]:
                     career_rank[key] = (rank, name or code)
             if sl == 1:
-                roles.append({
+                role_entry = {
                     "tid": tid,
-                    "storageId": 20000000 + tid,
+                    "storageId": sid,
                     "codeName": code,
                     "name": name or code,
                     "group": g,
                     "subType": st,
-                })
+                }
+                roles.append(role_entry)
+                if code and g in (1, 2):
+                    ck = code.lower()
+                    target_map = roles_t1_best if g == 1 else roles_t2_best
+                    cur_best = target_map.get(ck)
+                    if cur_best is None or (st == 1 and cur_best["subType"] != 1) or (st == cur_best["subType"] and tid < cur_best["tid"]):
+                        target_map[ck] = role_entry
+                inv_cat, inv_cat_label = "role", "角色"
+                sub_label = "风暴联盟" if g == 1 else ("雷霆战警" if g == 2 else ("生化/突变" if g == 3 else "通用角色"))
+            else:
+                inv_cat, inv_cat_label = "role_other", "角色宠物/配件"
+                sub_label = "宠物/部件"
         elif t == 8:
+            sub_label = skin_slot_labels.get(sl, "其他皮肤")
             skins.append({
                 "tid": tid,
-                "storageId": 80000000 + tid,
+                "storageId": sid,
                 "codeName": code,
                 "name": name or code,
                 "slot": sl,
-                "slotLabel": skin_slot_labels.get(sl, "其他皮肤"),
+                "slotLabel": sub_label,
             })
+            inv_cat, inv_cat_label = "skin", "武器皮肤"
+        elif t == 3:
+            inv_cat, inv_cat_label, def_amt = _classify_type3_item(tid, name, shop_item_meta)
+            sub_label = inv_cat_label
+        elif t in simple_t_cats:
+            inv_cat, inv_cat_label, def_amt = simple_t_cats[t]
+            sub_label = inv_cat_label
+        else:
+            continue
+
+        cat_counts[inv_cat] = cat_counts.get(inv_cat, 0) + 1
+        inv_item = {
+            "storageId": sid,
+            "tid": tid,
+            "t": t,
+            "name": name or code or f"ID:{tid}",
+            "codeName": code,
+            "category": inv_cat,
+            "categoryLabel": inv_cat_label,
+            "subLabel": sub_label,
+            "quality": q,
+            "qualityLabel": q_label,
+            "year": yr,
+            "group": g,
+            "defaultAmount": def_amt,
+        }
+        inventory_items.append(inv_item)
+        inventory_by_sid[str(sid)] = inv_item
 
     for lst in weapons.values():
         lst.sort(key=lambda x: (x["name"], x["tid"]))
     roles.sort(key=lambda x: (x["subType"], x["group"], x["tid"]))
     skins.sort(key=lambda x: (x["slot"], x["name"], x["tid"]))
+    inventory_items.sort(key=lambda x: (x["t"], x["tid"]))
+
+    years_sorted = sorted(year_set, reverse=True) + ["未标注"]
 
     parsed = {
         "careerNames": {k: v[1] for k, v in career_rank.items()},
+        "weaponQualityByCode": {k: v[2] for k, v in weapon_quality_rank.items()},
+        "rolesByFaction": {
+            "1": sorted(roles_t1_best.values(), key=lambda r: (r["tid"], r["codeName"].lower())),
+            "2": sorted(roles_t2_best.values(), key=lambda r: (r["tid"], r["codeName"].lower())),
+        },
+        "inventoryItems": inventory_items,
+        "inventoryByStorageId": inventory_by_sid,
+        "inventoryCategoryCounts": cat_counts,
+        "inventoryYears": years_sorted,
         "profileCatalog": {
             "source": str(LOBBY_CATALOG_PATH.relative_to(REPO_ROOT)).replace("\\", "/"),
             "weapons": weapons,
             "roles": roles,
             "skins": skins,
+            "qualities": list(WEAPON_QUALITY_ORDER),
+            "years": years_sorted,
         },
     }
-    _CATALOG_CACHE = (mtime, parsed)
+    _CATALOG_CACHE = (cache_key, parsed)
     return parsed
 
 
@@ -724,6 +1092,11 @@ def build_catalogs() -> dict[str, Any]:
                         skins_by_weapon.setdefault(wkey, []).append(sname)
         except Exception:
             pass
+
+    lobby_cat = _load_lobby_catalog_cached()
+    gd_meta = _load_gamedata_meta_cached()
+    q_by_code: dict[str, str] = lobby_cat["weaponQualityByCode"]
+    y_by_code: dict[str, str] = gd_meta["weaponYearsByCode"]
 
     weapons: list[dict[str, Any]] = []
     weapon_source = "fallback"
@@ -748,6 +1121,8 @@ def build_catalogs() -> dict[str, Any]:
                     "weaponType": wt,
                     "typeLabel": type_label,
                     "slotGroup": slot_group,
+                    "qualityLabel": q_by_code.get(low, "其它品质"),
+                    "year": y_by_code.get(low, ""),
                     "skins": sorted(set(skins_by_weapon.get(low, []))),
                 })
             weapon_source = "Game source/06_singleplayer/tables_json/Weapon.json"
@@ -770,31 +1145,79 @@ def build_catalogs() -> dict[str, Any]:
             ("dagger", "匕首", "2", "近战", "melee"),
         ]
         for wname, dname, wt, tlabel, sgrp in fallback_items:
+            low = wname.lower()
             weapons.append({
                 "name": wname,
                 "displayName": dname,
                 "weaponType": wt,
                 "typeLabel": tlabel,
                 "slotGroup": sgrp,
+                "qualityLabel": q_by_code.get(low, "其它品质"),
+                "year": y_by_code.get(low, ""),
                 "skins": sorted(set(skins_by_weapon.get(wname, []))),
             })
         if WEAPON_BALANCE_PATH.exists():
             weapon_source = "builtin-fallback (+ weapon_balance.json)"
 
     weapons.sort(key=lambda w: (w["slotGroup"], w["typeLabel"], w["name"].lower()))
+    weapon_years = sorted({w["year"] for w in weapons if w.get("year")}, reverse=True) + ["未标注"]
 
     careers_doc: dict[str, list[str]] = {"1": [], "2": []}
     if CAREERS_PATH.exists():
         try:
             loaded_c = read_json_lenient(CAREERS_PATH)
             if isinstance(loaded_c, dict):
-                careers_doc["1"] = [str(x) for x in loaded_c.get("1", [])]
-                careers_doc["2"] = [str(x) for x in loaded_c.get("2", [])]
+                careers_doc["1"] = [str(x).strip() for x in loaded_c.get("1", []) if str(x).strip()]
+                careers_doc["2"] = [str(x).strip() for x in loaded_c.get("2", []) if str(x).strip()]
         except Exception:
             pass
-    all_careers = sorted(set(careers_doc["1"] + careers_doc["2"]))
-    lobby_cat = _load_lobby_catalog_cached()
-    career_name_map = lobby_cat["careerNames"]
+
+    playable_models: dict[str, str] = {}
+    if CAREER_ANIM_MODELS_PATH.exists():
+        try:
+            cam_raw = read_json_lenient(CAREER_ANIM_MODELS_PATH)
+            if isinstance(cam_raw, dict):
+                for k, v in cam_raw.items():
+                    if v in ("manct", "woman"):
+                        playable_models[str(k).strip().lower()] = str(v)
+        except Exception:
+            pass
+
+    career_name_map = dict(lobby_cat["careerNames"])
+    roles_by_faction = lobby_cat["rolesByFaction"]
+
+    def build_faction_items(faction_key: str) -> list[dict[str, Any]]:
+        by_low: dict[str, dict[str, Any]] = {}
+        for role in roles_by_faction.get(faction_key, []):
+            code = role["codeName"].strip()
+            if not code:
+                continue
+            low = code.lower()
+            if playable_models and low not in playable_models:
+                continue
+            by_low[low] = {
+                "code": code,
+                "name": role["name"] or code,
+                "tid": role["tid"],
+                "model": playable_models.get(low, "manct"),
+            }
+            career_name_map.setdefault(low, role["name"] or code)
+        for legacy_code in careers_doc.get(faction_key, []):
+            low = legacy_code.lower()
+            if low not in by_low:
+                by_low[low] = {
+                    "code": legacy_code,
+                    "name": career_name_map.get(low, legacy_code),
+                    "tid": 999999,
+                    "model": playable_models.get(low, "woman"),
+                }
+        return sorted(by_low.values(), key=lambda x: (x["tid"], x["code"].lower()))
+
+    team1_items = build_faction_items("1")
+    team2_items = build_faction_items("2")
+    team1_codes = [x["code"] for x in team1_items]
+    team2_codes = [x["code"] for x in team2_items]
+    all_careers = list(dict.fromkeys(team1_codes + team2_codes))
     career_names = {c: career_name_map.get(c.lower(), c) for c in all_careers}
 
     modes: list[dict[str, Any]] = []
@@ -815,15 +1238,109 @@ def build_catalogs() -> dict[str, Any]:
     return {
         "weaponSource": weapon_source,
         "weapons": weapons,
+        "weaponQualities": list(WEAPON_QUALITY_ORDER),
+        "weaponYears": weapon_years,
         "careers": {
-            "team1": careers_doc["1"],
-            "team2": careers_doc["2"],
+            "team1": team1_codes,
+            "team2": team2_codes,
+            "team1Items": team1_items,
+            "team2Items": team2_items,
             "all": all_careers,
             "names": career_names,
         },
         "difficultyPresets": DIFFICULTY_PRESETS,
         "modes": modes,
     }
+
+
+def get_inventory_meta() -> dict[str, Any]:
+    cat_data = _load_lobby_catalog_cached()
+    counts = cat_data["inventoryCategoryCounts"]
+    categories = [
+        {
+            "id": c["id"],
+            "label": c["label"],
+            "isWeapon": c["isWeapon"],
+            "count": counts.get(c["id"], 0),
+        }
+        for c in INVENTORY_CATEGORIES
+        if counts.get(c["id"], 0) > 0
+    ]
+    return {
+        "total": len(cat_data["inventoryItems"]),
+        "categories": categories,
+        "primarySubTypes": ["步枪", "狙击", "冲锋", "机枪", "霰弹"],
+        "qualities": list(WEAPON_QUALITY_ORDER),
+        "years": cat_data["inventoryYears"],
+    }
+
+
+def search_inventory(
+    cat: str = "all",
+    sub: str = "all",
+    quality: str = "all",
+    year: str = "all",
+    q: str = "",
+    page: int = 1,
+    page_size: int = 60,
+) -> dict[str, Any]:
+    cat_data = _load_lobby_catalog_cached()
+    items = cat_data["inventoryItems"]
+    kw = q.strip().lower()
+    matched: list[dict[str, Any]] = []
+    for item in items:
+        if cat != "all" and item["category"] != cat:
+            continue
+        if sub != "all" and item["subLabel"] != sub:
+            continue
+        if quality != "all":
+            if item["t"] != 1 or item["qualityLabel"] != quality:
+                continue
+        if year != "all":
+            if item["t"] != 1:
+                continue
+            if year == "未标注":
+                if item["year"]:
+                    continue
+            elif item["year"] != year:
+                continue
+        if kw:
+            if (
+                kw not in item["name"].lower()
+                and kw not in item["codeName"].lower()
+                and kw not in str(item["tid"])
+                and kw not in str(item["storageId"])
+            ):
+                continue
+        matched.append(item)
+
+    page_size = max(1, min(200, page_size))
+    page = max(1, page)
+    total = len(matched)
+    start = (page - 1) * page_size
+    end = start + page_size
+    return {
+        "total": total,
+        "page": page,
+        "pageSize": page_size,
+        "items": matched[start:end],
+    }
+
+
+def resolve_inventory(storage_ids: list[Any]) -> dict[str, Any]:
+    cat_data = _load_lobby_catalog_cached()
+    by_sid = cat_data["inventoryByStorageId"]
+    resolved: dict[str, dict[str, Any]] = {}
+    for raw_sid in storage_ids:
+        key = str(raw_sid).strip()
+        if not key:
+            continue
+        if key.endswith(".0"):
+            key = key[:-2]
+        hit = by_sid.get(key)
+        if hit is not None:
+            resolved[key] = hit
+    return {"items": resolved}
 
 
 def _default_profile_doc() -> dict[str, Any]:
@@ -861,6 +1378,7 @@ def _default_profile_doc() -> dict[str, Any]:
         "userSettings": {},
         "bags": [json.loads(json.dumps(bag)) for _ in range(5)],
         "equippedSkins": {},
+        "customInventoryOnly": False,
         "storageAmounts": {},
         "equippedPersonalise": {},
         "sprayId": 100,
@@ -985,12 +1503,31 @@ def validate_profile(payload: Any, existing: dict[str, Any] | None = None) -> di
         cleaned_skins[wkey] = sval
     out["equippedSkins"] = cleaned_skins
 
+    out["customInventoryOnly"] = bool(out.get("customInventoryOnly", False))
+
     for list_key in ("avatarAppearances", "avatarParts", "propertyWings", "envoyAppearances"):
         if not isinstance(out.get(list_key), list):
             out[list_key] = []
     for dict_key in ("userSettings", "storageAmounts", "equippedPersonalise", "mounts"):
         if not isinstance(out.get(dict_key), dict):
             out[dict_key] = {}
+
+    raw_amounts = out.get("storageAmounts") or {}
+    cleaned_amounts: dict[str, int] = {}
+    for k, v in raw_amounts.items():
+        s_key = str(k).strip()
+        if s_key.endswith(".0"):
+            s_key = s_key[:-2]
+        if not s_key.isdigit():
+            raise ValueError(f"storageAmounts key '{k}' must be a numeric storageId")
+        try:
+            amt = max(0, min(999999, int(float(v))))
+        except (TypeError, ValueError) as exc:
+            raise ValueError(f"storageAmounts['{k}'] must be an integer amount") from exc
+        if out["customInventoryOnly"] and amt <= 0:
+            continue
+        cleaned_amounts[s_key] = amt
+    out["storageAmounts"] = cleaned_amounts
 
     return out
 
@@ -1311,12 +1848,32 @@ class StudioHandler(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def do_GET(self) -> None:  # noqa: N802
-        path = urlparse(self.path).path
+        parsed_url = urlparse(self.path)
+        path = parsed_url.path
         try:
             if path == "/api/catalogs":
                 self._send_json(HTTPStatus.OK, build_catalogs())
             elif path == "/api/profile/catalog":
                 self._send_json(HTTPStatus.OK, _load_lobby_catalog_cached()["profileCatalog"])
+            elif path == "/api/inventory/meta":
+                self._send_json(HTTPStatus.OK, get_inventory_meta())
+            elif path == "/api/inventory/search":
+                qs = parse_qs(parsed_url.query)
+                def q1(key: str, default: str = "all") -> str:
+                    vals = qs.get(key)
+                    return vals[0] if vals else default
+                page = int(q1("page", "1") or "1")
+                page_size = int(q1("pageSize", "60") or "60")
+                res = search_inventory(
+                    cat=q1("cat", "all"),
+                    sub=q1("sub", "all"),
+                    quality=q1("quality", "all"),
+                    year=q1("year", "all"),
+                    q=q1("q", ""),
+                    page=page,
+                    page_size=page_size,
+                )
+                self._send_json(HTTPStatus.OK, res)
             elif path == "/api/profiles":
                 with FILE_LOCK:
                     self._send_json(HTTPStatus.OK, list_profiles_summary())
@@ -1411,6 +1968,14 @@ class StudioHandler(BaseHTTPRequestHandler):
                     raise ValueError("Request body must be an object")
                 with FILE_LOCK:
                     self._send_json(HTTPStatus.OK, {"ok": True, "account": create_profile_account(payload)})
+            elif path == "/api/inventory/resolve":
+                payload = self._read_json_body()
+                if not isinstance(payload, dict):
+                    raise ValueError("Request body must be an object")
+                sids = payload.get("storageIds")
+                if not isinstance(sids, list):
+                    raise ValueError("storageIds must be an array")
+                self._send_json(HTTPStatus.OK, resolve_inventory(sids))
             elif path.startswith("/api/profiles/") and path.endswith("/activate"):
                 aid = path[len("/api/profiles/"):-len("/activate")].strip("/")
                 if not aid or "/" in aid:

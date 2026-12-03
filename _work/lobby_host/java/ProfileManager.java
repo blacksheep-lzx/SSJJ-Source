@@ -68,6 +68,7 @@ public class ProfileManager {
         public Map<Integer, Integer> envoyAppearances = new LinkedHashMap<>();
         public Map<String, String> userSettings = new LinkedHashMap<>();
         public List<String> killIcons = new ArrayList<>(List.of("defaultkill", "headshot", "defaultkill", "defaultkill"));
+        public boolean customInventoryOnly = false;
         public Map<Long, Integer> storageAmounts = new LinkedHashMap<>(); // storageId -> amount override
         public Map<Integer, Integer> equippedPersonalise = new LinkedHashMap<>(); // personalise tid -> equip index
         public int sprayId = 100;
@@ -168,6 +169,7 @@ public class ProfileManager {
                 sb.append("\n");
             }
             sb.append("  },\n");
+            sb.append("  \"customInventoryOnly\": ").append(p.customInventoryOnly).append(",\n");
             sb.append("  \"storageAmounts\": {\n");
             int aIdx = 0;
             for (var e : p.storageAmounts.entrySet()) {
@@ -452,6 +454,9 @@ public class ProfileManager {
                     p.equippedSkins.put(wId, sId);
                 }
             }
+
+            Matcher cm = Pattern.compile("\"customInventoryOnly\"\\s*:\\s*(true|false)").matcher(json);
+            if (cm.find()) p.customInventoryOnly = Boolean.parseBoolean(cm.group(1));
 
             Matcher am = Pattern.compile("\"storageAmounts\"\\s*:\\s*\\{([^}]*)\\}", Pattern.DOTALL).matcher(json);
             if (am.find()) {

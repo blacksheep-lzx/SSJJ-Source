@@ -1081,6 +1081,7 @@ public class LobbyLoginServer {
     }
 
     static void ensureDefaultRenameCard(ProfileManager.Profile profile) {
+        if (profile.customInventoryOnly) return;
         long fastCardId = findStorageId(3, 1078);
         long regularCardId = findStorageId(3, 33);
         if ((fastCardId >= 0 && profile.storageAmounts.containsKey(fastCardId)) ||
@@ -1152,23 +1153,31 @@ public class LobbyLoginServer {
         LinkedHashSet<Long> ownedIds = new LinkedHashSet<>();
         LinkedHashSet<Long> equippedIds = new LinkedHashSet<>();
 
-        int type3Count = 0;
-        for (var entry : grandSlamStorageMap.entrySet()) {
-            if (!(entry.getValue() instanceof Amf3TypedObject bean)) continue;
-            if (!(bean.fields().get("type") instanceof Number type)) continue;
-            int t = type.intValue();
-            if (t == STORAGE_COMPOSITE_PACK_TYPE) continue;
-            if (!FULL_STORAGE_DISPATCH_TYPES.contains(t)) continue;
-            if (t == 3 && TYPE3_DISPATCH_LIMIT > 0 && type3Count >= TYPE3_DISPATCH_LIMIT) continue;
-            try {
-                ownedIds.add(Long.parseLong(entry.getKey()));
-                if (t == 3) type3Count++;
-            } catch (NumberFormatException ignored) {}
+        if (!profile.customInventoryOnly) {
+            int type3Count = 0;
+            for (var entry : grandSlamStorageMap.entrySet()) {
+                if (!(entry.getValue() instanceof Amf3TypedObject bean)) continue;
+                if (!(bean.fields().get("type") instanceof Number type)) continue;
+                int t = type.intValue();
+                if (t == STORAGE_COMPOSITE_PACK_TYPE) continue;
+                if (!FULL_STORAGE_DISPATCH_TYPES.contains(t)) continue;
+                if (t == 3 && TYPE3_DISPATCH_LIMIT > 0 && type3Count >= TYPE3_DISPATCH_LIMIT) continue;
+                try {
+                    ownedIds.add(Long.parseLong(entry.getKey()));
+                    if (t == 3) type3Count++;
+                } catch (NumberFormatException ignored) {}
+            }
         }
-        ownedIds.add(20000000L + profile.defaultAvatar);
+        long defaultAvatarId = 20000000L + profile.defaultAvatar;
+        ownedIds.add(defaultAvatarId);
+        equippedIds.add(defaultAvatarId);
         for (ProfileManager.BagSlot bag : profile.bags) {
-            ownedIds.add(20000000L + bag.roleTID);
-            ownedIds.add(20000000L + bag.roleCTID);
+            long tidRoleId = 20000000L + bag.roleTID;
+            long ctRoleId = 20000000L + bag.roleCTID;
+            ownedIds.add(tidRoleId);
+            equippedIds.add(tidRoleId);
+            ownedIds.add(ctRoleId);
+            equippedIds.add(ctRoleId);
             addEquippedWeaponId(ownedIds, equippedIds, bag.master);
             addEquippedWeaponId(ownedIds, equippedIds, bag.secondary);
             addEquippedWeaponId(ownedIds, equippedIds, bag.closed);
@@ -1176,8 +1185,44 @@ public class LobbyLoginServer {
             addEquippedWeaponId(ownedIds, equippedIds, bag.bom2);
             addEquippedWeaponId(ownedIds, equippedIds, bag.bom3);
         }
+        addEquippedWeaponId(ownedIds, equippedIds, profile.pvpTactical);
+        addEquippedWeaponId(ownedIds, equippedIds, profile.rpgTactical);
         for (var skin : profile.equippedSkins.entrySet()) {
-            ownedIds.add(skin.getValue());
+            if (skin.getKey() > 0) {
+                ownedIds.add(skin.getKey());
+                equippedIds.add(skin.getKey());
+            }
+            if (skin.getValue() > 0) {
+                ownedIds.add(skin.getValue());
+                equippedIds.add(skin.getValue());
+            }
+        }
+        for (var appearance : profile.avatarAppearances.values()) {
+            if (appearance.storageSkinId() > 0) {
+                ownedIds.add(appearance.storageSkinId());
+                equippedIds.add(appearance.storageSkinId());
+            }
+        }
+        for (var slotMap : profile.avatarParts.values()) {
+            for (Long partSid : slotMap.values()) {
+                if (partSid != null && partSid > 0) {
+                    ownedIds.add(partSid);
+                    equippedIds.add(partSid);
+                }
+            }
+        }
+        for (Long wingSid : profile.propertyWings.values()) {
+            if (wingSid != null && wingSid > 0) {
+                ownedIds.add(wingSid);
+                equippedIds.add(wingSid);
+            }
+        }
+        for (Integer personaliseTid : profile.equippedPersonalise.keySet()) {
+            if (personaliseTid != null && personaliseTid > 0) {
+                long pid = 100000000L + personaliseTid;
+                ownedIds.add(pid);
+                equippedIds.add(pid);
+            }
         }
         for (var amount : profile.storageAmounts.entrySet()) {
             if (amount.getValue() > 0) ownedIds.add(amount.getKey());
@@ -1189,7 +1234,8 @@ public class LobbyLoginServer {
             if (!(source instanceof Amf3TypedObject sourceBean)) continue;
             Map<String, Object> fields = sourceBean.fields();
             int sourceAmount = fields.get("amount") instanceof Number n ? n.intValue() : 0;
-            int amount = profile.storageAmounts.getOrDefault(id, sourceAmount);
+            int defaultAmt = profile.customInventoryOnly ? 0 : sourceAmount;
+            int amount = profile.storageAmounts.getOrDefault(id, defaultAmt);
             if (equippedIds.contains(id) && amount <= 0) amount = 1;
             if (amount <= 0) continue;
             Amf3TypedObject bean = copyStorageBean(id, amount);

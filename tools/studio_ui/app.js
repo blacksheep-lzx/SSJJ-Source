@@ -7,7 +7,6 @@
     "propertyWings",
     "envoyAppearances",
     "mounts",
-    "storageAmounts",
     "equippedPersonalise",
     "userSettings",
     "pvpTactical",
@@ -23,7 +22,9 @@
   const state = {
     catalogs: {
       weapons: [],
-      careers: { team1: [], team2: [], all: [], names: {} },
+      weaponQualities: [],
+      weaponYears: [],
+      careers: { team1: [], team2: [], team1Items: [], team2Items: [], all: [], names: {} },
       difficultyPresets: DEFAULT_DIFFICULTY_PRESETS,
       modes: [],
       weaponSource: "",
@@ -33,6 +34,13 @@
     profileWeaponByStorageId: new Map(),
     profileSkinByStorageId: new Map(),
     profileRoleByTid: new Map(),
+    inventoryMeta: null,
+    inventoryResolvedBySid: new Map(),
+    invOwnedPage: 1,
+    invPickerCat: "all",
+    invPickerPage: 1,
+    invPickerResults: null,
+    invPickerDebounce: null,
 
     templatesDoc: { schemaVersion: 1, templates: [], rosters: [] },
     stylesDoc: { schemaVersion: 1, styles: [], builtinStyles: [], styleParams: [] },
@@ -246,27 +254,90 @@
     renderChatDraft(tpl);
   }
 
-  function renderCareerChips(tpl) {
-    const container = $("fTplCareersChips");
-    container.innerHTML = "";
-    const selected = new Set(tpl.careers || []);
-    const allCareers = Array.from(new Set([...(state.catalogs.careers.all || []), ...selected]));
+  function ensureTemplateFactionCareers(tpl) {
+    if (!Array.isArray(tpl.careersTeam1)) tpl.careersTeam1 = [];
+    if (!Array.isArray(tpl.careersTeam2)) tpl.careersTeam2 = [];
+    const legacy = Array.isArray(tpl.careers) ? tpl.careers : [];
+    if (legacy.length > 0 && tpl.careersTeam1.length === 0 && tpl.careersTeam2.length === 0) {
+      const t1Set = new Set((state.catalogs.careers.team1 || []).map((c) => c.toLowerCase()));
+      const t2Set = new Set((state.catalogs.careers.team2 || []).map((c) => c.toLowerCase()));
+      const aff = tpl.teamAffinity || "any";
+      legacy.forEach((raw) => {
+        const c = String(raw || "").trim();
+        if (!c) return;
+        const low = c.toLowerCase();
+        const in1 = t1Set.has(low);
+        const in2 = t2Set.has(low);
+        if (in1 && !in2) {
+          if (!tpl.careersTeam1.includes(c)) tpl.careersTeam1.push(c);
+        } else if (in2 && !in1) {
+          if (!tpl.careersTeam2.includes(c)) tpl.careersTeam2.push(c);
+        } else {
+          if (aff !== "team2" && !tpl.careersTeam1.includes(c)) tpl.careersTeam1.push(c);
+          if (aff !== "team1" && !tpl.careersTeam2.includes(c)) tpl.careersTeam2.push(c);
+        }
+      });
+    }
+  }
 
-    allCareers.forEach((c) => {
+  function renderFactionCareerColumn(containerId, countId, searchId, baseItems, selectedArr, onToggle) {
+    const container = $(containerId);
+    container.innerHTML = "";
+    const selectedSet = new Set(selectedArr);
+    $(countId).textContent = String(selectedArr.length);
+    const q = ($(searchId).value || "").trim().toLowerCase();
+
+    const byCodeLow = new Map();
+    const list = [];
+    (baseItems || []).forEach((it) => {
+      const low = it.code.toLowerCase();
+      if (!byCodeLow.has(low)) {
+        byCodeLow.set(low, it);
+        list.push(it);
+      }
+    });
+    selectedArr.forEach((c) => {
+      const low = c.toLowerCase();
+      if (!byCodeLow.has(low)) {
+        const extra = { code: c, name: getCareerDisplayName(c) };
+        byCodeLow.set(low, extra);
+        list.push(extra);
+      }
+    });
+
+    list.forEach((it) => {
+      if (q && !`${it.name} ${it.code}`.toLowerCase().includes(q)) return;
       const btn = document.createElement("button");
       btn.type = "button";
-      btn.className = "chip" + (selected.has(c) ? " selected" : "");
-      btn.textContent = getCareerDisplayName(c);
-      btn.title = c;
-      btn.addEventListener("click", () => {
-        if (!tpl.careers) tpl.careers = [];
-        const pos = tpl.careers.indexOf(c);
-        if (pos >= 0) tpl.careers.splice(pos, 1);
-        else tpl.careers.push(c);
-        markTemplatesDirty();
-        renderCareerChips(tpl);
-      });
+      btn.className = "chip" + (selectedSet.has(it.code) ? " selected" : "");
+      btn.textContent = it.name || it.code;
+      btn.title = it.code;
+      btn.addEventListener("click", () => onToggle(it.code));
       container.appendChild(btn);
+    });
+  }
+
+  function renderCareerChips(tpl) {
+    ensureTemplateFactionCareers(tpl);
+    const t1Items = state.catalogs.careers.team1Items || (state.catalogs.careers.team1 || []).map((c) => ({ code: c, name: getCareerDisplayName(c) }));
+    const t2Items = state.catalogs.careers.team2Items || (state.catalogs.careers.team2 || []).map((c) => ({ code: c, name: getCareerDisplayName(c) }));
+
+    renderFactionCareerColumn("fTplCareersTeam1Chips", "fCareerCountT", "fCareerSearchT", t1Items, tpl.careersTeam1, (code) => {
+      const idx = tpl.careersTeam1.indexOf(code);
+      if (idx >= 0) tpl.careersTeam1.splice(idx, 1);
+      else tpl.careersTeam1.push(code);
+      tpl.careers = [];
+      markTemplatesDirty();
+      renderCareerChips(tpl);
+    });
+
+    renderFactionCareerColumn("fTplCareersTeam2Chips", "fCareerCountCT", "fCareerSearchCT", t2Items, tpl.careersTeam2, (code) => {
+      const idx = tpl.careersTeam2.indexOf(code);
+      if (idx >= 0) tpl.careersTeam2.splice(idx, 1);
+      else tpl.careersTeam2.push(code);
+      tpl.careers = [];
+      markTemplatesDirty();
+      renderCareerChips(tpl);
     });
   }
 
@@ -543,12 +614,38 @@
       $(id).addEventListener("input", syncDiff);
     });
 
+    ["fCareerSearchT", "fCareerSearchCT"].forEach((id) => {
+      $(id).addEventListener("input", () => {
+        const t = cur(); if (t) renderCareerChips(t);
+      });
+    });
+
+    $("btnClearCareersT").addEventListener("click", () => {
+      const t = cur(); if (!t) return;
+      ensureTemplateFactionCareers(t);
+      t.careersTeam1 = [];
+      t.careers = [];
+      markTemplatesDirty();
+      renderCareerChips(t);
+    });
+
+    $("btnClearCareersCT").addEventListener("click", () => {
+      const t = cur(); if (!t) return;
+      ensureTemplateFactionCareers(t);
+      t.careersTeam2 = [];
+      t.careers = [];
+      markTemplatesDirty();
+      renderCareerChips(t);
+    });
+
     $("btnAddCustomCareer").addEventListener("click", () => {
       const t = cur(); if (!t) return;
       const val = $("fCustomCareerInput").value.trim();
       if (!val) return;
-      if (!t.careers) t.careers = [];
-      if (!t.careers.includes(val)) t.careers.push(val);
+      ensureTemplateFactionCareers(t);
+      const target = $("fCustomCareerTeam").value === "ct" ? t.careersTeam2 : t.careersTeam1;
+      if (!target.includes(val)) target.push(val);
+      t.careers = [];
       $("fCustomCareerInput").value = "";
       markTemplatesDirty();
       renderCareerChips(t);
@@ -641,6 +738,29 @@
 
   // ---------------- SHARED PICKER MODAL (BOTS + PROFILE BAGS + SKINS) ----------------
 
+  function configureWeaponMetaBar(show, qualities, years) {
+    const bar = $("weaponMetaFilterBar");
+    bar.classList.toggle("hidden", !show);
+    const qSel = $("weaponQualitySelect");
+    const ySel = $("weaponYearSelect");
+    qSel.innerHTML = `<option value="all">全部品质</option>`;
+    (qualities || []).forEach((qLabel) => {
+      const opt = document.createElement("option");
+      opt.value = qLabel;
+      opt.textContent = qLabel;
+      qSel.appendChild(opt);
+    });
+    ySel.innerHTML = `<option value="all">全部年份</option>`;
+    (years || []).forEach((yr) => {
+      const opt = document.createElement("option");
+      opt.value = yr;
+      opt.textContent = yr === "未标注" ? "未标注年份" : `${yr}年`;
+      ySel.appendChild(opt);
+    });
+    qSel.value = "all";
+    ySel.value = "all";
+  }
+
   function openBotWeaponModal(loadoutIdx, slotName) {
     state.modalContext = { kind: "botWeapon", loadoutIdx, slotName };
     state.modalTypeFilter = slotName === "secondary" ? "手枪" : (slotName === "melee" ? "近战" : "all");
@@ -648,6 +768,7 @@
     $("weaponSearchInput").value = "";
     $("btnAddWildcard").classList.remove("hidden");
     $("btnClearSlotChoice").classList.add("hidden");
+    configureWeaponMetaBar(true, state.catalogs.weaponQualities, state.catalogs.weaponYears);
     renderModalTypePills(["all", "步枪", "狙击", "机枪", "冲锋", "霰弹", "手枪", "近战", "重武器", "投掷"]);
     renderPickerList();
     $("weaponModal").classList.remove("hidden");
@@ -661,6 +782,7 @@
     $("weaponSearchInput").value = "";
     $("btnAddWildcard").classList.add("hidden");
     $("btnClearSlotChoice").classList.remove("hidden");
+    configureWeaponMetaBar(true, state.profileCatalog?.qualities, state.profileCatalog?.years);
     renderModalTypePills(slotKey === "master" ? ["all", "步枪", "狙击", "冲锋", "机枪", "霰弹"] : []);
     renderPickerList();
     $("weaponModal").classList.remove("hidden");
@@ -674,6 +796,7 @@
     $("weaponSearchInput").value = "";
     $("btnAddWildcard").classList.add("hidden");
     $("btnClearSlotChoice").classList.add("hidden");
+    configureWeaponMetaBar(false, [], []);
     renderModalTypePills(["all", "风暴", "雷霆"]);
     renderPickerList();
     $("weaponModal").classList.remove("hidden");
@@ -687,6 +810,7 @@
     $("weaponSearchInput").value = "";
     $("btnAddWildcard").classList.add("hidden");
     $("btnClearSlotChoice").classList.add("hidden");
+    configureWeaponMetaBar(true, state.profileCatalog?.qualities, state.profileCatalog?.years);
     renderModalTypePills(["all", "步枪", "狙击", "冲锋", "机枪", "霰弹", "手枪", "近战", "高爆手雷"]);
     renderPickerList();
     $("weaponModal").classList.remove("hidden");
@@ -702,6 +826,7 @@
     $("weaponSearchInput").value = "";
     $("btnAddWildcard").classList.add("hidden");
     $("btnClearSlotChoice").classList.add("hidden");
+    configureWeaponMetaBar(false, [], []);
     renderModalTypePills(["all", "主武器皮肤", "副武器皮肤", "近战皮肤", "投掷皮肤"]);
     renderPickerList();
     $("weaponModal").classList.remove("hidden");
@@ -731,6 +856,18 @@
     });
   }
 
+  function matchesWeaponMetaFilters(w, qFilter, yFilter) {
+    if (qFilter !== "all" && (w.qualityLabel || "其它品质") !== qFilter) return false;
+    if (yFilter !== "all") {
+      if (yFilter === "未标注") {
+        if (w.year) return false;
+      } else if ((w.year || "") !== yFilter) {
+        return false;
+      }
+    }
+    return true;
+  }
+
   function renderPickerList() {
     const listEl = $("weaponPickerList");
     listEl.innerHTML = "";
@@ -739,32 +876,48 @@
 
     const q = ($("weaponSearchInput").value || "").trim().toLowerCase();
     const tFilter = state.modalTypeFilter;
+    const qFilter = $("weaponQualitySelect").value || "all";
+    const yFilter = $("weaponYearSelect").value || "all";
+    const MAX_ROWS = 150;
+    let totalMatched = 0;
     const filtered = [];
+
+    const pushRow = (item) => {
+      totalMatched += 1;
+      if (filtered.length < MAX_ROWS) filtered.push(item);
+    };
 
     if (ctx.kind === "botWeapon") {
       for (const w of state.catalogs.weapons || []) {
         if (tFilter !== "all" && w.typeLabel !== tFilter) continue;
-        if (q && !`${w.name} ${w.displayName} ${w.typeLabel}`.toLowerCase().includes(q)) continue;
-        filtered.push({
+        if (!matchesWeaponMetaFilters(w, qFilter, yFilter)) continue;
+        if (q && !`${w.name} ${w.displayName} ${w.typeLabel} ${w.qualityLabel || ""} ${w.year || ""}`.toLowerCase().includes(q)) continue;
+        pushRow({
           title: w.displayName || w.name,
           code: `[${w.name}]`,
+          hoverTitle: w.name,
           badge: w.typeLabel,
+          qualityLabel: w.qualityLabel || "",
+          year: w.year || "",
           extra: w.skins.length ? `${w.skins.length} 皮肤` : "",
           onPick: () => insertBotWeaponChoice(w.name),
         });
-        if (filtered.length >= 120) break;
       }
     } else if (ctx.kind === "profileWeapon") {
       const slotSpec = BAG_WEAPON_SLOTS.find((s) => s.key === ctx.slotKey);
       const pool = (state.profileCatalog && state.profileCatalog.weapons[slotSpec.catKey]) || [];
       for (const w of pool) {
         if (tFilter !== "all" && w.typeLabel !== tFilter) continue;
+        if (!matchesWeaponMetaFilters(w, qFilter, yFilter)) continue;
         if (q && !`${w.name} ${w.codeName} ${w.tid} ${w.typeLabel}`.toLowerCase().includes(q)) continue;
-        filtered.push({
+        pushRow({
           title: w.name,
           code: `[${w.codeName} · tid=${w.tid}]`,
+          hoverTitle: `${w.codeName} (storage=${w.storageId})`,
           badge: w.typeLabel,
-          extra: `storage=${w.storageId}`,
+          qualityLabel: w.qualityLabel || "",
+          year: w.year || "",
+          extra: "",
           onPick: () => {
             const bag = state.currentProfile.bags[ctx.bagIndex];
             bag[ctx.slotKey] = { storageId: w.storageId, tid: w.tid, codeName: w.codeName };
@@ -773,7 +926,6 @@
             closeWeaponModal();
           },
         });
-        if (filtered.length >= 120) break;
       }
     } else if (ctx.kind === "profileRole") {
       const pool = (state.profileCatalog && state.profileCatalog.roles) || [];
@@ -782,10 +934,13 @@
         if (tFilter === "雷霆" && r.group !== 2) continue;
         if (q && !`${r.name} ${r.codeName} ${r.tid}`.toLowerCase().includes(q)) continue;
         const gLabel = r.group === 1 ? "风暴" : (r.group === 2 ? "雷霆" : "通用");
-        filtered.push({
+        pushRow({
           title: r.name,
           code: `[${r.codeName} · tid=${r.tid}]`,
+          hoverTitle: r.codeName,
           badge: gLabel,
+          qualityLabel: "",
+          year: "",
           extra: r.subType === 2 ? "翅膀/变体" : "",
           onPick: () => {
             const bag = state.currentProfile.bags[ctx.bagIndex];
@@ -795,7 +950,6 @@
             closeWeaponModal();
           },
         });
-        if (filtered.length >= 120) break;
       }
     } else if (ctx.kind === "skinBindWeapon") {
       const weaponsMap = (state.profileCatalog && state.profileCatalog.weapons) || {};
@@ -809,25 +963,31 @@
       ];
       for (const w of pool) {
         if (tFilter !== "all" && w.typeLabel !== tFilter) continue;
+        if (!matchesWeaponMetaFilters(w, qFilter, yFilter)) continue;
         if (q && !`${w.name} ${w.codeName} ${w.tid} ${w.storageId}`.toLowerCase().includes(q)) continue;
-        filtered.push({
+        pushRow({
           title: w.name,
           code: `[${w.codeName} · storage=${w.storageId}]`,
+          hoverTitle: w.codeName,
           badge: w.typeLabel,
+          qualityLabel: w.qualityLabel || "",
+          year: w.year || "",
           extra: "",
           onPick: () => openSkinBindSkinModal(String(w.storageId)),
         });
-        if (filtered.length >= 120) break;
       }
     } else if (ctx.kind === "skinBindSkin") {
       const pool = (state.profileCatalog && state.profileCatalog.skins) || [];
       for (const sk of pool) {
         if (tFilter !== "all" && sk.slotLabel !== tFilter) continue;
         if (q && !`${sk.name} ${sk.codeName} ${sk.tid} ${sk.storageId}`.toLowerCase().includes(q)) continue;
-        filtered.push({
+        pushRow({
           title: sk.name,
           code: `[${sk.codeName} · storage=${sk.storageId}]`,
+          hoverTitle: sk.codeName,
           badge: sk.slotLabel,
+          qualityLabel: "",
+          year: "",
           extra: "",
           onPick: () => {
             if (!state.currentProfile.equippedSkins) state.currentProfile.equippedSkins = {};
@@ -837,9 +997,12 @@
             closeWeaponModal();
           },
         });
-        if (filtered.length >= 120) break;
       }
     }
+
+    $("weaponPickerCount").textContent = totalMatched > MAX_ROWS
+      ? `匹配 ${totalMatched} 项（当前显示前 ${MAX_ROWS} 项，请用筛选缩小范围）`
+      : `共匹配 ${totalMatched} 项`;
 
     if (filtered.length === 0) {
       const empty = document.createElement("div");
@@ -852,6 +1015,7 @@
     filtered.forEach((item) => {
       const row = document.createElement("div");
       row.className = "weapon-row";
+      if (item.hoverTitle) row.title = item.hoverTitle;
       const left = document.createElement("div");
       const title = document.createElement("strong");
       title.textContent = item.title;
@@ -867,6 +1031,18 @@
         ex.className = "muted";
         ex.textContent = item.extra;
         right.appendChild(ex);
+      }
+      if (item.qualityLabel) {
+        const qb = document.createElement("span");
+        qb.className = "badge badge-quality";
+        qb.textContent = item.qualityLabel;
+        right.appendChild(qb);
+      }
+      if (item.year) {
+        const yb = document.createElement("span");
+        yb.className = "badge badge-year";
+        yb.textContent = `${item.year}年`;
+        right.appendChild(yb);
       }
       const badge = document.createElement("span");
       badge.className = "badge badge-info";
@@ -1176,11 +1352,13 @@
 
   async function initProfileTab() {
     try {
-      const [cat, idx] = await Promise.all([
+      const [cat, idx, invMeta] = await Promise.all([
         apiGet("/api/profile/catalog"),
         apiGet("/api/profiles"),
+        apiGet("/api/inventory/meta"),
       ]);
       state.profileCatalog = cat;
+      state.inventoryMeta = invMeta;
       state.profileWeaponByStorageId.clear();
       Object.values(cat.weapons || {}).forEach((arr) => {
         (arr || []).forEach((w) => state.profileWeaponByStorageId.set(String(w.storageId), w));
@@ -1194,8 +1372,10 @@
         if (!prev || r.subType === 1) state.profileRoleByTid.set(key, r);
       });
 
+      populateInventoryFilterSelects();
+
       const totalW = Object.values(cat.weapons || {}).reduce((acc, a) => acc + (a ? a.length : 0), 0);
-      $("profCatalogStatus").textContent = `大厅目录就绪：武器 ${totalW} / 角色 ${(cat.roles || []).length} / 皮肤 ${(cat.skins || []).length}`;
+      $("profCatalogStatus").textContent = `大厅目录就绪：武器 ${totalW} / 角色 ${(cat.roles || []).length} / 皮肤 ${(cat.skins || []).length} · 总仓库物品 ${invMeta.total || 0}`;
       state.profilesIndex = idx;
       renderAccountsBar();
       const toSelect = state.selectedAccountId || idx.activeAccountId || (idx.accounts[0] && idx.accounts[0].id);
@@ -1203,6 +1383,86 @@
     } catch (err) {
       $("profCatalogStatus").textContent = `目录加载失败: ${err.message}`;
       showToast(`加载玩家账号目录失败: ${err.message}`, true);
+    }
+  }
+
+  function populateInventoryFilterSelects() {
+    const meta = state.inventoryMeta;
+    if (!meta) return;
+    const ownedCat = $("invOwnedCatFilter");
+    ownedCat.innerHTML = `<option value="all">全部分类</option>`;
+    (meta.categories || []).forEach((c) => {
+      const opt = document.createElement("option");
+      opt.value = c.id;
+      opt.textContent = `${c.label} (${c.count})`;
+      ownedCat.appendChild(opt);
+    });
+
+    const ownedQ = $("invOwnedQualityFilter");
+    const pickQ = $("invPickerQuality");
+    [ownedQ, pickQ].forEach((sel) => {
+      sel.innerHTML = `<option value="all">全部品质</option>`;
+      (meta.qualities || []).forEach((qLabel) => {
+        const opt = document.createElement("option");
+        opt.value = qLabel;
+        opt.textContent = qLabel;
+        sel.appendChild(opt);
+      });
+    });
+
+    const subSel = $("invPickerSub");
+    subSel.innerHTML = `<option value="all">全部主武器枪种</option>`;
+    (meta.primarySubTypes || []).forEach((s) => {
+      const opt = document.createElement("option");
+      opt.value = s;
+      opt.textContent = s;
+      subSel.appendChild(opt);
+    });
+
+    const yearSel = $("invPickerYear");
+    yearSel.innerHTML = `<option value="all">全部年份</option>`;
+    (meta.years || []).forEach((yr) => {
+      const opt = document.createElement("option");
+      opt.value = yr;
+      opt.textContent = yr === "未标注" ? "未标注年份" : `${yr}年`;
+      yearSel.appendChild(opt);
+    });
+  }
+
+  function getEquippedStorageIds(prof) {
+    const set = new Set();
+    if (!prof) return set;
+    if (prof.defaultAvatar) set.add(String(20000000 + Number(prof.defaultAvatar)));
+    (prof.bags || []).forEach((bag) => {
+      if (bag.roleTID) set.add(String(20000000 + Number(bag.roleTID)));
+      if (bag.roleCTID) set.add(String(20000000 + Number(bag.roleCTID)));
+      BAG_WEAPON_SLOTS.forEach((sl) => {
+        const v = bag[sl.key];
+        if (v && v.storageId) set.add(String(Math.round(Number(v.storageId))));
+      });
+    });
+    Object.entries(prof.equippedSkins || {}).forEach(([wSid, sSid]) => {
+      if (Number(wSid) > 0) set.add(String(wSid));
+      if (Number(sSid) > 0) set.add(String(sSid));
+    });
+    return set;
+  }
+
+  async function resolveAccountInventoryIds(prof) {
+    if (!prof) return;
+    const needed = new Set([
+      ...Object.keys(prof.storageAmounts || {}),
+      ...Array.from(getEquippedStorageIds(prof)),
+    ]);
+    const missing = Array.from(needed).filter((sid) => !state.inventoryResolvedBySid.has(String(sid)));
+    if (missing.length === 0) return;
+    try {
+      const res = await apiSend("POST", "/api/inventory/resolve", { storageIds: missing });
+      Object.entries(res.items || {}).forEach(([k, item]) => {
+        state.inventoryResolvedBySid.set(String(k), item);
+      });
+    } catch (_) {
+      // Non-fatal fallback; unmapped IDs display raw storageId
     }
   }
 
@@ -1250,9 +1510,11 @@
       state.selectedAccountLabel = detail.account.label;
       state.currentProfile = detail.profile;
       state.activeBagTab = Math.max(0, Math.min(4, Number(detail.profile.selectedBagIndex || 0)));
+      state.invOwnedPage = 1;
       state.dirtyProfile = false;
       updateDirtyBadge();
       renderAccountsBar();
+      await resolveAccountInventoryIds(detail.profile);
       renderProfileEditor(detail.account);
     } catch (err) {
       showToast(`读取账号失败: ${err.message}`, true);
@@ -1290,8 +1552,378 @@
 
     renderProfileBagTabs();
     renderProfileBagEditor();
+    renderInventorySection();
     renderEquippedSkinsTable();
     renderAdvancedProfileJson();
+  }
+
+  function getFilteredOwnedInventoryRows() {
+    const prof = state.currentProfile;
+    if (!prof) return [];
+    const amounts = prof.storageAmounts || {};
+    const equippedSet = getEquippedStorageIds(prof);
+    const q = ($("invOwnedSearch").value || "").trim().toLowerCase();
+    const catF = $("invOwnedCatFilter").value || "all";
+    const qualF = $("invOwnedQualityFilter").value || "all";
+
+    const rows = [];
+    Object.entries(amounts).forEach(([sid, rawQty]) => {
+      const qty = Number(rawQty);
+      if (prof.customInventoryOnly && qty <= 0) return;
+      const meta = state.inventoryResolvedBySid.get(String(sid));
+      const item = meta || {
+        storageId: Number(sid),
+        tid: Number(sid),
+        name: `未识别物品 #${sid}`,
+        codeName: "",
+        category: "other",
+        categoryLabel: "未分类",
+        subLabel: "-",
+        qualityLabel: "",
+        year: "",
+        t: 0,
+      };
+      if (catF !== "all" && item.category !== catF) return;
+      if (qualF !== "all" && item.qualityLabel !== qualF) return;
+      if (q && !`${item.name} ${item.codeName} ${item.tid} ${sid}`.toLowerCase().includes(q)) return;
+      rows.push({
+        sid: String(sid),
+        qty,
+        item,
+        equipped: equippedSet.has(String(sid)),
+      });
+    });
+
+    rows.sort((a, b) => {
+      const ta = a.item.t || 99;
+      const tb = b.item.t || 99;
+      if (ta !== tb) return ta - tb;
+      return String(a.item.name).localeCompare(String(b.item.name), "zh");
+    });
+    return rows;
+  }
+
+  function renderInventorySection() {
+    const prof = state.currentProfile;
+    if (!prof) return;
+    const customMode = !!prof.customInventoryOnly;
+    $("pInvModeCustom").checked = customMode;
+    $("pInvModeFull").checked = !customMode;
+    const badge = $("pInvModeBadge");
+    badge.textContent = customMode ? "当前：自定义干净仓库" : "当前：官方全物品仓库";
+    badge.className = "badge " + (customMode ? "badge-ok" : "badge-info");
+
+    const amounts = prof.storageAmounts || {};
+    const customCount = Object.values(amounts).filter((v) => Number(v) > 0).length;
+    const equippedCount = getEquippedStorageIds(prof).size;
+    const catSummary = {};
+    Object.entries(amounts).forEach(([sid, rawQty]) => {
+      if (customMode && Number(rawQty) <= 0) return;
+      const meta = state.inventoryResolvedBySid.get(String(sid));
+      const lbl = meta ? meta.categoryLabel : "其它";
+      catSummary[lbl] = (catSummary[lbl] || 0) + 1;
+    });
+    const catText = Object.entries(catSummary).map(([k, v]) => `${k} ${v}`).join(" · ");
+    $("pInvCountsText").textContent = customMode
+      ? `自定义库存 ${customCount} 种${catText ? ` (${catText})` : ""} · 5背包与已绑定皮肤自动保底 ${equippedCount} 种`
+      : `全物品仓库数量覆写 ${Object.keys(amounts).length} 条（填 0 可单独隐藏，设为“自定义干净仓库”则只保留下方物品）`;
+
+    const allFiltered = getFilteredOwnedInventoryRows();
+    const pageSize = 80;
+    const totalPages = Math.max(1, Math.ceil(allFiltered.length / pageSize));
+    state.invOwnedPage = Math.max(1, Math.min(totalPages, state.invOwnedPage || 1));
+    const start = (state.invOwnedPage - 1) * pageSize;
+    const pageRows = allFiltered.slice(start, start + pageSize);
+
+    const tbody = $("invOwnedTableBody");
+    tbody.innerHTML = "";
+    if (pageRows.length === 0) {
+      const tr = document.createElement("tr");
+      const td = document.createElement("td");
+      td.colSpan = 5;
+      td.className = "muted";
+      td.textContent = customCount === 0
+        ? "当前自定义库存为空（点击“+ 添加物品到仓库”挑选心仪枪械/角色，或点击“导入当前5背包装备”）。"
+        : "没有符合筛选条件的库存物品。";
+      tr.appendChild(td);
+      tbody.appendChild(tr);
+    } else {
+      pageRows.forEach(({ sid, qty, item, equipped }) => {
+        const tr = document.createElement("tr");
+
+        const tdName = document.createElement("td");
+        tdName.title = `${item.codeName || "-"} | storageId=${sid}`;
+        const strong = document.createElement("strong");
+        strong.textContent = item.name;
+        tdName.appendChild(strong);
+        if (equipped) {
+          const eb = document.createElement("span");
+          eb.className = "badge badge-ok";
+          eb.style.marginLeft = "6px";
+          eb.textContent = "背包装备中";
+          tdName.appendChild(eb);
+        }
+
+        const tdCat = document.createElement("td");
+        tdCat.textContent = item.subLabel && item.subLabel !== item.categoryLabel
+          ? `${item.categoryLabel} / ${item.subLabel}`
+          : item.categoryLabel;
+
+        const tdMeta = document.createElement("td");
+        if (item.qualityLabel) {
+          const qb = document.createElement("span");
+          qb.className = "badge badge-quality";
+          qb.textContent = item.qualityLabel;
+          tdMeta.appendChild(qb);
+        }
+        if (item.year) {
+          const yb = document.createElement("span");
+          yb.className = "badge badge-year";
+          yb.style.marginLeft = "4px";
+          yb.textContent = `${item.year}年`;
+          tdMeta.appendChild(yb);
+        }
+        if (!item.qualityLabel && !item.year) tdMeta.textContent = "-";
+
+        const tdQty = document.createElement("td");
+        const qtyInp = document.createElement("input");
+        qtyInp.type = "number";
+        qtyInp.className = "qty-input";
+        qtyInp.min = customMode ? "1" : "0";
+        qtyInp.max = "999999";
+        qtyInp.value = String(qty);
+        qtyInp.addEventListener("change", () => {
+          const val = Math.max(0, Math.min(999999, parseInt(qtyInp.value, 10) || 0));
+          if (!prof.storageAmounts) prof.storageAmounts = {};
+          if (customMode && val <= 0) {
+            delete prof.storageAmounts[sid];
+          } else {
+            prof.storageAmounts[sid] = val;
+          }
+          markProfileDirty();
+          renderInventorySection();
+        });
+        tdQty.appendChild(qtyInp);
+
+        const tdOp = document.createElement("td");
+        const delBtn = document.createElement("button");
+        delBtn.type = "button";
+        delBtn.className = "btn btn-sm btn-danger";
+        delBtn.textContent = customMode ? "移除" : "隐藏/删除";
+        delBtn.addEventListener("click", () => {
+          if (!prof.storageAmounts) return;
+          if (customMode) {
+            delete prof.storageAmounts[sid];
+          } else {
+            prof.storageAmounts[sid] = 0;
+          }
+          markProfileDirty();
+          renderInventorySection();
+        });
+        tdOp.appendChild(delBtn);
+
+        tr.append(tdName, tdCat, tdMeta, tdQty, tdOp);
+        tbody.appendChild(tr);
+      });
+    }
+
+    $("invOwnedSummary").textContent = `显示 ${allFiltered.length} 项`;
+    $("invOwnedPageInfo").textContent = `第 ${state.invOwnedPage} / ${totalPages} 页`;
+    $("btnInvOwnedPrev").disabled = state.invOwnedPage <= 1;
+    $("btnInvOwnedNext").disabled = state.invOwnedPage >= totalPages;
+  }
+
+  function openInventoryModal() {
+    if (!state.currentProfile) return;
+    state.invPickerPage = 1;
+    $("invPickerSearch").value = "";
+    renderInventoryCatPills();
+    updateInvPickerWeaponFiltersVisibility();
+    $("inventoryModal").classList.remove("hidden");
+    fetchInventoryPickerPage();
+    $("invPickerSearch").focus();
+  }
+
+  function closeInventoryModal() {
+    $("inventoryModal").classList.add("hidden");
+  }
+
+  function updateInvPickerWeaponFiltersVisibility() {
+    const cat = state.invPickerCat;
+    const isPrimary = cat === "primary";
+    const meta = (state.inventoryMeta?.categories || []).find((c) => c.id === cat);
+    const isWeaponLike = cat === "all" || (meta && meta.isWeapon);
+    $("invPickerSub").classList.toggle("hidden", !isPrimary);
+    if (!isPrimary) $("invPickerSub").value = "all";
+    $("invPickerQuality").classList.toggle("hidden", !isWeaponLike);
+    $("invPickerYear").classList.toggle("hidden", !isWeaponLike);
+    if (!isWeaponLike) {
+      $("invPickerQuality").value = "all";
+      $("invPickerYear").value = "all";
+    }
+  }
+
+  function renderInventoryCatPills() {
+    const box = $("invPickerCatPills");
+    box.innerHTML = "";
+    const meta = state.inventoryMeta;
+    const pills = [{ id: "all", label: `全部 (${meta?.total || 0})` }];
+    (meta?.categories || []).forEach((c) => {
+      pills.push({ id: c.id, label: `${c.label} (${c.count})` });
+    });
+    pills.forEach((p) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "pill" + (state.invPickerCat === p.id ? " active" : "");
+      b.textContent = p.label;
+      b.addEventListener("click", () => {
+        state.invPickerCat = p.id;
+        state.invPickerPage = 1;
+        renderInventoryCatPills();
+        updateInvPickerWeaponFiltersVisibility();
+        fetchInventoryPickerPage();
+      });
+      box.appendChild(b);
+    });
+  }
+
+  async function fetchInventoryPickerPage() {
+    const listEl = $("invPickerList");
+    listEl.innerHTML = `<div class="muted">正在检索仓库目录...</div>`;
+    try {
+      const params = new URLSearchParams({
+        cat: state.invPickerCat || "all",
+        sub: $("invPickerSub").value || "all",
+        quality: $("invPickerQuality").value || "all",
+        year: $("invPickerYear").value || "all",
+        q: ($("invPickerSearch").value || "").trim(),
+        page: String(state.invPickerPage || 1),
+        pageSize: "60",
+      });
+      const res = await apiGet(`/api/inventory/search?${params.toString()}`);
+      state.invPickerResults = res;
+      (res.items || []).forEach((it) => {
+        state.inventoryResolvedBySid.set(String(it.storageId), it);
+      });
+      renderInventoryPickerList();
+    } catch (err) {
+      listEl.innerHTML = `<div class="hint">检索失败: ${err.message}</div>`;
+    }
+  }
+
+  function addItemToInventory(item, qty) {
+    const prof = state.currentProfile;
+    if (!prof) return;
+    if (!prof.storageAmounts) prof.storageAmounts = {};
+    const sid = String(item.storageId);
+    state.inventoryResolvedBySid.set(sid, item);
+    prof.storageAmounts[sid] = Math.max(1, Math.min(999999, Number(qty) || item.defaultAmount || 1));
+    markProfileDirty();
+    renderInventorySection();
+  }
+
+  function removeItemFromInventory(sid) {
+    const prof = state.currentProfile;
+    if (!prof || !prof.storageAmounts) return;
+    if (prof.customInventoryOnly) delete prof.storageAmounts[String(sid)];
+    else prof.storageAmounts[String(sid)] = 0;
+    markProfileDirty();
+    renderInventorySection();
+  }
+
+  function renderInventoryPickerList() {
+    const listEl = $("invPickerList");
+    listEl.innerHTML = "";
+    const res = state.invPickerResults;
+    if (!res) return;
+
+    const total = res.total || 0;
+    const totalPages = Math.max(1, Math.ceil(total / (res.pageSize || 60)));
+    $("invPickerCount").textContent = `共找到 ${total} 件物品`;
+    $("invPickerPageInfo").textContent = `第 ${res.page} / ${totalPages} 页`;
+    $("btnInvPickerPrev").disabled = res.page <= 1;
+    $("btnInvPickerNext").disabled = res.page >= totalPages;
+
+    const prof = state.currentProfile;
+    const amounts = (prof && prof.storageAmounts) || {};
+    const items = res.items || [];
+    if (items.length === 0) {
+      listEl.innerHTML = `<div class="hint">当前筛选条件下没有物品，请更换分类或关键词。</div>`;
+      return;
+    }
+
+    items.forEach((item) => {
+      const sid = String(item.storageId);
+      const ownedQty = amounts[sid];
+      const isOwned = ownedQty !== undefined && Number(ownedQty) > 0;
+
+      const row = document.createElement("div");
+      row.className = "inv-picker-row" + (isOwned ? " inv-row-owned" : "");
+      row.title = `代号: ${item.codeName || "-"} | TID: ${item.tid} | storageId: ${sid}`;
+
+      const left = document.createElement("div");
+      const title = document.createElement("strong");
+      title.textContent = item.name;
+      const code = document.createElement("span");
+      code.className = "muted mono";
+      code.textContent = ` [${item.codeName || item.tid}]`;
+      left.append(title, code);
+
+      const right = document.createElement("div");
+      right.className = "inline-controls";
+      if (item.qualityLabel) {
+        const qb = document.createElement("span");
+        qb.className = "badge badge-quality";
+        qb.textContent = item.qualityLabel;
+        right.appendChild(qb);
+      }
+      if (item.year) {
+        const yb = document.createElement("span");
+        yb.className = "badge badge-year";
+        yb.textContent = `${item.year}年`;
+        right.appendChild(yb);
+      }
+      const catBadge = document.createElement("span");
+      catBadge.className = "badge badge-info";
+      catBadge.textContent = item.subLabel && item.subLabel !== item.categoryLabel
+        ? `${item.categoryLabel}·${item.subLabel}`
+        : item.categoryLabel;
+      right.appendChild(catBadge);
+
+      if (isOwned) {
+        const ob = document.createElement("span");
+        ob.className = "badge badge-ok";
+        ob.textContent = `已入库 ×${ownedQty}`;
+        right.appendChild(ob);
+      }
+
+      const qtyInputVal = () => Math.max(1, Math.min(999999, parseInt($("invPickerQty").value, 10) || item.defaultAmount || 1));
+
+      if (isOwned) {
+        const remBtn = document.createElement("button");
+        remBtn.type = "button";
+        remBtn.className = "btn btn-sm btn-danger";
+        remBtn.textContent = "移除";
+        remBtn.addEventListener("click", () => {
+          removeItemFromInventory(sid);
+          renderInventoryPickerList();
+        });
+        right.appendChild(remBtn);
+      } else {
+        const addBtn = document.createElement("button");
+        addBtn.type = "button";
+        addBtn.className = "btn btn-sm btn-primary";
+        addBtn.textContent = "+ 添加";
+        addBtn.addEventListener("click", () => {
+          addItemToInventory(item, qtyInputVal());
+          renderInventoryPickerList();
+        });
+        right.appendChild(addBtn);
+      }
+
+      row.append(left, right);
+      listEl.appendChild(row);
+    });
   }
 
   function renderProfileBagTabs() {
@@ -1519,30 +2151,142 @@
       showToast("已格式化高级 JSON");
     });
 
-    $("btnSaveProfile").addEventListener("click", async () => {
-      if (!state.currentProfile || !state.selectedAccountId) return;
+    async function saveCurrentProfile() {
+      if (!state.currentProfile || !state.selectedAccountId) return false;
       const adv = validateAdvancedJsonInput();
       if (!adv) {
         showToast("低频高级 JSON 区存在语法错误，已拦截保存！", true);
-        return;
+        return false;
       }
       const payloadProfile = JSON.parse(JSON.stringify(state.currentProfile));
       LOW_FREQ_KEYS.forEach((k) => {
         if (k in adv) payloadProfile[k] = adv[k];
       });
+      const res = await apiSend("PUT", `/api/profiles/${encodeURIComponent(state.selectedAccountId)}`, {
+        label: state.selectedAccountLabel,
+        profile: payloadProfile,
+      });
+      state.currentProfile = res.profile;
+      state.dirtyProfile = false;
+      updateDirtyBadge();
+      await refreshProfilesIndex();
+      return res;
+    }
+
+    $("btnSaveProfile").addEventListener("click", async () => {
       try {
-        const res = await apiSend("PUT", `/api/profiles/${encodeURIComponent(state.selectedAccountId)}`, {
-          label: state.selectedAccountLabel,
-          profile: payloadProfile,
-        });
-        state.currentProfile = res.profile;
-        state.dirtyProfile = false;
-        updateDirtyBadge();
-        await refreshProfilesIndex();
+        const res = await saveCurrentProfile();
+        if (!res) return;
         showToast(`已保存账号档案 [${state.selectedAccountLabel}]${res.isActive ? "（已同步 user_profile.json）" : ""}`);
       } catch (err) {
         showToast(`保存档案失败: ${err.message}`, true);
       }
+    });
+
+    const onModeRadio = () => {
+      if (!state.currentProfile) return;
+      state.currentProfile.customInventoryOnly = $("pInvModeCustom").checked;
+      markProfileDirty();
+      renderInventorySection();
+    };
+    $("pInvModeCustom").addEventListener("change", onModeRadio);
+    $("pInvModeFull").addEventListener("change", onModeRadio);
+
+    $("btnOpenInvPicker").addEventListener("click", openInventoryModal);
+    $("btnCloseInvModal").addEventListener("click", closeInventoryModal);
+    $("btnDoneInvModal").addEventListener("click", closeInventoryModal);
+    $("inventoryModalBackdrop").addEventListener("click", closeInventoryModal);
+
+    $("btnImportBagsToInv").addEventListener("click", async () => {
+      const prof = state.currentProfile;
+      if (!prof) return;
+      if (!prof.storageAmounts) prof.storageAmounts = {};
+      const ids = getEquippedStorageIds(prof);
+      let added = 0;
+      ids.forEach((sid) => {
+        if (!prof.storageAmounts[sid] || Number(prof.storageAmounts[sid]) <= 0) {
+          prof.storageAmounts[sid] = 1;
+          added += 1;
+        }
+      });
+      await resolveAccountInventoryIds(prof);
+      markProfileDirty();
+      renderInventorySection();
+      showToast(`已确保当前5背包装备与皮肤进入库存（新增 ${added} 项，总保底 ${ids.size} 项）`);
+    });
+
+    $("btnRemoveFilteredInv").addEventListener("click", () => {
+      const prof = state.currentProfile;
+      if (!prof || !prof.storageAmounts) return;
+      const rows = getFilteredOwnedInventoryRows();
+      if (rows.length === 0) return;
+      if (!confirm(`确定从当前库存列表中移除这 ${rows.length} 项物品？`)) return;
+      rows.forEach(({ sid }) => {
+        if (prof.customInventoryOnly) delete prof.storageAmounts[sid];
+        else prof.storageAmounts[sid] = 0;
+      });
+      markProfileDirty();
+      renderInventorySection();
+      showToast(`已移除 ${rows.length} 项物品`);
+    });
+
+    $("btnClearAllInv").addEventListener("click", () => {
+      const prof = state.currentProfile;
+      if (!prof) return;
+      const cnt = Object.keys(prof.storageAmounts || {}).length;
+      if (cnt === 0) return;
+      if (!confirm(`确定清空全部 ${cnt} 项自定义库存物品？（背包装备中的物品会在大厅自动保底保留）`)) return;
+      prof.storageAmounts = {};
+      markProfileDirty();
+      renderInventorySection();
+      showToast("已清空自定义库存列表，请点击保存档案生效");
+    });
+
+    ["invOwnedSearch", "invOwnedCatFilter", "invOwnedQualityFilter"].forEach((id) => {
+      $(id).addEventListener("input", () => {
+        state.invOwnedPage = 1;
+        renderInventorySection();
+      });
+    });
+    $("btnInvOwnedPrev").addEventListener("click", () => {
+      state.invOwnedPage = Math.max(1, state.invOwnedPage - 1);
+      renderInventorySection();
+    });
+    $("btnInvOwnedNext").addEventListener("click", () => {
+      state.invOwnedPage += 1;
+      renderInventorySection();
+    });
+
+    $("invPickerSearch").addEventListener("input", () => {
+      clearTimeout(state.invPickerDebounce);
+      state.invPickerPage = 1;
+      state.invPickerDebounce = setTimeout(fetchInventoryPickerPage, 160);
+    });
+    ["invPickerSub", "invPickerQuality", "invPickerYear"].forEach((id) => {
+      $(id).addEventListener("change", () => {
+        state.invPickerPage = 1;
+        fetchInventoryPickerPage();
+      });
+    });
+    $("btnInvPickerPrev").addEventListener("click", () => {
+      if (state.invPickerPage > 1) {
+        state.invPickerPage -= 1;
+        fetchInventoryPickerPage();
+      }
+    });
+    $("btnInvPickerNext").addEventListener("click", () => {
+      state.invPickerPage += 1;
+      fetchInventoryPickerPage();
+    });
+    $("btnInvAddPage").addEventListener("click", () => {
+      const items = (state.invPickerResults && state.invPickerResults.items) || [];
+      if (items.length === 0) return;
+      const customQty = parseInt($("invPickerQty").value, 10);
+      items.forEach((item) => {
+        addItemToInventory(item, Number.isFinite(customQty) && customQty > 0 ? customQty : item.defaultAmount);
+      });
+      renderInventoryPickerList();
+      showToast(`已将本页 ${items.length} 件物品加入库存`);
     });
 
     $("btnCloneProfile").addEventListener("click", async () => {
@@ -1582,7 +2326,8 @@
       if (!state.selectedAccountId) return;
       try {
         if (state.dirtyProfile) {
-          $("btnSaveProfile").click();
+          const saved = await saveCurrentProfile();
+          if (!saved) return;
         }
         const res = await apiSend("POST", `/api/profiles/${encodeURIComponent(state.selectedAccountId)}/activate`);
         await refreshProfilesIndex();
@@ -1744,7 +2489,9 @@
         teamAffinity: "any",
         weight: 1.0,
         tags: ["自定义"],
-        careers: ["pandora_ct", "pandora_t"],
+        careers: [],
+        careersTeam1: ["type2", "pandora_t"],
+        careersTeam2: ["police", "pandora_ct"],
         styleId: "balanced",
         armor: 100,
         hasDefuser: false,
@@ -1867,6 +2614,8 @@
     $("btnCloseWeaponModal").addEventListener("click", closeWeaponModal);
     $("weaponModalBackdrop").addEventListener("click", closeWeaponModal);
     $("weaponSearchInput").addEventListener("input", renderPickerList);
+    $("weaponQualitySelect").addEventListener("change", renderPickerList);
+    $("weaponYearSelect").addEventListener("change", renderPickerList);
     $("btnAddWildcard").addEventListener("click", () => insertBotWeaponChoice("*"));
     $("btnClearSlotChoice").addEventListener("click", () => {
       const ctx = state.modalContext;

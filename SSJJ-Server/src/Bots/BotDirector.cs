@@ -343,6 +343,17 @@ namespace SSJJ.Server.Bots
 
         private string ResolveTemplateCareer(BotTemplate tpl, string preferredCareer, int lineupTeam, int rosterIndex, Random rng)
         {
+            var factionList = lineupTeam == 1 ? tpl.CareersTeam1 : tpl.CareersTeam2;
+            if (factionList.Count > 0)
+            {
+                int start = rng.Next(factionList.Count);
+                for (int i = 0; i < factionList.Count; i++)
+                {
+                    string raw = factionList[(start + i) % factionList.Count];
+                    if (string.IsNullOrWhiteSpace(raw)) continue;
+                    return ResolveSafeBotCareer(raw, lineupTeam);
+                }
+            }
             if (tpl.Careers.Count > 0)
             {
                 int start = rng.Next(tpl.Careers.Count);

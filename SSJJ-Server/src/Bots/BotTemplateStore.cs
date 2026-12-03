@@ -52,6 +52,12 @@ namespace SSJJ.Server.Bots
         [JsonPropertyName("careers")]
         public List<string> Careers { get; set; } = new();
 
+        [JsonPropertyName("careersTeam1")]
+        public List<string> CareersTeam1 { get; set; } = new();
+
+        [JsonPropertyName("careersTeam2")]
+        public List<string> CareersTeam2 { get; set; } = new();
+
         [JsonPropertyName("styleId")]
         public string StyleId { get; set; } = "balanced";
 
@@ -283,6 +289,8 @@ namespace SSJJ.Server.Bots
                                 tpl.Armor = Math.Clamp(tpl.Armor, 0, 100);
                                 tpl.RerollChance = float.IsFinite(tpl.RerollChance) ? Math.Clamp(tpl.RerollChance, 0f, 1f) : 0f;
                                 tpl.Careers ??= new List<string>();
+                                tpl.CareersTeam1 ??= new List<string>();
+                                tpl.CareersTeam2 ??= new List<string>();
                                 tpl.Tags ??= new List<string>();
                                 tpl.Loadouts ??= new List<BotLoadout>();
                                 foreach (var lo in tpl.Loadouts)

@@ -92,11 +92,32 @@
                 </div>
               </div>
               <div class="mt-md">
-                <div class="sub-header"><span>可选角色模型（悬停按钮查看英文 ID，多选随机）</span></div>
-                <div id="fTplCareersChips" class="chip-grid"></div>
+                <div class="sub-header"><span>可选角色模型（分风暴 T / 雷霆 CT 双栏点选，悬停查看英文 ID）</span></div>
+                <div class="career-faction-grid">
+                  <div class="career-faction-col">
+                    <div class="row-between">
+                      <strong>风暴联盟 (T / Team 1) <span id="fCareerCountT" class="badge badge-info">0</span></strong>
+                      <button class="btn btn-sm" id="btnClearCareersT" type="button">清空T</button>
+                    </div>
+                    <input type="text" id="fCareerSearchT" placeholder="搜索风暴角色（如 比伯 / diaochan）..." />
+                    <div id="fTplCareersTeam1Chips" class="chip-grid career-scroll"></div>
+                  </div>
+                  <div class="career-faction-col">
+                    <div class="row-between">
+                      <strong>雷霆战警 (CT / Team 2) <span id="fCareerCountCT" class="badge badge-info">0</span></strong>
+                      <button class="btn btn-sm" id="btnClearCareersCT" type="button">清空CT</button>
+                    </div>
+                    <input type="text" id="fCareerSearchCT" placeholder="搜索雷霆角色（如 劳伦 / pandora_ct）..." />
+                    <div id="fTplCareersTeam2Chips" class="chip-grid career-scroll"></div>
+                  </div>
+                </div>
                 <div class="inline-controls mt-xs">
-                  <input type="text" id="fCustomCareerInput" placeholder="手动补充英文角色 ID（如 feihuwoman）" />
-                  <button class="btn btn-sm" id="btnAddCustomCareer">添加角色</button>
+                  <select id="fCustomCareerTeam">
+                    <option value="t">补充到风暴联盟 (T)</option>
+                    <option value="ct">补充到雷霆战警 (CT)</option>
+                  </select>
+                  <input type="text" id="fCustomCareerInput" placeholder="手动补充英文角色 ID（如 type2 / police）" />
+                  <button class="btn btn-sm" id="btnAddCustomCareer" type="button">添加角色</button>
                 </div>
               </div>
             </div>
@@ -372,6 +393,64 @@
             <div id="profileBagEditor" class="grid-2"></div>
           </div>
 
+          <!-- Inventory Management -->
+          <div class="card section-card">
+            <div class="section-title-row">
+              <div>
+                <h2 class="inline-heading">个人仓库（库存）管理</h2>
+                <span id="pInvModeBadge" class="badge badge-ok">当前：官方全物品仓库</span>
+              </div>
+              <div class="inline-controls">
+                <button class="btn btn-primary btn-sm" id="btnOpenInvPicker">+ 添加物品到仓库</button>
+                <button class="btn btn-sm" id="btnImportBagsToInv">导入当前5背包装备</button>
+                <button class="btn btn-sm" id="btnRemoveFilteredInv">移除当前筛选</button>
+                <button class="btn btn-danger btn-sm" id="btnClearAllInv">清空自定义库存</button>
+              </div>
+            </div>
+            <div class="inv-mode-box mt-sm">
+              <label class="inv-mode-option">
+                <input type="radio" name="pInventoryMode" value="custom" id="pInvModeCustom" />
+                自定义干净仓库（推荐：仅显示下方自选物品 + 5背包装备，彻底摆脱海量材料杂枪）
+              </label>
+              <label class="inv-mode-option">
+                <input type="radio" name="pInventoryMode" value="full" id="pInvModeFull" />
+                官方全物品仓库（下发全目录 2 万+ 物品，支持通过数量覆盖调整/隐藏）
+              </label>
+            </div>
+            <div class="row-between mt-sm">
+              <span id="pInvCountsText" class="hint">自定义库存：0 项</span>
+            </div>
+            <div class="filter-bar mt-sm">
+              <input type="text" id="invOwnedSearch" placeholder="筛选已加入库存的物品名称、代号或 ID..." />
+              <select id="invOwnedCatFilter">
+                <option value="all">全部分类</option>
+              </select>
+              <select id="invOwnedQualityFilter">
+                <option value="all">全部品质</option>
+              </select>
+            </div>
+            <table class="data-table mt-sm">
+              <thead>
+                <tr>
+                  <th>物品名称（悬停查看代号/ID）</th>
+                  <th>分类 / 子类</th>
+                  <th>品质 / 年份</th>
+                  <th>数量</th>
+                  <th>操作</th>
+                </tr>
+              </thead>
+              <tbody id="invOwnedTableBody"></tbody>
+            </table>
+            <div class="row-between mt-sm">
+              <span id="invOwnedSummary" class="muted">共 0 项</span>
+              <div class="inline-controls">
+                <button class="btn btn-sm" id="btnInvOwnedPrev">上一页</button>
+                <span id="invOwnedPageInfo" class="muted">第 1 / 1 页</span>
+                <button class="btn btn-sm" id="btnInvOwnedNext">下一页</button>
+              </div>
+            </div>
+          </div>
+
           <!-- High-Freq C -->
           <div class="card section-card">
             <div class="section-title-row">
@@ -403,7 +482,7 @@
                 <button class="btn btn-sm" id="btnToggleAdvancedJson">展开/收起</button>
               </div>
             </div>
-            <p class="hint">含 <code>avatarAppearances</code>、<code>avatarParts</code>、<code>propertyWings</code>、<code>envoyAppearances</code>、<code>mounts</code>、<code>storageAmounts</code>、<code>equippedPersonalise</code>、<code>userSettings</code>、<code>pvpTactical</code>、<code>rpgTactical</code>；未改动的未知字段保存时完整保留。</p>
+            <p class="hint">含 <code>avatarAppearances</code>、<code>avatarParts</code>、<code>propertyWings</code>、<code>envoyAppearances</code>、<code>mounts</code>、<code>equippedPersonalise</code>、<code>userSettings</code>、<code>pvpTactical</code>、<code>rpgTactical</code>；未改动的未知字段保存时完整保留（<code>storageAmounts</code> 已由上方个人仓库面板直接管理）。</p>
             <div id="pAdvancedJsonPanel" class="hidden">
               <textarea id="pAdvancedJsonText" class="json-editor" spellcheck="false"></textarea>
             </div>
@@ -501,7 +580,47 @@
         <button class="btn btn-sm hidden" id="btnClearSlotChoice">清空当前槽位</button>
       </div>
       <div id="weaponTypePills" class="pill-row mt-sm"></div>
+      <div id="weaponMetaFilterBar" class="inline-controls mt-xs">
+        <select id="weaponQualitySelect"><option value="all">全部品质</option></select>
+        <select id="weaponYearSelect"><option value="all">全部年份</option></select>
+        <span id="weaponPickerCount" class="muted"></span>
+      </div>
       <div id="weaponPickerList" class="weapon-picker-list mt-sm"></div>
+    </div>
+  </div>
+
+  <!-- INVENTORY PICKER MODAL (Personal Warehouse Add/Remove Index) -->
+  <div id="inventoryModal" class="modal hidden">
+    <div class="modal-backdrop" id="inventoryModalBackdrop"></div>
+    <div class="modal-box modal-box-wide card">
+      <div class="section-title-row">
+        <h3>添加物品到个人仓库（支持大类 / 品质 / 出品年份索引，可连续点选加入）</h3>
+        <button class="btn btn-sm" id="btnCloseInvModal">完成并关闭</button>
+      </div>
+      <div id="invPickerCatPills" class="pill-row mt-sm"></div>
+      <div class="filter-bar mt-sm">
+        <input type="text" id="invPickerSearch" placeholder="搜索物品中文名、英文代号、TID 或 storageId..." />
+        <select id="invPickerSub" class="hidden"><option value="all">全部枪种</option></select>
+        <select id="invPickerQuality"><option value="all">全部品质</option></select>
+        <select id="invPickerYear"><option value="all">全部年份</option></select>
+        <label class="inline-controls">
+          <span class="muted">添加数量</span>
+          <input type="number" id="invPickerQty" class="qty-input" min="1" max="999999" value="1" />
+        </label>
+      </div>
+      <div class="row-between mt-xs">
+        <span id="invPickerCount" class="muted">加载中...</span>
+        <button class="btn btn-sm btn-primary" id="btnInvAddPage" type="button">将本页全部加入仓库</button>
+      </div>
+      <div id="invPickerList" class="weapon-picker-list mt-sm"></div>
+      <div class="row-between mt-sm">
+        <div class="inline-controls">
+          <button class="btn btn-sm" id="btnInvPickerPrev" type="button">上一页</button>
+          <span id="invPickerPageInfo" class="muted">第 1 / 1 页</span>
+          <button class="btn btn-sm" id="btnInvPickerNext" type="button">下一页</button>
+        </div>
+        <button class="btn btn-primary btn-sm" id="btnDoneInvModal" type="button">完成选择</button>
+      </div>
     </div>
   </div>
 
