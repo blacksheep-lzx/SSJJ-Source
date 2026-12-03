@@ -1,0 +1,421 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>SSJJ 离线服控制台 · Local Studio</title>
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-dot"></div>
+      <div>
+        <h1>SSJJ Local Studio</h1>
+        <span class="sub">离线对战控制台 · Step B（仅回环 127.0.0.1）</span>
+      </div>
+    </div>
+    <nav class="tabs" id="tabNav">
+      <button class="tab-btn active" data-tab="templates">1. Bot 模板库</button>
+      <button class="tab-btn" data-tab="match">2. 对局编排与调试</button>
+      <button class="tab-btn" data-tab="accounts">3. 玩家账号 <span class="badge badge-muted">Step C.2</span></button>
+      <button class="tab-btn" data-tab="maps">4. 点位与学习 <span class="badge badge-muted">Step A.3</span></button>
+      <button class="tab-btn" data-tab="backups">5. 状态与备份</button>
+    </nav>
+    <div class="topbar-status">
+      <span id="catalogBadge" class="badge badge-info">目录加载中...</span>
+      <span id="dirtyBadge" class="badge badge-warn hidden">有未保存修改</span>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- TAB 1: BOT TEMPLATES & STYLES -->
+    <section id="tab-templates" class="tab-panel active">
+      <div class="split-layout">
+        <aside class="sidebar card">
+          <div class="sidebar-header">
+            <input type="text" id="tplSearch" placeholder="搜索模板名称 / ID / 标签..." />
+            <div class="filter-row">
+              <select id="tplAffinityFilter">
+                <option value="all">全部阵营</option>
+                <option value="any">通用 (any)</option>
+                <option value="team1">风暴 (team1)</option>
+                <option value="team2">雷霆 (team2)</option>
+              </select>
+              <select id="tplEnabledFilter">
+                <option value="all">全部状态</option>
+                <option value="enabled">仅启用</option>
+                <option value="disabled">仅禁用</option>
+              </select>
+            </div>
+            <div class="btn-row">
+              <button class="btn btn-primary" id="btnNewTpl">+ 新建</button>
+              <button class="btn" id="btnCloneTpl">克隆</button>
+              <button class="btn btn-danger" id="btnDeleteTpl">删除</button>
+            </div>
+          </div>
+          <div id="tplList" class="tpl-list"></div>
+          <div class="sidebar-footer">
+            <button class="btn btn-success btn-full" id="btnSaveTemplates">保存 Bot 模板库 (bot_templates.json)</button>
+          </div>
+        </aside>
+
+        <div class="editor-pane" id="tplEditorPane">
+          <div class="empty-state" id="tplEmptyState">请从左侧选择或新建一个 Bot 模板</div>
+          <div id="tplFormWrap" class="hidden">
+            <div class="card section-card">
+              <div class="section-title-row">
+                <h2>身份与基础属性</h2>
+                <label class="switch-inline"><input type="checkbox" id="fTplEnabled" /> 启用此模板</label>
+              </div>
+              <div class="grid-3">
+                <label class="field"><span>模板 ID（唯一）</span><input type="text" id="fTplId" /></label>
+                <label class="field"><span>局内网名</span><input type="text" id="fTplName" /></label>
+                <label class="field"><span>阵营倾向</span>
+                  <select id="fTplAffinity">
+                    <option value="any">通用 (any)</option>
+                    <option value="team1">风暴阵营 (team1)</option>
+                    <option value="team2">雷霆阵营 (team2)</option>
+                  </select>
+                </label>
+                <label class="field"><span>抽取权重</span><input type="number" id="fTplWeight" min="0.1" step="0.1" /></label>
+                <label class="field"><span>标签（逗号分隔）</span><input type="text" id="fTplTags" placeholder="狙击, 老六" /></label>
+                <label class="field"><span>护甲 (0-100)</span><input type="number" id="fTplArmor" min="0" max="100" step="5" /></label>
+              </div>
+              <div class="row-between mt-sm">
+                <label class="switch-inline"><input type="checkbox" id="fTplDefuser" /> 携带拆弹钳（爆破 CT 拆弹时间减半）</label>
+                <div class="inline-controls">
+                  <label class="switch-inline"><input type="checkbox" id="fTplRerollOnRespawn" /> 复活概率切背包</label>
+                  <span class="muted">概率：</span>
+                  <input type="range" id="fTplRerollChance" min="0" max="100" step="5" />
+                  <span id="fTplRerollChanceLabel" class="mono">0%</span>
+                </div>
+              </div>
+              <div class="mt-md">
+                <div class="sub-header"><span>可选角色模型（Careers，多选随机）</span></div>
+                <div id="fTplCareersChips" class="chip-grid"></div>
+                <div class="inline-controls mt-xs">
+                  <input type="text" id="fCustomCareerInput" placeholder="手动补充角色代号（如 feihuwoman）" />
+                  <button class="btn btn-sm" id="btnAddCustomCareer">添加角色</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="card section-card">
+              <div class="section-title-row">
+                <h2>难度与反应覆写 (difficultyOverride)</h2>
+                <span class="muted">inherit 表示跟随对局全局难度</span>
+              </div>
+              <div class="grid-5">
+                <label class="field"><span>基准档位</span>
+                  <select id="fDiffMode">
+                    <option value="inherit">inherit (跟随全局)</option>
+                    <option value="easy">easy</option>
+                    <option value="normal">normal</option>
+                    <option value="hard">hard</option>
+                  </select>
+                </label>
+                <label class="field"><span>最小反应 (ms)</span><input type="number" id="fDiffReactMin" placeholder="默认" min="80" max="2000" /></label>
+                <label class="field"><span>最大反应 (ms)</span><input type="number" id="fDiffReactMax" placeholder="默认" min="80" max="2500" /></label>
+                <label class="field"><span>转身角速度 (°/s)</span><input type="number" id="fDiffTurnRate" placeholder="默认" min="40" max="720" step="10" /></label>
+                <label class="field"><span>瞄准偏差 (°)</span><input type="number" id="fDiffAimError" placeholder="默认" min="0" max="10" step="0.1" /></label>
+              </div>
+            </div>
+
+            <div class="card section-card">
+              <div class="section-title-row">
+                <h2>装备池 (loadouts[])</h2>
+                <button class="btn btn-primary btn-sm" id="btnAddLoadout">+ 新增配装方案</button>
+              </div>
+              <p class="hint">可创建多套配装做复活轮换；单套某槽位放多把武器（或 <code>*</code> 通配符）即可同套内随机。所选模板的全部武器会在开局前自动并入客户端预加载清单。</p>
+              <div id="loadoutsContainer" class="stack-md"></div>
+            </div>
+
+            <div class="card section-card">
+              <div class="section-title-row">
+                <h2>行为风格包 (styleId)</h2>
+                <div class="inline-controls">
+                  <select id="fTplStyleId"></select>
+                  <button class="btn btn-sm" id="btnToggleStyleSliders">展开/收起 13 项风格参数微调</button>
+                </div>
+              </div>
+              <p id="styleSummaryText" class="hint"></p>
+              <div id="styleEditorPanel" class="hidden mt-md">
+                <div class="grid-3 mb-sm">
+                  <label class="field"><span>风格 ID</span><input type="text" id="fStyleId" /></label>
+                  <label class="field"><span>风格名称</span><input type="text" id="fStyleName" /></label>
+                  <label class="field"><span>说明</span><input type="text" id="fStyleDesc" /></label>
+                </div>
+                <div id="styleSlidersGrid" class="sliders-grid"></div>
+                <div class="btn-row mt-sm">
+                  <button class="btn btn-primary" id="btnSaveCustomStyle">保存/更新到自定义风格库 (bot_styles.json)</button>
+                  <button class="btn" id="btnCloneStyleAsCustom">克隆为新自定义风格</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="card section-card">
+              <div class="section-title-row">
+                <div>
+                  <h2 class="inline-heading">自主发言草稿 (chat)</h2>
+                  <span class="badge badge-warn">协议待 Step B.2 接入，当前仅保存草稿</span>
+                </div>
+                <button class="btn btn-sm" id="btnToggleChat">展开/收起</button>
+              </div>
+              <div id="chatDraftPanel" class="hidden mt-md">
+                <div class="grid-3 mb-sm">
+                  <label class="switch-inline"><input type="checkbox" id="fChatEnabled" /> 启用自主发言</label>
+                  <label class="field"><span>发言冷却 (秒)</span><input type="number" id="fChatCooldown" min="1" step="1" /></label>
+                  <label class="field"><span>触发概率 (0-1)</span><input type="number" id="fChatChance" min="0" max="1" step="0.05" /></label>
+                </div>
+                <div class="grid-2">
+                  <label class="field"><span>开局发言（每行一句）</span><textarea id="fChatMatchStart" rows="2"></textarea></label>
+                  <label class="field"><span>首杀发言（每行一句）</span><textarea id="fChatFirstKill" rows="2"></textarea></label>
+                  <label class="field"><span>连杀发言（每行一句）</span><textarea id="fChatMultiKill" rows="2"></textarea></label>
+                  <label class="field"><span>被刀回应（每行一句）</span><textarea id="fChatKilledByMelee" rows="2"></textarea></label>
+                  <label class="field"><span>胜利发言（每行一句）</span><textarea id="fChatVictory" rows="2"></textarea></label>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 2: MATCH ORCHESTRATION & OVERRIDES -->
+    <section id="tab-match" class="tab-panel">
+      <div class="stack-lg">
+        <div class="card section-card">
+          <div class="section-title-row">
+            <h2>全局 Bot 行为与难度覆写</h2>
+            <button class="btn btn-success" id="btnSaveOverrides">保存本地覆写 (studio_overrides.local.json)</button>
+          </div>
+          <div class="grid-3">
+            <label class="field"><span>全局 Bot 模式 (bot_mode)</span>
+              <select id="fOvBotMode">
+                <option value="auto">auto (继承默认/大厅)</option>
+                <option value="combat">combat (正常战斗)</option>
+                <option value="static">static (木桩站立)</option>
+                <option value="peaceful">peaceful (移动不开火)</option>
+                <option value="off">off (关闭所有 Bot)</option>
+              </select>
+            </label>
+            <label class="field"><span>全局默认难度 (bot_difficulty)</span>
+              <select id="fOvBotDiff">
+                <option value="auto">auto (继承默认/大厅)</option>
+                <option value="easy">easy (简单)</option>
+                <option value="normal">normal (普通)</option>
+                <option value="hard">hard (困难)</option>
+              </select>
+            </label>
+            <div class="field">
+              <span>少打多快捷场景按钮</span>
+              <div class="btn-row wrap">
+                <button class="btn btn-sm" data-preset="1v8">1v8 团队</button>
+                <button class="btn btn-sm" data-preset="2v6">2v6 团队</button>
+                <button class="btn btn-sm" data-preset="4v4">4v4 标准</button>
+                <button class="btn btn-sm" data-preset="8v8">8v8 混战</button>
+                <button class="btn btn-sm" data-preset="ffa15">1v15 FFA</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card section-card">
+          <div class="section-title-row">
+            <h2>分模式塞 Bot 人数配置 (mode_bot_counts)</h2>
+            <span class="hint">仅勾选“启用”的模式会覆盖大厅传入人数；命令行显式传 <code>--bots/--ally-bots/--enemy-bots</code> 仍保持最高优先级。</span>
+          </div>
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>模式规则</th>
+                <th>启用覆写</th>
+                <th>友方 Bot / 总数</th>
+                <th>敌方 Bot</th>
+                <th>说明</th>
+              </tr>
+            </thead>
+            <tbody id="modeCountsBody"></tbody>
+          </table>
+
+          <div class="mt-md">
+            <div class="section-title-row">
+              <h3>指定 race_type 精确覆写 (by_race_type)</h3>
+              <div class="inline-controls">
+                <input type="number" id="newRaceTypeInput" placeholder="输入 race_type (如 12)" min="1" />
+                <button class="btn btn-sm" id="btnAddRaceTypeRule">+ 添加 race_type 规则</button>
+              </div>
+            </div>
+            <div id="byRaceTypeList" class="stack-sm"></div>
+          </div>
+        </div>
+
+        <div class="card section-card">
+          <div class="section-title-row">
+            <h2>阵容抽取策略与战队预设 (roster)</h2>
+            <button class="btn btn-primary btn-sm" id="btnNewRoster">+ 新建战队预设</button>
+          </div>
+          <div class="grid-4">
+            <label class="field"><span>抽取模式 (selection_mode)</span>
+              <select id="fRosterMode">
+                <option value="weighted_random">weighted_random (按阵营权重随机)</option>
+                <option value="roster_preset">roster_preset (固定战队预设 + 随机补齐)</option>
+              </select>
+            </label>
+            <label class="field"><span>当前启用预设 (active_roster_id)</span>
+              <select id="fActiveRosterId"></select>
+            </label>
+            <label class="field"><span>全局复活切包开关</span>
+              <select id="fGlobalRerollEnabled">
+                <option value="null">跟随各模板自身设定</option>
+                <option value="true">强制全局开启</option>
+                <option value="false">强制全局关闭</option>
+              </select>
+            </label>
+            <label class="field"><span>全局复活切包概率覆写</span>
+              <div class="inline-controls">
+                <input type="number" id="fGlobalRerollChance" placeholder="留空跟随模板" min="0" max="1" step="0.05" />
+                <button class="btn btn-sm" id="btnClearGlobalChance">清除</button>
+              </div>
+            </label>
+          </div>
+          <div id="rostersEditor" class="stack-md mt-md"></div>
+        </div>
+
+        <div class="card section-card">
+          <div class="section-title-row">
+            <div>
+              <h2 class="inline-heading">局内调试开关 (debug)</h2>
+              <span class="badge badge-warn">服务端生效逻辑将在 Step C.1 接入</span>
+            </div>
+          </div>
+          <div class="grid-2">
+            <label class="switch-inline"><input type="checkbox" id="fDebugUnlimitedBag" /> 启用无限切背包（绕过 CanChangeBag，Step C.1 生效）</label>
+            <label class="field"><span>结算刀战小剧场时长(秒)（Step C.1 生效）</span><input type="number" id="fDebugCelebrationSec" min="1" max="120" step="1" /></label>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: PLAYER ACCOUNTS PLACEHOLDER -->
+    <section id="tab-accounts" class="tab-panel">
+      <div class="card section-card">
+        <div class="section-title-row">
+          <h2>玩家多账号切换与档案编辑器</h2>
+          <span class="badge badge-warn">规划于 Step C.2 实现</span>
+        </div>
+        <p class="hint">本轮 Step B 保持架构边界，暂不修改 <code>user_profile.json</code> 或大厅账号存储逻辑。</p>
+        <div class="grid-3 mt-md">
+          <div class="placeholder-card">
+            <h3>多本地账号管理</h3>
+            <p>规划支持一键切换测试账号、导出/导入档案快照，以及隔离不同玩家角色成长数据。</p>
+          </div>
+          <div class="placeholder-card">
+            <h3>属性与资产编辑</h3>
+            <p>规划可视化调整角色 ID、等级、VIP 档位、金币/点券/军费等基础面板属性。</p>
+          </div>
+          <div class="placeholder-card">
+            <h3>5 背包与武器皮肤装配</h3>
+            <p>规划直接检索 <code>catalog_21669.json</code> 与武器表，一键编辑 1~5 号背包及武器/角色皮肤。</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 4: MAP HINTS & LEARNING PLACEHOLDER -->
+    <section id="tab-maps" class="tab-panel">
+      <div class="card section-card">
+        <div class="section-title-row">
+          <h2>人类黄金点位学习与地图提示管理</h2>
+          <span class="badge badge-warn">规划于 Step A.3 实现</span>
+        </div>
+        <div class="card sub-card mt-sm">
+          <h3>当前 <code>studio_overrides.local.json</code> 学习占位开关预览（只读展示，可在 Tab 2 联动保存）</h3>
+          <div class="grid-2 mt-sm">
+            <label class="switch-inline"><input type="checkbox" id="fLearnEnabled" /> 启用人类对局点位实时学习 (learning.enabled)</label>
+            <label class="switch-inline"><input type="checkbox" id="fLearnPersist" /> 跨局持久化点位记忆 (learning.persist_across_matches)</label>
+          </div>
+          <div class="mt-sm">
+            <button class="btn btn-sm" id="btnSaveLearningPlaceholder">仅保存学习开关占位</button>
+          </div>
+        </div>
+        <div class="grid-2 mt-md">
+          <div class="placeholder-card">
+            <h3>地图手工提示点 (map_hints/map*.json)</h3>
+            <p>后续将在 Step A.3 开放高台、架点、绕后跳点（OffMeshLinks）与禁区可视化增删与坐标系校对。</p>
+          </div>
+          <div class="placeholder-card">
+            <h3>跨局学习热点 (learned_spots)</h3>
+            <p>后续将支持浏览人类玩家常见蹲点/对枪优势位热力权重，一键清理异常点位或锁定为 Bot 优先架点。</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 5: STATUS & BACKUPS -->
+    <section id="tab-backups" class="tab-panel">
+      <div class="stack-lg">
+        <div class="card section-card">
+          <div class="section-title-row">
+            <h2>配置文件与目录状态</h2>
+            <button class="btn btn-sm" id="btnRefreshBackups">刷新状态</button>
+          </div>
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>文件名</th>
+                <th>说明</th>
+                <th>状态</th>
+                <th>大小</th>
+                <th>最后修改</th>
+                <th>路径</th>
+              </tr>
+            </thead>
+            <tbody id="filesStatusBody"></tbody>
+          </table>
+        </div>
+
+        <div class="card section-card">
+          <div class="section-title-row">
+            <h2>自动滚动备份 (<code>tools/.studio_backups/</code>)</h2>
+            <span class="hint">每次保存都会先备份旧文件（每个配置保留最近 20 份）并原子替换。</span>
+          </div>
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>备份文件名</th>
+                <th>目标配置</th>
+                <th>大小</th>
+                <th>备份时间</th>
+                <th>操作</th>
+              </tr>
+            </thead>
+            <tbody id="backupsListBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- WEAPON PICKER MODAL -->
+  <div id="weaponModal" class="modal hidden">
+    <div class="modal-backdrop" id="weaponModalBackdrop"></div>
+    <div class="modal-box card">
+      <div class="section-title-row">
+        <h3 id="weaponModalTitle">选择武器与皮肤</h3>
+        <button class="btn btn-sm" id="btnCloseWeaponModal">关闭</button>
+      </div>
+      <div class="filter-bar mt-sm">
+        <input type="text" id="weaponSearchInput" placeholder="输入中文名或英文代号（如 巴雷特 / awp / 沙鹰 / rpk）..." />
+        <button class="btn btn-sm" id="btnAddWildcard">插入 "*" 全池通配符</button>
+      </div>
+      <div id="weaponTypePills" class="pill-row mt-sm"></div>
+      <div id="weaponPickerList" class="weapon-picker-list mt-sm"></div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+  <script src="/app.js"></script>
+</body>
+</html>
