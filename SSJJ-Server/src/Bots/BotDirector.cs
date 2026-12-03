@@ -32,6 +32,7 @@ namespace SSJJ.Server.Bots
         private readonly BspNavGraph _navGraph = new BspNavGraph();
         private readonly BotTacticalCoordinator _coordinator = new BotTacticalCoordinator();
         private readonly MapHints _mapHints;
+        private readonly BotTemplateStore _templateStore;
         private readonly Random _rng;
 
         public BotDirector(ServerConfig cfg, GameTables tables, BspMapData bsp, OfficialPhysicsWorld officialPhysics)
@@ -42,6 +43,7 @@ namespace SSJJ.Server.Bots
             _officialPhysics = officialPhysics;
             _rng = new Random(cfg.Seed);
             _mapHints = MapHintsLoader.Load(bsp.MapId);
+            _templateStore = BotTemplateStore.Load(cfg.ProjectRoot);
             var industrialSeeds = ServerConfig.IsPve(cfg.EffectiveRaceType)
                 ? GameModes.Industrial01.GetLayout(cfg.EffectiveRaceType).Stages.SelectMany(s => s).SelectMany(w => w)
                     .Select(p => new Vector3f(p.X, p.Y, p.Z)).Distinct()

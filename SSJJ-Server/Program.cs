@@ -49,7 +49,7 @@ namespace SSJJ.Server
 
             Console.WriteLine("=================================================================");
             Console.WriteLine($"  SSJJ-Server [Server-First Architecture] map={cfg.MapId} mode={cfg.Mode} (raceType={cfg.EffectiveRaceType})");
-            Console.WriteLine($"  Ports: TCP={cfg.TcpPort} UDP={cfg.UdpPort} Bots: ally={cfg.AllyBots} enemy={cfg.EnemyBots} mode={cfg.BotMode} diff={cfg.BotDifficulty} ({cfg.BotConfigSource})");
+            Console.WriteLine($"  Ports: TCP={cfg.TcpPort} UDP={cfg.UdpPort} Bots: ally={cfg.AllyBots} enemy={cfg.EnemyBots} ({cfg.BotCountConfigSource}) mode={cfg.BotMode} diff={cfg.BotDifficulty} ({cfg.BotConfigSource}) roster={cfg.StudioRoster.SelectionMode}");
             Console.WriteLine("=================================================================");
 
             var tables = new GameTables();

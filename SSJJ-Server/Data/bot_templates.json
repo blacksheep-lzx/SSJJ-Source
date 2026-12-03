@@ -1,0 +1,545 @@
+{
+  "schemaVersion": 1,
+  "templates": [
+    {
+      "id": "tpl_old_six_awp",
+      "name": "巷口老六丶",
+      "enabled": true,
+      "teamAffinity": "any",
+      "weight": 1.2,
+      "tags": ["老六", "狙击", "架点"],
+      "careers": ["pandora_ct", "pandora_t", "luna"],
+      "styleId": "sniper_anchor",
+      "armor": 100,
+      "hasDefuser": true,
+      "difficultyOverride": {
+        "mode": "inherit",
+        "reactionMin": null,
+        "reactionMax": null,
+        "turnRate": null,
+        "aimError": null
+      },
+      "rerollOnRespawn": true,
+      "rerollChance": 0.35,
+      "loadouts": [
+        {
+          "name": "主狙套",
+          "weight": 2.0,
+          "primary": [{ "weapon": "awp", "skin": "" }],
+          "secondary": [
+            { "weapon": "deagle", "skin": "" },
+            { "weapon": "usp45", "skin": "" }
+          ],
+          "melee": [{ "weapon": "dagger", "skin": "" }],
+          "throwables": []
+        },
+        {
+          "name": "步枪备选",
+          "weight": 1.0,
+          "primary": [
+            { "weapon": "ak47", "skin": "" },
+            { "weapon": "m4a1", "skin": "" }
+          ],
+          "secondary": [{ "weapon": "glock", "skin": "" }],
+          "melee": [{ "weapon": "dagger", "skin": "" }],
+          "throwables": []
+        }
+      ],
+      "chat": {
+        "enabled": false,
+        "cooldownSec": 20,
+        "triggerChance": 0.25,
+        "lines": {
+          "matchStart": [],
+          "firstKill": [],
+          "multiKill": [],
+          "killedByMelee": [],
+          "victory": []
+        }
+      }
+    },
+    {
+      "id": "tpl_rush_ak",
+      "name": "不冲不舒服",
+      "enabled": true,
+      "teamAffinity": "team1",
+      "weight": 1.3,
+      "tags": ["突破", "AK"],
+      "careers": ["pandora_t", "diaochan", "heihongluoli"],
+      "styleId": "rusher",
+      "armor": 100,
+      "hasDefuser": false,
+      "difficultyOverride": {
+        "mode": "inherit",
+        "reactionMin": null,
+        "reactionMax": null,
+        "turnRate": null,
+        "aimError": null
+      },
+      "rerollOnRespawn": true,
+      "rerollChance": 0.25,
+      "loadouts": [
+        {
+          "name": "AK突击",
+          "weight": 2.5,
+          "primary": [{ "weapon": "ak47", "skin": "" }],
+          "secondary": [
+            { "weapon": "deagle", "skin": "" },
+            { "weapon": "glock", "skin": "" }
+          ],
+          "melee": [{ "weapon": "dagger", "skin": "" }],
+          "throwables": []
+        },
+        {
+          "name": "冲锋抢点",
+          "weight": 1.0,
+          "primary": [{ "weapon": "mp5", "skin": "" }],
+          "secondary": [{ "weapon": "glock", "skin": "" }],
+          "melee": [{ "weapon": "dagger", "skin": "" }],
+          "throwables": []
+        }
+      ],
+      "chat": {
+        "enabled": false,
+        "cooldownSec": 20,
+        "triggerChance": 0.25,
+        "lines": {
+          "matchStart": [],
+          "firstKill": [],
+          "multiKill": [],
+          "killedByMelee": [],
+          "victory": []
+        }
+      }
+    },
+    {
+      "id": "tpl_ct_anchor",
+      "name": "B点门神丶",
+      "enabled": true,
+      "teamAffinity": "team2",
+      "weight": 1.3,
+      "tags": ["守点", "拆弹", "M4"],
+      "careers": ["pandora_ct", "mirage", "ct_knight1"],
+      "styleId": "balanced",
+      "armor": 100,
+      "hasDefuser": true,
+      "difficultyOverride": {
+        "mode": "inherit",
+        "reactionMin": null,
+        "reactionMax": null,
+        "turnRate": null,
+        "aimError": null
+      },
+      "rerollOnRespawn": true,
+      "rerollChance": 0.20,
+      "loadouts": [
+        {
+          "name": "M4A1卡点",
+          "weight": 2.0,
+          "primary": [{ "weapon": "m4a1", "skin": "" }],
+          "secondary": [{ "weapon": "usp45", "skin": "" }],
+          "melee": [{ "weapon": "dagger", "skin": "" }],
+          "throwables": []
+        },
+        {
+          "name": "重火力守区",
+          "weight": 0.8,
+          "primary": [{ "weapon": "rpk", "skin": "" }],
+          "secondary": [{ "weapon": "deagle", "skin": "" }],
+          "melee": [{ "weapon": "dagger", "skin": "" }],
+          "throwables": []
+        }
+      ],
+      "chat": {
+        "enabled": false,
+        "cooldownSec": 20,
+        "triggerChance": 0.25,
+        "lines": {
+          "matchStart": [],
+          "firstKill": [],
+          "multiKill": [],
+          "killedByMelee": [],
+          "victory": []
+        }
+      }
+    },
+    {
+      "id": "tpl_rpk_heavy",
+      "name": "大菠萝拆迁队",
+      "enabled": true,
+      "teamAffinity": "any",
+      "weight": 1.0,
+      "tags": ["机枪", "火力压制"],
+      "careers": ["ct_knight1", "chixia1", "lilith"],
+      "styleId": "lmg_suppressor",
+      "armor": 100,
+      "hasDefuser": true,
+      "difficultyOverride": {
+        "mode": "inherit",
+        "reactionMin": null,
+        "reactionMax": null,
+        "turnRate": null,
+        "aimError": null
+      },
+      "rerollOnRespawn": false,
+      "rerollChance": 0.0,
+      "loadouts": [
+        {
+          "name": "RPK火力手",
+          "weight": 1.0,
+          "primary": [{ "weapon": "rpk", "skin": "" }],
+          "secondary": [{ "weapon": "deagle", "skin": "" }],
+          "melee": [{ "weapon": "dagger", "skin": "" }],
+          "throwables": []
+        }
+      ],
+      "chat": {
+        "enabled": false,
+        "cooldownSec": 25,
+        "triggerChance": 0.2,
+        "lines": {
+          "matchStart": [],
+          "firstKill": [],
+          "multiKill": [],
+          "killedByMelee": [],
+          "victory": []
+        }
+      }
+    },
+    {
+      "id": "tpl_sniper_eagle",
+      "name": "瞬镜小王子",
+      "enabled": true,
+      "teamAffinity": "any",
+      "weight": 1.0,
+      "tags": ["狙击", "沙鹰"],
+      "careers": ["cia_girl1", "sybil_nezha", "dieying_4399"],
+      "styleId": "camper",
+      "armor": 100,
+      "hasDefuser": false,
+      "difficultyOverride": {
+        "mode": "inherit",
+        "reactionMin": null,
+        "reactionMax": null,
+        "turnRate": null,
+        "aimError": null
+      },
+      "rerollOnRespawn": true,
+      "rerollChance": 0.30,
+      "loadouts": [
+        {
+          "name": "AWM配沙鹰",
+          "weight": 2.0,
+          "primary": [{ "weapon": "awp", "skin": "" }],
+          "secondary": [{ "weapon": "deagle", "skin": "" }],
+          "melee": [{ "weapon": "dagger", "skin": "" }],
+          "throwables": []
+        },
+        {
+          "name": "手枪甩枪套",
+          "weight": 0.6,
+          "primary": [{ "weapon": "deagle", "skin": "" }],
+          "secondary": [],
+          "melee": [{ "weapon": "dagger", "skin": "" }],
+          "throwables": []
+        }
+      ],
+      "chat": {
+        "enabled": false,
+        "cooldownSec": 20,
+        "triggerChance": 0.25,
+        "lines": {
+          "matchStart": [],
+          "firstKill": [],
+          "multiKill": [],
+          "killedByMelee": [],
+          "victory": []
+        }
+      }
+    },
+    {
+      "id": "tpl_smg_flank",
+      "name": "老街偷屁股",
+      "enabled": true,
+      "teamAffinity": "any",
+      "weight": 1.1,
+      "tags": ["绕后", "冲锋"],
+      "careers": ["cia_girl", "luoli", "huanling"],
+      "styleId": "smg_flanker",
+      "armor": 80,
+      "hasDefuser": false,
+      "difficultyOverride": {
+        "mode": "inherit",
+        "reactionMin": null,
+        "reactionMax": null,
+        "turnRate": null,
+        "aimError": null
+      },
+      "rerollOnRespawn": true,
+      "rerollChance": 0.40,
+      "loadouts": [
+        {
+          "name": "MP5侧翼",
+          "weight": 2.0,
+          "primary": [{ "weapon": "mp5", "skin": "" }],
+          "secondary": [
+            { "weapon": "glock", "skin": "" },
+            { "weapon": "usp45", "skin": "" }
+          ],
+          "melee": [{ "weapon": "dagger", "skin": "" }],
+          "throwables": []
+        },
+        {
+          "name": "全能游走",
+          "weight": 1.0,
+          "primary": [{ "weapon": "m4a1", "skin": "" }],
+          "secondary": [{ "weapon": "usp45", "skin": "" }],
+          "melee": [{ "weapon": "dagger", "skin": "" }],
+          "throwables": []
+        }
+      ],
+      "chat": {
+        "enabled": false,
+        "cooldownSec": 20,
+        "triggerChance": 0.25,
+        "lines": {
+          "matchStart": [],
+          "firstKill": [],
+          "multiKill": [],
+          "killedByMelee": [],
+          "victory": []
+        }
+      }
+    },
+    {
+      "id": "tpl_shotgun_corner",
+      "name": "拐角喷你一脸",
+      "enabled": true,
+      "teamAffinity": "any",
+      "weight": 0.9,
+      "tags": ["霰弹", "近战贴脸"],
+      "careers": ["heihongluoli", "luoli", "chixia1"],
+      "styleId": "rusher",
+      "armor": 100,
+      "hasDefuser": false,
+      "difficultyOverride": {
+        "mode": "inherit",
+        "reactionMin": null,
+        "reactionMax": null,
+        "turnRate": null,
+        "aimError": null
+      },
+      "rerollOnRespawn": true,
+      "rerollChance": 0.45,
+      "loadouts": [
+        {
+          "name": "连喷糊脸",
+          "weight": 1.5,
+          "primary": [
+            { "weapon": "spas12", "skin": "" },
+            { "weapon": "m3", "skin": "" }
+          ],
+          "secondary": [{ "weapon": "deagle", "skin": "" }],
+          "melee": [{ "weapon": "dagger", "skin": "" }],
+          "throwables": []
+        },
+        {
+          "name": "近距离MP5",
+          "weight": 1.0,
+          "primary": [{ "weapon": "mp5", "skin": "" }],
+          "secondary": [{ "weapon": "deagle", "skin": "" }],
+          "melee": [{ "weapon": "dagger", "skin": "" }],
+          "throwables": []
+        }
+      ],
+      "chat": {
+        "enabled": false,
+        "cooldownSec": 20,
+        "triggerChance": 0.25,
+        "lines": {
+          "matchStart": [],
+          "firstKill": [],
+          "multiKill": [],
+          "killedByMelee": [],
+          "victory": []
+        }
+      }
+    },
+    {
+      "id": "tpl_balanced_pro",
+      "name": "下班来两把",
+      "enabled": true,
+      "teamAffinity": "any",
+      "weight": 1.4,
+      "tags": ["全能", "步枪"],
+      "careers": ["pandora_ct", "pandora_t", "mirage", "cia_girl1"],
+      "styleId": "balanced",
+      "armor": 100,
+      "hasDefuser": true,
+      "difficultyOverride": {
+        "mode": "inherit",
+        "reactionMin": null,
+        "reactionMax": null,
+        "turnRate": null,
+        "aimError": null
+      },
+      "rerollOnRespawn": true,
+      "rerollChance": 0.30,
+      "loadouts": [
+        {
+          "name": "双步枪轮换",
+          "weight": 2.0,
+          "primary": [
+            { "weapon": "m4a1", "skin": "" },
+            { "weapon": "ak47", "skin": "" }
+          ],
+          "secondary": [
+            { "weapon": "deagle", "skin": "" },
+            { "weapon": "usp45", "skin": "" }
+          ],
+          "melee": [{ "weapon": "dagger", "skin": "" }],
+          "throwables": []
+        }
+      ],
+      "chat": {
+        "enabled": false,
+        "cooldownSec": 20,
+        "triggerChance": 0.25,
+        "lines": {
+          "matchStart": [],
+          "firstKill": [],
+          "multiKill": [],
+          "killedByMelee": [],
+          "victory": []
+        }
+      }
+    },
+    {
+      "id": "tpl_pistol_eco",
+      "name": "Eco混子哥",
+      "enabled": true,
+      "teamAffinity": "any",
+      "weight": 0.7,
+      "tags": ["手枪局", "低甲"],
+      "careers": ["luna", "dieying_4399", "diaochan"],
+      "styleId": "smg_flanker",
+      "armor": 50,
+      "hasDefuser": false,
+      "difficultyOverride": {
+        "mode": "inherit",
+        "reactionMin": null,
+        "reactionMax": null,
+        "turnRate": null,
+        "aimError": null
+      },
+      "rerollOnRespawn": true,
+      "rerollChance": 0.60,
+      "loadouts": [
+        {
+          "name": "手枪经济局",
+          "weight": 1.2,
+          "primary": [
+            { "weapon": "deagle", "skin": "" },
+            { "weapon": "usp45", "skin": "" },
+            { "weapon": "glock", "skin": "" }
+          ],
+          "secondary": [],
+          "melee": [{ "weapon": "dagger", "skin": "" }],
+          "throwables": []
+        },
+        {
+          "name": "强起冲锋",
+          "weight": 1.0,
+          "primary": [{ "weapon": "mp5", "skin": "" }],
+          "secondary": [{ "weapon": "glock", "skin": "" }],
+          "melee": [{ "weapon": "dagger", "skin": "" }],
+          "throwables": []
+        }
+      ],
+      "chat": {
+        "enabled": false,
+        "cooldownSec": 20,
+        "triggerChance": 0.25,
+        "lines": {
+          "matchStart": [],
+          "firstKill": [],
+          "multiKill": [],
+          "killedByMelee": [],
+          "victory": []
+        }
+      }
+    },
+    {
+      "id": "tpl_spawn_press",
+      "name": "泉水指挥官",
+      "enabled": true,
+      "teamAffinity": "any",
+      "weight": 1.0,
+      "tags": ["压家", "卡复活区"],
+      "careers": ["sybil_nezha", "lilith", "huanling"],
+      "styleId": "spawn_camper",
+      "armor": 100,
+      "hasDefuser": false,
+      "difficultyOverride": {
+        "mode": "inherit",
+        "reactionMin": null,
+        "reactionMax": null,
+        "turnRate": null,
+        "aimError": null
+      },
+      "rerollOnRespawn": true,
+      "rerollChance": 0.25,
+      "loadouts": [
+        {
+          "name": "压家步枪",
+          "weight": 2.0,
+          "primary": [
+            { "weapon": "ak47", "skin": "" },
+            { "weapon": "m4a1", "skin": "" }
+          ],
+          "secondary": [{ "weapon": "deagle", "skin": "" }],
+          "melee": [{ "weapon": "dagger", "skin": "" }],
+          "throwables": []
+        },
+        {
+          "name": "压家火力机枪",
+          "weight": 1.0,
+          "primary": [{ "weapon": "rpk", "skin": "" }],
+          "secondary": [{ "weapon": "usp45", "skin": "" }],
+          "melee": [{ "weapon": "dagger", "skin": "" }],
+          "throwables": []
+        }
+      ],
+      "chat": {
+        "enabled": false,
+        "cooldownSec": 20,
+        "triggerChance": 0.25,
+        "lines": {
+          "matchStart": [],
+          "firstKill": [],
+          "multiKill": [],
+          "killedByMelee": [],
+          "victory": []
+        }
+      }
+    }
+  ],
+  "rosters": [
+    {
+      "id": "roster_sniper_campers",
+      "name": "全员老六狙击房",
+      "description": "偏防守、架点与狙击对抗演示预设（空余席位自动加权随机补齐）",
+      "team1TemplateIds": ["tpl_old_six_awp", "tpl_sniper_eagle", "tpl_old_six_awp"],
+      "team2TemplateIds": ["tpl_old_six_awp", "tpl_sniper_eagle", "tpl_ct_anchor", "tpl_old_six_awp"],
+      "ffaTemplateIds": ["tpl_old_six_awp", "tpl_sniper_eagle"]
+    },
+    {
+      "id": "roster_heavy_rush",
+      "name": "重火力突击压家房",
+      "description": "高强度机枪+AK+喷子正面冲锋与绕后压家组合",
+      "team1TemplateIds": ["tpl_rush_ak", "tpl_rpk_heavy", "tpl_smg_flank", "tpl_shotgun_corner"],
+      "team2TemplateIds": ["tpl_ct_anchor", "tpl_rpk_heavy", "tpl_spawn_press", "tpl_balanced_pro"],
+      "ffaTemplateIds": ["tpl_rush_ak", "tpl_rpk_heavy", "tpl_smg_flank", "tpl_shotgun_corner"]
+    }
+  ]
+}

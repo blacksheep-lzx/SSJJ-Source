@@ -11,6 +11,12 @@ namespace SSJJ.Server.Bots
         [JsonPropertyName("id")]
         public string Id { get; set; } = "balanced";
 
+        [JsonPropertyName("name")]
+        public string? DisplayName { get; set; }
+
+        [JsonPropertyName("description")]
+        public string? Description { get; set; }
+
         [JsonPropertyName("aggression")]
         public float Aggression { get; set; } = 0.55f;
 
@@ -53,6 +59,8 @@ namespace SSJJ.Server.Bots
         public BotStyleProfile Clone() => new BotStyleProfile
         {
             Id = Id,
+            DisplayName = DisplayName,
+            Description = Description,
             Aggression = Aggression,
             SpawnCampPreference = SpawnCampPreference,
             HoldAnglePreference = HoldAnglePreference,

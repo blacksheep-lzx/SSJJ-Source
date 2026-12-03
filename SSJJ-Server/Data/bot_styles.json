@@ -1,0 +1,59 @@
+{
+  "schemaVersion": 1,
+  "styles": [
+    {
+      "id": "sniper_anchor",
+      "name": "重狙架点流",
+      "description": "偏重远距离架点、高台防守与低血量后撤，急停射击为主",
+      "aggression": 0.22,
+      "spawnCampPreference": 0.25,
+      "holdAnglePreference": 0.90,
+      "holdTimeoutSec": 22.0,
+      "retreatHpRatio": 0.50,
+      "peekHideChance": 0.80,
+      "peekHideDurationSec": 1.3,
+      "crouchStopChance": 0.65,
+      "jumpPeekChance": 0.00,
+      "strafeIntensity": 0.25,
+      "burstScale": 0.65,
+      "flankChance": 0.20,
+      "secondarySwitchRange": 750
+    },
+    {
+      "id": "smg_flanker",
+      "name": "高机动绕后流",
+      "description": "高侵略与侧翼绕后，高频跳拉与横移拉扯，较少架点死蹲",
+      "aggression": 0.88,
+      "spawnCampPreference": 0.40,
+      "holdAnglePreference": 0.15,
+      "holdTimeoutSec": 4.0,
+      "retreatHpRatio": 0.18,
+      "peekHideChance": 0.08,
+      "peekHideDurationSec": 0.6,
+      "crouchStopChance": 0.08,
+      "jumpPeekChance": 0.50,
+      "strafeIntensity": 0.88,
+      "burstScale": 1.40,
+      "flankChance": 0.72,
+      "secondarySwitchRange": 650
+    },
+    {
+      "id": "lmg_suppressor",
+      "name": "机枪压制推进流",
+      "description": "长连射火力覆盖、正面推进并兼顾压家，中低血量才考虑退掩体",
+      "aggression": 0.78,
+      "spawnCampPreference": 0.70,
+      "holdAnglePreference": 0.45,
+      "holdTimeoutSec": 10.0,
+      "retreatHpRatio": 0.22,
+      "peekHideChance": 0.20,
+      "peekHideDurationSec": 0.8,
+      "crouchStopChance": 0.35,
+      "jumpPeekChance": 0.12,
+      "strafeIntensity": 0.50,
+      "burstScale": 1.85,
+      "flankChance": 0.30,
+      "secondarySwitchRange": 600
+    }
+  ]
+}

@@ -229,5 +229,6 @@ desktop.ini
 launch_config.json
 offline_flags.json
 *.local.json
+tools/.studio_backups/
 .workbuddy/
 .claude/

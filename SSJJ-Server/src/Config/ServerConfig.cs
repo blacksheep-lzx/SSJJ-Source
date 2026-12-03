@@ -154,6 +154,10 @@ namespace SSJJ.Server.Config
         [JsonPropertyName("bot_mode")] public string BotMode { get; set; } = "combat";
         [JsonPropertyName("bot_difficulty")] public string BotDifficulty { get; set; } = "normal";
         [JsonIgnore] public string BotConfigSource { get; set; } = "default";
+        [JsonIgnore] public string BotCountConfigSource { get; set; } = "default";
+        [JsonIgnore] public StudioRosterConfig StudioRoster { get; set; } = new();
+        [JsonIgnore] public StudioDebugConfig StudioDebug { get; set; } = new();
+        [JsonIgnore] public StudioLearningConfig StudioLearning { get; set; } = new();
         [JsonIgnore] public string? BotTelemetryPath { get; set; }
         // 命中特效配置（对应客户端 BootConfigData.EffectIsOpen / PvpEffectType / PvpEffectColor / PveEffectType / PveEffectColor）
         // 默认开启（现代 21_64 客户端已移除旧版 event_95/96 血雾，依赖 139..146 命中特效）
@@ -377,6 +381,155 @@ namespace SSJJ.Server.Config
             [JsonPropertyName("bot_difficulty")] public string? BotDifficulty { get; set; }
         }
 
+        private static readonly JsonSerializerOptions StudioJsonOpts = new()
+        {
+            PropertyNameCaseInsensitive = true,
+            ReadCommentHandling = JsonCommentHandling.Skip,
+            AllowTrailingCommas = true
+        };
+
+        public sealed class StudioOverridesConfig
+        {
+            [JsonPropertyName("schemaVersion")] public int SchemaVersion { get; set; } = 1;
+            [JsonPropertyName("bot_mode")] public string? BotMode { get; set; }
+            [JsonPropertyName("bot_difficulty")] public string? BotDifficulty { get; set; }
+            [JsonPropertyName("mode_bot_counts")] public ModeBotCountsConfig? ModeBotCounts { get; set; }
+            [JsonPropertyName("roster")] public StudioRosterConfig? Roster { get; set; }
+            [JsonPropertyName("debug")] public StudioDebugConfig? Debug { get; set; }
+            [JsonPropertyName("learning")] public StudioLearningConfig? Learning { get; set; }
+        }
+
+        public sealed class ModeBotCountsConfig
+        {
+            [JsonPropertyName("default")] public ModeBotCountRule? Default { get; set; }
+            [JsonPropertyName("tdm")] public ModeBotCountRule? Tdm { get; set; }
+            [JsonPropertyName("gun_king")] public ModeBotCountRule? GunKing { get; set; }
+            [JsonPropertyName("bighead")] public ModeBotCountRule? Bighead { get; set; }
+            [JsonPropertyName("blade")] public ModeBotCountRule? Blade { get; set; }
+            [JsonPropertyName("ffa")] public ModeBotCountRule? Ffa { get; set; }
+            [JsonPropertyName("explode")] public ModeBotCountRule? Explode { get; set; }
+            [JsonPropertyName("biohazard")] public ModeBotCountRule? Biohazard { get; set; }
+            [JsonPropertyName("by_race_type")] public Dictionary<string, ModeBotCountRule>? ByRaceType { get; set; }
+        }
+
+        public sealed class ModeBotCountRule
+        {
+            [JsonPropertyName("enabled")] public bool Enabled { get; set; }
+            [JsonPropertyName("ally_bot_count")] public int? AllyBotCount { get; set; }
+            [JsonPropertyName("enemy_bot_count")] public int? EnemyBotCount { get; set; }
+            [JsonPropertyName("total_bot_count")] public int? TotalBotCount { get; set; }
+        }
+
+        public sealed class StudioRosterConfig
+        {
+            [JsonPropertyName("selection_mode")] public string SelectionMode { get; set; } = "weighted_random";
+            [JsonPropertyName("active_roster_id")] public string ActiveRosterId { get; set; } = "";
+            [JsonPropertyName("global_reroll_on_respawn")] public bool? GlobalRerollOnRespawn { get; set; }
+            [JsonPropertyName("global_reroll_chance")] public float? GlobalRerollChance { get; set; }
+        }
+
+        public sealed class StudioDebugConfig
+        {
+            [JsonPropertyName("unlimited_bag")] public bool UnlimitedBag { get; set; }
+            [JsonPropertyName("match_over_celebration_sec")] public float MatchOverCelebrationSec { get; set; } = 12.0f;
+        }
+
+        public sealed class StudioLearningConfig
+        {
+            [JsonPropertyName("enabled")] public bool Enabled { get; set; }
+            [JsonPropertyName("persist_across_matches")] public bool PersistAcrossMatches { get; set; }
+        }
+
+        private bool TryApplyModeBotCounts(ModeBotCountsConfig counts)
+        {
+            int raceType = EffectiveRaceType;
+            if (IsPve(raceType) || raceType == 30 || JumpPractice) return false;
+
+            ModeBotCountRule? matched = null;
+            string matchedKey = "";
+
+            if (counts.ByRaceType != null &&
+                counts.ByRaceType.TryGetValue(raceType.ToString(), out var byId) &&
+                byId is { Enabled: true })
+            {
+                matched = byId;
+                matchedKey = $"race_type:{raceType}";
+            }
+
+            if (matched == null)
+            {
+                if (IsExplode(raceType) && counts.Explode is { Enabled: true })
+                {
+                    matched = counts.Explode;
+                    matchedKey = "explode";
+                }
+                else if (IsBiohazard(raceType) && counts.Biohazard is { Enabled: true })
+                {
+                    matched = counts.Biohazard;
+                    matchedKey = "biohazard";
+                }
+                else if ((IsMeleeOnly(raceType) || (raceType == 4 && SubRaceType == 41) || (raceType == 5 && SubRaceType == 52)) &&
+                         counts.Blade is { Enabled: true })
+                {
+                    matched = counts.Blade;
+                    matchedKey = "blade";
+                }
+                else if (raceType == 9 && counts.GunKing is { Enabled: true })
+                {
+                    matched = counts.GunKing;
+                    matchedKey = "gun_king";
+                }
+                else if (raceType == 2019 && counts.Bighead is { Enabled: true })
+                {
+                    matched = counts.Bighead;
+                    matchedKey = "bighead";
+                }
+                else if (IsFreeForAll(raceType) && counts.Ffa is { Enabled: true })
+                {
+                    matched = counts.Ffa;
+                    matchedKey = "ffa";
+                }
+                else if (raceType is 3 or 2003 && counts.Tdm is { Enabled: true })
+                {
+                    matched = counts.Tdm;
+                    matchedKey = "tdm";
+                }
+                else if (counts.Default is { Enabled: true })
+                {
+                    matched = counts.Default;
+                    matchedKey = "default";
+                }
+            }
+
+            if (matched == null) return false;
+
+            bool isFfa = IsFreeForAll(raceType);
+            if (isFfa)
+            {
+                if (matched.TotalBotCount.HasValue)
+                {
+                    AllyBots = 0;
+                    EnemyBots = Math.Clamp(matched.TotalBotCount.Value, 0, 31);
+                }
+                else
+                {
+                    int ally = matched.AllyBotCount ?? AllyBots;
+                    int enemy = matched.EnemyBotCount ?? EnemyBots;
+                    AllyBots = 0;
+                    EnemyBots = Math.Clamp(ally + enemy, 0, 31);
+                }
+            }
+            else
+            {
+                if (matched.AllyBotCount.HasValue) AllyBots = Math.Clamp(matched.AllyBotCount.Value, 0, 31);
+                if (matched.EnemyBotCount.HasValue) EnemyBots = Math.Clamp(matched.EnemyBotCount.Value, 0, 31);
+            }
+
+            BotCount = -1;
+            BotCountConfigSource = $"tools/studio_overrides.local.json ({matchedKey})";
+            return true;
+        }
+
         public void EnsureDefaults()
         {
             if (IsExplode(EffectiveRaceType) && Explode == null)
@@ -499,6 +652,9 @@ namespace SSJJ.Server.Config
             string? battleHost = null;
             string? cliBotMode = null;
             string? cliBotDifficulty = null;
+            int? cliBots = null;
+            int? cliAllyBots = null;
+            int? cliEnemyBots = null;
             for (int i = 0; i < args.Length; i++)
             {
                 switch (args[i])
@@ -562,17 +718,15 @@ namespace SSJJ.Server.Config
                         break;
                     case "--bots":
                         if (++i >= args.Length || !int.TryParse(args[i], out int bots) || bots < 0) { error = "--bots requires >= 0"; return cfg; }
-                        cfg.BotCount = bots;
-                        cfg.AllyBots = 0;
-                        cfg.EnemyBots = 0;
+                        cliBots = bots;
                         break;
                     case "--ally-bots":
                         if (++i >= args.Length || !int.TryParse(args[i], out int ab) || ab < 0) { error = "--ally-bots requires >= 0"; return cfg; }
-                        cfg.AllyBots = ab;
+                        cliAllyBots = ab;
                         break;
                     case "--enemy-bots":
                         if (++i >= args.Length || !int.TryParse(args[i], out int eb) || eb < 0) { error = "--enemy-bots requires >= 0"; return cfg; }
-                        cfg.EnemyBots = eb;
+                        cliEnemyBots = eb;
                         break;
                     case "--bot-mode":
                         if (++i >= args.Length) { error = "--bot-mode requires value (combat|static|peaceful|off)"; return cfg; }
@@ -656,11 +810,17 @@ namespace SSJJ.Server.Config
                 cfg.ProjectRoot = Directory.GetCurrentDirectory();
             }
 
-            // Priority (low -> high): defaults/config-json -> tools/bot_mode.local.json -> env -> CLI
+            if (loadedFromConfigJson)
+            {
+                cfg.BotCountConfigSource = "config-json";
+            }
+
+            // Priority (low -> high): defaults/config-json -> tools/bot_mode.local.json -> tools/studio_overrides.local.json -> env -> CLI
             string? entryName = System.Reflection.Assembly.GetEntryAssembly()?.GetName().Name;
             bool skipLocalBotFile = string.Equals(entryName, "SSJJ-Server.Tests", StringComparison.OrdinalIgnoreCase)
                 || string.Equals(Environment.GetEnvironmentVariable("SSJJ_IGNORE_LOCAL_BOT_MODE"), "1", StringComparison.OrdinalIgnoreCase);
 
+            StudioOverridesConfig? studioOverrides = null;
             if (!skipLocalBotFile)
             {
                 string localBotFile = Path.Combine(cfg.ProjectRoot, "tools", "bot_mode.local.json");
@@ -668,7 +828,7 @@ namespace SSJJ.Server.Config
                 {
                     try
                     {
-                        var ov = JsonSerializer.Deserialize<LocalBotModeOverride>(File.ReadAllText(localBotFile, Encoding.UTF8));
+                        var ov = JsonSerializer.Deserialize<LocalBotModeOverride>(File.ReadAllText(localBotFile, Encoding.UTF8), StudioJsonOpts);
                         if (ov != null)
                         {
                             bool applied = false;
@@ -696,6 +856,76 @@ namespace SSJJ.Server.Config
                     catch
                     {
                         // Ignore malformed local override file and fall back cleanly.
+                    }
+                }
+
+                string studioFile = Path.Combine(cfg.ProjectRoot, "tools", "studio_overrides.local.json");
+                if (File.Exists(studioFile))
+                {
+                    try
+                    {
+                        studioOverrides = JsonSerializer.Deserialize<StudioOverridesConfig>(File.ReadAllText(studioFile, Encoding.UTF8), StudioJsonOpts);
+                        if (studioOverrides != null)
+                        {
+                            bool appliedBot = false;
+                            if (!string.IsNullOrWhiteSpace(studioOverrides.BotMode) && !string.Equals(studioOverrides.BotMode.Trim(), "auto", StringComparison.OrdinalIgnoreCase))
+                            {
+                                string? normMode = NormalizeBotMode(studioOverrides.BotMode);
+                                if (normMode != null)
+                                {
+                                    cfg.BotMode = normMode;
+                                    appliedBot = true;
+                                }
+                            }
+                            if (!string.IsNullOrWhiteSpace(studioOverrides.BotDifficulty) && !string.Equals(studioOverrides.BotDifficulty.Trim(), "auto", StringComparison.OrdinalIgnoreCase))
+                            {
+                                string? normDiff = NormalizeBotDifficulty(studioOverrides.BotDifficulty);
+                                if (normDiff != null)
+                                {
+                                    cfg.BotDifficulty = normDiff;
+                                    appliedBot = true;
+                                }
+                            }
+                            if (appliedBot) cfg.BotConfigSource = "tools/studio_overrides.local.json";
+
+                            if (studioOverrides.Roster != null)
+                            {
+                                cfg.StudioRoster = new StudioRosterConfig
+                                {
+                                    SelectionMode = string.Equals(studioOverrides.Roster.SelectionMode?.Trim(), "roster_preset", StringComparison.OrdinalIgnoreCase)
+                                        ? "roster_preset"
+                                        : "weighted_random",
+                                    ActiveRosterId = studioOverrides.Roster.ActiveRosterId?.Trim() ?? "",
+                                    GlobalRerollOnRespawn = studioOverrides.Roster.GlobalRerollOnRespawn,
+                                    GlobalRerollChance = studioOverrides.Roster.GlobalRerollChance.HasValue && float.IsFinite(studioOverrides.Roster.GlobalRerollChance.Value)
+                                        ? Math.Clamp(studioOverrides.Roster.GlobalRerollChance.Value, 0f, 1f)
+                                        : null
+                                };
+                            }
+                            if (studioOverrides.Debug != null)
+                            {
+                                cfg.StudioDebug = new StudioDebugConfig
+                                {
+                                    UnlimitedBag = studioOverrides.Debug.UnlimitedBag,
+                                    MatchOverCelebrationSec = float.IsFinite(studioOverrides.Debug.MatchOverCelebrationSec) && studioOverrides.Debug.MatchOverCelebrationSec > 0f
+                                        ? studioOverrides.Debug.MatchOverCelebrationSec
+                                        : 12.0f
+                                };
+                            }
+                            if (studioOverrides.Learning != null)
+                            {
+                                cfg.StudioLearning = new StudioLearningConfig
+                                {
+                                    Enabled = studioOverrides.Learning.Enabled,
+                                    PersistAcrossMatches = studioOverrides.Learning.PersistAcrossMatches
+                                };
+                            }
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        Console.WriteLine($"[Config] WARNING: failed to parse tools/studio_overrides.local.json: {ex.Message} (falling back cleanly)");
+                        studioOverrides = null;
                     }
                 }
             }
@@ -785,6 +1015,31 @@ namespace SSJJ.Server.Config
             {
                 error = $"Could not load battle capabilities: {ex.Message}";
                 return cfg;
+            }
+
+            if (studioOverrides?.ModeBotCounts != null)
+            {
+                cfg.TryApplyModeBotCounts(studioOverrides.ModeBotCounts);
+            }
+
+            if (cliBots.HasValue)
+            {
+                cfg.BotCount = cliBots.Value;
+                cfg.AllyBots = 0;
+                cfg.EnemyBots = 0;
+                cfg.BotCountConfigSource = "cli";
+            }
+            if (cliAllyBots.HasValue)
+            {
+                cfg.AllyBots = cliAllyBots.Value;
+                cfg.BotCount = -1;
+                cfg.BotCountConfigSource = "cli";
+            }
+            if (cliEnemyBots.HasValue)
+            {
+                cfg.EnemyBots = cliEnemyBots.Value;
+                cfg.BotCount = -1;
+                cfg.BotCountConfigSource = "cli";
             }
 
             cfg.EnsureDefaults();

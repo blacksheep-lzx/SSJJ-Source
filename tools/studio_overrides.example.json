@@ -1,0 +1,32 @@
+{
+  "schemaVersion": 1,
+  "bot_mode": "auto",
+  "bot_difficulty": "auto",
+  "mode_bot_counts": {
+    "default": { "enabled": false, "ally_bot_count": 3, "enemy_bot_count": 4 },
+    "tdm": { "enabled": false, "ally_bot_count": 1, "enemy_bot_count": 8 },
+    "gun_king": { "enabled": false, "total_bot_count": 12 },
+    "bighead": { "enabled": false, "ally_bot_count": 3, "enemy_bot_count": 4 },
+    "blade": { "enabled": false, "ally_bot_count": 3, "enemy_bot_count": 4 },
+    "ffa": { "enabled": false, "total_bot_count": 15 },
+    "explode": { "enabled": false, "ally_bot_count": 4, "enemy_bot_count": 5 },
+    "biohazard": { "enabled": false, "ally_bot_count": 4, "enemy_bot_count": 4 },
+    "by_race_type": {
+      "1": { "enabled": false, "ally_bot_count": 3, "enemy_bot_count": 4 }
+    }
+  },
+  "roster": {
+    "selection_mode": "weighted_random",
+    "active_roster_id": "",
+    "global_reroll_on_respawn": null,
+    "global_reroll_chance": null
+  },
+  "debug": {
+    "unlimited_bag": false,
+    "match_over_celebration_sec": 12.0
+  },
+  "learning": {
+    "enabled": false,
+    "persist_across_matches": false
+  }
+}
