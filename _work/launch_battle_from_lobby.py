@@ -228,33 +228,42 @@ def weapon_skin(profile: dict, item: dict | None) -> str:
 
 
 def bag_weapons(profile: dict, bag: dict) -> dict:
-    # Older profiles omit the two grenade slots. Explicit null retains an unequipped slot.
-    bag = {"bom2": {"storageId": 10000020, "tid": 20, "codeName": "flashgrenade"},
-           "bom3": {"storageId": 10012020, "tid": 12020, "codeName": "smoke"}, **bag}
-    primary = bag.get("master")
-    secondary = bag.get("secondary")
-    melee = bag.get("closed")
-    if not isinstance(primary, dict) or not isinstance(secondary, dict) or not isinstance(melee, dict):
-        raise RuntimeError("Every battle bag must contain primary, secondary and melee weapons")
+    bag_src = bag if isinstance(bag, dict) else {}
+    has_main_slot = any(isinstance(bag_src.get(k), dict) for k in ("master", "secondary", "closed", "bom1"))
+    if has_main_slot:
+        # Older profiles omit the two grenade slots. Explicit null retains an unequipped slot.
+        bag_eff = {
+            "bom2": {"storageId": 10000020, "tid": 20, "codeName": "flashgrenade"},
+            "bom3": {"storageId": 10012020, "tid": 12020, "codeName": "smoke"},
+            **bag_src,
+        }
+    else:
+        bag_eff = bag_src
+    primary = bag_eff.get("master")
+    secondary = bag_eff.get("secondary")
+    melee = bag_eff.get("closed")
+    bom1 = bag_eff.get("bom1")
+    bom2 = bag_eff.get("bom2")
+    bom3 = bag_eff.get("bom3")
     return {
-        "primary": weapon_code(bag, "master", required=True),
-        "secondary": weapon_code(bag, "secondary", required=True),
-        "melee": weapon_code(bag, "closed", required=True),
-        "throwable": weapon_code(bag, "bom1"),
-        "throwable2": weapon_code(bag, "bom2"),
-        "throwable3": weapon_code(bag, "bom3"),
+        "primary": weapon_code(bag_eff, "master"),
+        "secondary": weapon_code(bag_eff, "secondary"),
+        "melee": weapon_code(bag_eff, "closed"),
+        "throwable": weapon_code(bag_eff, "bom1"),
+        "throwable2": weapon_code(bag_eff, "bom2"),
+        "throwable3": weapon_code(bag_eff, "bom3"),
         "primary_id": weapon_storage_id(primary),
         "secondary_id": weapon_storage_id(secondary),
         "melee_id": weapon_storage_id(melee),
-        "throwable_id": weapon_storage_id(bag.get("bom1")),
-        "throwable2_id": weapon_storage_id(bag.get("bom2")),
-        "throwable3_id": weapon_storage_id(bag.get("bom3")),
+        "throwable_id": weapon_storage_id(bom1),
+        "throwable2_id": weapon_storage_id(bom2),
+        "throwable3_id": weapon_storage_id(bom3),
         "primary_skin": weapon_skin(profile, primary),
         "secondary_skin": weapon_skin(profile, secondary),
         "melee_skin": weapon_skin(profile, melee),
-        "throwable_skin": weapon_skin(profile, bag.get("bom1")),
-        "throwable2_skin": weapon_skin(profile, bag.get("bom2")),
-        "throwable3_skin": weapon_skin(profile, bag.get("bom3")),
+        "throwable_skin": weapon_skin(profile, bom1),
+        "throwable2_skin": weapon_skin(profile, bom2),
+        "throwable3_skin": weapon_skin(profile, bom3),
     }
 
 
@@ -265,6 +274,10 @@ def career_and_skin_for_bag(profile: dict, bag: dict, roles_path: Path, team_ove
     team = int(profile.get("team", 1) if team_override is None else team_override)
     key = "roleCTID" if team == 2 else "roleTID"
     role_id = int(bag.get(key) or profile.get("defaultAvatar") or 0)
+    if role_id == 1:
+        role_id = 150
+    elif role_id == 2:
+        role_id = 151
     role = next((row for row in roles if int(row.get("id", -1)) == role_id), None)
     if role is None or not role.get("carrer"):
         raise RuntimeError(f"No battle career mapping for role {role_id}")
@@ -449,8 +462,18 @@ def prepare_config(profile_path: Path, config_path: Path, template_path: Path | 
     validate_battle_assets(map_key, mode_key)
 
     battle_bags = [bag_weapons(profile, bag) for bag in bags[:5]]
-    selected_bag = bags[active_bag]
-    bag_career, bag_career_skin = career_and_skin_for_bag(profile, selected_bag, ROLES_PATH, team_override)
+    def has_any_weapon(b: dict) -> bool:
+        return bool(b.get("primary") or b.get("secondary") or b.get("melee"))
+
+    if not has_any_weapon(battle_bags[active_bag]):
+        fallback_bag = next((i for i, b in enumerate(battle_bags) if has_any_weapon(b)), -1)
+        if fallback_bag < 0:
+            raise RuntimeError("当前所有背包均未装备武器，请至少在出战背包中装备一把武器")
+        active_bag = fallback_bag
+
+    avatar_bag_idx = max(0, min(1, int(profile.get("selectedAvatarBagIndex", 0) or 0)))
+    avatar_bag = bags[avatar_bag_idx]
+    bag_career, bag_career_skin = career_and_skin_for_bag(profile, avatar_bag, ROLES_PATH, team_override)
     career = career_override or bag_career
     career_skin = career_skin_override if career_skin_override is not None else bag_career_skin
     team_val = int(profile.get("team", 1) if team_override is None else team_override)
@@ -480,14 +503,22 @@ def prepare_config(profile_path: Path, config_path: Path, template_path: Path | 
         config["udp_port"] = int(udp_port)
     config["active_bag"] = active_bag + 1
     config["bags"] = battle_bags
+    cur_bag = battle_bags[active_bag]
     if mode_key in ("blade", "blade_ai", "flyknife", "blade_special", "blade_personal"):
-        config["weapon"] = battle_bags[active_bag]["melee"]
-        config["weapon_skin"] = battle_bags[active_bag]["melee_skin"]
-        config["weapon_skin_weapon"] = battle_bags[active_bag]["melee"]
+        start_wpn = cur_bag["melee"] or "dagger"
+        start_skin = cur_bag["melee_skin"] if cur_bag["melee"] else ""
     else:
-        config["weapon"] = battle_bags[active_bag]["primary"]
-        config["weapon_skin"] = battle_bags[active_bag]["primary_skin"]
-        config["weapon_skin_weapon"] = battle_bags[active_bag]["primary"]
+        for w_key, s_key in (("primary", "primary_skin"), ("secondary", "secondary_skin"), ("melee", "melee_skin")):
+            if cur_bag.get(w_key):
+                start_wpn = cur_bag[w_key]
+                start_skin = cur_bag[s_key]
+                break
+        else:
+            start_wpn = "m4a1"
+            start_skin = ""
+    config["weapon"] = start_wpn
+    config["weapon_skin"] = start_skin
+    config["weapon_skin_weapon"] = start_wpn
     return config
 
 

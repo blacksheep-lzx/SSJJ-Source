@@ -382,7 +382,8 @@ namespace SSJJ.Server
                     int preferredBag = p.CurrentBagId > 0 ? p.CurrentBagId : cfg.GetHumanActiveBag(p.CharacterId);
                     int activeBag = Math.Clamp(preferredBag, 1, respawnBags.Count);
                     var bagCfg = respawnBags[activeBag - 1];
-                    int slot = meleeOnly ? 3 : 1;
+                    int slot = ResolveBagStartSlot(null, bagCfg, activeBag, meleeOnly);
+                    if (slot == 0) slot = meleeOnly ? 3 : 1;
                     string wName = tables.ResolveWeaponName(bagCfg.GetSlotWeapon(slot), p.Team);
                     if (string.IsNullOrWhiteSpace(wName)) wName = meleeOnly ? "dagger" : "m4a1";
                     string wSkin = bagCfg.GetSlotSkin(slot);
@@ -1530,7 +1531,8 @@ namespace SSJJ.Server
             var bags = cfg.GetHumanBags(characterId);
             int activeBag = Math.Clamp(cfg.GetHumanActiveBag(characterId), 1, bags.Count);
             var activeBagCfg = bags[activeBag - 1];
-            int startSlot = meleeOnly ? 3 : 1;
+            int startSlot = ResolveBagStartSlot(null, activeBagCfg, activeBag, meleeOnly);
+            if (startSlot == 0) startSlot = meleeOnly ? 3 : 1;
             string startWpn = tables.ResolveWeaponName(activeBagCfg.GetSlotWeapon(startSlot), team);
             if (string.IsNullOrWhiteSpace(startWpn)) startWpn = meleeOnly ? "dagger" : "m4a1";
             string startSkin = activeBagCfg.GetSlotSkin(startSlot);
@@ -1739,13 +1741,27 @@ namespace SSJJ.Server
                 || Matches(bag.Throwable3);
         }
 
+        private static int ResolveBagStartSlot(PlayerLoadout? loadout, BagSlotConfig bag, int bagId, bool meleeOnly)
+        {
+            int[] candidates = meleeOnly ? new[] { 3 } : new[] { 1, 2, 3 };
+            foreach (int s in candidates)
+            {
+                if (loadout != null ? loadout.Get(bagId, s) != null : !string.IsNullOrWhiteSpace(bag.GetSlotWeapon(s)))
+                    return s;
+            }
+            return 0;
+        }
+
         private static void ApplyWeaponSlotSwitch(ServerConfig cfg, GameTables tables, HumanRuntime human, DecodedUserCmd cmd, bool meleeOnly, int curMs)
         {
             var p = human.Player;
             var bags = cfg.GetHumanBags(p.CharacterId);
+            var activeLoadout = p.Loadout ?? human.Loadout;
+            human.Loadout = activeLoadout;
             if (p.IsDead)
             {
-                if (p.CanChangeBag && cmd.BagId >= 1 && cmd.BagId <= bags.Count && cmd.BagId != p.CurrentBagId)
+                if (p.CanChangeBag && cmd.BagId >= 1 && cmd.BagId <= bags.Count && cmd.BagId != p.CurrentBagId
+                    && ResolveBagStartSlot(activeLoadout, bags[cmd.BagId - 1], cmd.BagId, meleeOnly) != 0)
                 {
                     p.CurrentBagId = cmd.BagId;
                     cfg.SetHumanActiveBag(p.CharacterId, cmd.BagId);
@@ -1763,8 +1779,6 @@ namespace SSJJ.Server
             }
             int sourceSlot = requestedSlot;
             int slot;
-            var activeLoadout = p.Loadout ?? human.Loadout;
-            human.Loadout = activeLoadout;
 
             int weaponIndex;
             if (meleeOnly)
@@ -1790,9 +1804,11 @@ namespace SSJJ.Server
             else if (requestedSlot == 0)
             {
                 if (bagId == p.CurrentBagId) return;
-                slot = 1;
-                weaponIndex = 1;
-                sourceSlot = 1;
+                int bagStartSlot = ResolveBagStartSlot(activeLoadout, bags[bagId - 1], bagId, meleeOnly);
+                if (bagStartSlot == 0) return;
+                slot = bagStartSlot;
+                weaponIndex = bagStartSlot;
+                sourceSlot = bagStartSlot;
             }
             else
             {
@@ -1828,6 +1844,8 @@ namespace SSJJ.Server
                 }
                 return;
             }
+
+            if (activeLoadout.Get(bagId, sourceSlot) == null) return;
 
             int prevBagId = p.CurrentBagId;
             if (!p.IsDead && bagId != prevBagId)
