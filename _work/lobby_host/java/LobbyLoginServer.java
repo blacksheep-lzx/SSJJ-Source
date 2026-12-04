@@ -211,6 +211,18 @@ public class LobbyLoginServer {
         return ch;
     }
 
+    static List<Amf3TypedObject> buildLobbyRoomChannels() {
+        // 娱乐竞技 (hallMode=1): 左=人机娱乐频道, 右=测试频道 (均采用双侧可切阵营规则 channelRule 9)
+        int entRuleId = channelRuleIdForHallMode(1, 9);
+        var chBot = makeLobbyRoomChannel(BOT_CHANNEL_ID, "人机娱乐频道", 1, entRuleId);
+        var chTest = makeLobbyRoomChannel(TEST_CHANNEL_ID, "测试频道", 2, entRuleId);
+        // 经典竞技 (hallMode=5): 左=经典竞技频道, 右=本地联机频道(冻结占位)
+        int classicRuleId = channelRuleIdForHallMode(5, 215);
+        var chClassic = makeLobbyRoomChannel(CLASSIC_CHANNEL_ID, "经典竞技频道", 1, classicRuleId);
+        var chLocal = makeLobbyRoomChannel(LOCAL_MULTIPLAYER_CHANNEL_ID, "本地联机频道", 2, classicRuleId);
+        return List.of(chBot, chTest, chClassic, chLocal);
+    }
+
     static class WeaponMeta {
         int tid;
         int type; // 1=Master, 2=Secondary, 3=Melee, 4=Boom, 6=Tactical
@@ -321,7 +333,19 @@ public class LobbyLoginServer {
     static volatile Amf3TypedObject currentRoomInfo = null;
     static final String LOCAL_SECOND_ACCOUNT = "900000002";
     static final long LOCAL_SECOND_CHARACTER = 1000200072529L;
+    static final int LOCAL_MULTIPLAYER_CHANNEL_ID = 1;
     static final int BOT_CHANNEL_ID = 2;
+    static final int CLASSIC_CHANNEL_ID = 3;
+    static final int TEST_CHANNEL_ID = 4;
+    static final boolean LOCAL_MULTIPLAYER_FROZEN = true;
+
+    static boolean isFrozenChannel(int channelId) {
+        return LOCAL_MULTIPLAYER_FROZEN && channelId == LOCAL_MULTIPLAYER_CHANNEL_ID;
+    }
+
+    static boolean isBotFillChannel(int channelId) {
+        return channelId == BOT_CHANNEL_ID || channelId == CLASSIC_CHANNEL_ID || channelId == TEST_CHANNEL_ID;
+    }
 
     static final class LobbySession {
         final DataOutputStream out;
@@ -643,7 +667,7 @@ public class LobbyLoginServer {
                 matched = ov.blade;
             } else if (raceType == 9 && ov.gunKing != null && ov.gunKing.enabled) {
                 matched = ov.gunKing;
-            } else if (raceType == 2019 && ov.bighead != null && ov.bighead.enabled) {
+            } else if ((raceType == 19 || raceType == 2019) && ov.bighead != null && ov.bighead.enabled) {
                 matched = ov.bighead;
             } else if (isFreeForAllRaceType(raceType) && ov.ffa != null && ov.ffa.enabled) {
                 matched = ov.ffa;
@@ -719,7 +743,7 @@ public class LobbyLoginServer {
         }
 
         int[] visibleBotCounts() {
-            if (channelId != BOT_CHANNEL_ID) return new int[] { 0, 0 };
+            if (!isBotFillChannel(channelId)) return new int[] { 0, 0 };
             int t1Humans = 0, t2Humans = 0;
             for (LobbySession m : members) {
                 if (m.observerFlag) continue;
@@ -1066,7 +1090,7 @@ public class LobbyLoginServer {
     }
 
     static boolean isLocalDualBattle() {
-        return "1".equals(System.getenv("SSJJ_LOBBY_LOCAL_DUAL"));
+        return !LOCAL_MULTIPLAYER_FROZEN && "1".equals(System.getenv("SSJJ_LOBBY_LOCAL_DUAL"));
     }
 
     record BattleSeat(long characterId, int team, String playerName, File profileFile, int vipLv, int lv, String teamName,
@@ -1986,10 +2010,7 @@ public class LobbyLoginServer {
                     // The official AIR preloader blocks here before it loads the lobby module.
                     send(out, "callbackGetUserCharacterState", List.of(Boolean.TRUE));
                 } else if ("getRoomChannel".equals(fn)) {
-                    var ch1 = makeLobbyRoomChannel(1, "本地联机频道", 1, channelRuleIdForHallMode(1, 1));
-                    var ch2 = makeLobbyRoomChannel(BOT_CHANNEL_ID, "人机娱乐频道", 2, channelRuleIdForHallMode(1, 217));
-                    var ch3 = makeLobbyRoomChannel(3, "经典竞技频道", 3, channelRuleIdForHallMode(1, 215));
-                    send(out, "callChannelList", List.of(List.of(ch1, ch2, ch3), new LinkedHashMap<String, Object>()));
+                    send(out, "callChannelList", List.of(buildLobbyRoomChannels(), new LinkedHashMap<String, Object>()));
                 } else if ("getGlobalRoomChannel".equals(fn)) {
                     send(out, "callbackGetGlobalRoomChannel", List.of(List.of()));
                     send(out, "onGetGlobalChannelList", List.of(List.of()));
@@ -2234,11 +2255,15 @@ public class LobbyLoginServer {
                 } else if ("channelAvaliable".equals(fn)) {
                     int chId = 1;
                     if (!rpcParams.isEmpty() && rpcParams.get(0) instanceof Number n) chId = n.intValue();
-                    send(out, "onChannelAvaliable", List.of(chId, 1));
+                    send(out, "onChannelAvaliable", List.of(chId, isFrozenChannel(chId) ? 0 : 1));
                 } else if ("enterChannel".equals(fn)) {
                     int chId = 1;
                     if (rpcParams.size() > 1 && rpcParams.get(1) instanceof Number n) chId = n.intValue();
                     else if (!rpcParams.isEmpty() && rpcParams.get(0) instanceof Number n) chId = n.intValue();
+                    if (isFrozenChannel(chId)) {
+                        send(out, "callEnterChannelSuccess", List.of(-2, chId));
+                        continue;
+                    }
                     String token = !rpcParams.isEmpty() && rpcParams.get(0) instanceof String value ? value : "";
                     LobbySession account = LOBBY_TOKENS.get(token);
                     if (account == null && ACTIVE_SESSIONS.get(session.characterId) != session) {
@@ -2270,6 +2295,10 @@ public class LobbyLoginServer {
                     for (LobbyRoom r : ROOMS.values()) if (r.channelId == session.channelId) rooms.add(r.toListAmf3());
                     send(out, "callBackGetRoomList", List.of(rooms, 1));
                 } else if ("createRoom".equals(fn)) {
+                    if (isFrozenChannel(session.channelId)) {
+                        send(out, "callbackCanNotCreateRoom", List.of(-1));
+                        continue;
+                    }
                     Amf3TypedObject roomObj = rpcParams.isEmpty() ? null : toRoomInfoObject(rpcParams.get(0));
                     if (roomObj == null) {
                         roomObj = new Amf3TypedObject("bean.RoomInfoEx", List.of("sceneId", "raceType", "limitNumber", "roomName"), false);
@@ -2287,7 +2316,7 @@ public class LobbyLoginServer {
                         room.udpPort = room.tcpPort + 1;
                     }
                     leaveCurrentRoom(session);
-                    session.team = 1;
+                    session.team = (profile.team == 2) ? 2 : 1;
                     session.observerFlag = false;
                     session.roomId = rid;
                     room.members.add(session);
@@ -2303,6 +2332,10 @@ public class LobbyLoginServer {
                     int reqRoomId = 0;
                     if (!rpcParams.isEmpty() && rpcParams.get(0) instanceof Number n) reqRoomId = n.intValue();
                     else if (rpcParams.size() > 1 && rpcParams.get(1) instanceof Amf3TypedObject ro) reqRoomId = intField(ro, "roomId", 0);
+                    if (isFrozenChannel(session.channelId)) {
+                        send(out, "callBackRoomNotExist", List.of((double)reqRoomId));
+                        continue;
+                    }
                     LobbyRoom room = findRoomForJoin(reqRoomId, session.channelId);
                     if (room == null) {
                         send(out, "callBackRoomNotExist", List.of((double)reqRoomId));
@@ -2328,7 +2361,7 @@ public class LobbyLoginServer {
                                     try {
                                         send(other.out, "callBackUserJoin", List.of(makeClientRoomUser(session)));
                                         send(other.out, "callBackRefreshCurrentRoom", List.of(refreshed));
-                                        if (room.channelId == BOT_CHANNEL_ID) {
+                                        if (isBotFillChannel(room.channelId)) {
                                             send(other.out, "callBackRefreshUser", List.of(room.userListAmf3()));
                                         }
                                     } catch (Exception ignored) {}
@@ -2355,7 +2388,7 @@ public class LobbyLoginServer {
                         roomSubRaceType = room.subRaceType;
                         roomLimitNumber = room.limitNumber;
                         room.broadcast("callBackRefreshCurrentRoom", List.of(room.toAmf3()));
-                        if (room.channelId == BOT_CHANNEL_ID) {
+                        if (isBotFillChannel(room.channelId)) {
                             room.broadcast("callBackRefreshUser", List.of(room.userListAmf3()));
                             broadcastRoomListChange(room, "callBackChangeRoomData", List.of(room.channelId, room.toListAmf3(), 0));
                         }
@@ -2376,7 +2409,7 @@ public class LobbyLoginServer {
                     LobbyRoom room = ROOMS.get(session.roomId);
                     if (room != null) {
                         room.broadcast("callBackChangeTeam", List.of(session.characterId, newTeam, obs));
-                        if (room.channelId == BOT_CHANNEL_ID) {
+                        if (isBotFillChannel(room.channelId)) {
                             room.broadcast("callBackRefreshCurrentRoom", List.of(room.toAmf3()));
                             room.broadcast("callBackRefreshUser", List.of(room.userListAmf3()));
                         }
@@ -2389,7 +2422,7 @@ public class LobbyLoginServer {
                     LobbyRoom room = ROOMS.get(session.roomId);
                     if (room != null) {
                         room.broadcast("callBackChangeGameToObserver", List.of(session.characterId, obs));
-                        if (room.channelId == BOT_CHANNEL_ID) {
+                        if (isBotFillChannel(room.channelId)) {
                             room.broadcast("callBackRefreshCurrentRoom", List.of(room.toAmf3()));
                             room.broadcast("callBackRefreshUser", List.of(room.userListAmf3()));
                         }
@@ -2450,7 +2483,7 @@ public class LobbyLoginServer {
                     }
                     int humanCount = seats.size();
                     int perSide = totalSlots / 2;
-                    boolean fillBots = room.channelId == BOT_CHANNEL_ID;
+                    boolean fillBots = isBotFillChannel(room.channelId);
                     int t1Bots = fillBots ? Math.max(0, perSide - t1Humans) : 0;
                     int t2Bots = fillBots ? Math.max(0, totalSlots - perSide - t2Humans) : 0;
                     int allyBots = session.team == 1 ? t1Bots : t2Bots;
@@ -2462,11 +2495,11 @@ public class LobbyLoginServer {
                             enemyBots = studioCounts[1];
                         }
                     }
-                    if (isLocalDualBattle() && !isHeadlessBattleBridge() && humanCount < 2) {
+                    if (isFrozenChannel(room.channelId) || (isLocalDualBattle() && !isHeadlessBattleBridge() && humanCount < 2)) {
                         send(out, "callBackStartGameFail", List.of(162));
                         continue;
                     }
-                    if (isHeadlessBattleBridge() || humanCount > 1 || isLocalDualBattle()) {
+                    if (isHeadlessBattleBridge() || (!LOCAL_MULTIPLAYER_FROZEN && (humanCount > 1 || isLocalDualBattle()))) {
                         if (humanCount == 0 || humanCount > 16 || !launchRoomBattle(room, session, seats, allyBots, enemyBots)) {
                             send(out, "callBackStartGameFail", List.of(162));
                             continue;
@@ -3220,7 +3253,7 @@ public class LobbyLoginServer {
             }
             room.broadcast("callBackRefreshCurrentRoom", List.of(room.toAmf3()));
             room.broadcast("callBackUserLeave", List.of((double)rid, session.characterId));
-            if (room.channelId == BOT_CHANNEL_ID) {
+            if (isBotFillChannel(room.channelId)) {
                 room.broadcast("callBackRefreshUser", List.of(room.userListAmf3()));
             }
             broadcastRoomListChange(room, "callBackChangeRoomData", List.of(room.channelId, room.toListAmf3(), 0));

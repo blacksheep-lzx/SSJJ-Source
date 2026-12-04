@@ -119,6 +119,15 @@ RACE_TYPE_TO_MODE = {
     10003: "industrial_03",
 }
 
+RACE_TYPE_CANONICAL = {
+    19: 2019,  # PVP 大头英雄 -> battle server bighead (2019)
+    21: 2003,
+    22: 2003,
+    26: 15,
+    65: 2041,
+}
+SUPPORTED_BATTLE_MODES = set(RACE_TYPE_TO_MODE.values()) | {"blade_personal"}
+
 
 def log(message: str) -> None:
     line = f"[LobbyBattleBridge] {message}"
@@ -409,7 +418,7 @@ def battle_process_running() -> bool:
 
 
 def validate_battle_assets(map_key: str, mode_key: str) -> None:
-    if mode_key not in set(RACE_TYPE_TO_MODE.values()):
+    if mode_key not in SUPPORTED_BATTLE_MODES:
         raise RuntimeError(f"离线战斗端暂不支持模式: {mode_key}")
     has_map = (
         (STREAMING_ASSETS / map_key).exists()
@@ -462,6 +471,7 @@ def prepare_config(profile_path: Path, config_path: Path, template_path: Path | 
             effective_race_type = 2003
         else:
             mode_key = RACE_TYPE_TO_MODE[rt]
+            effective_race_type = RACE_TYPE_CANONICAL.get(rt, rt)
     else:
         mode_key = str(config.get("mode") or "team_ai")
     validate_battle_assets(map_key, mode_key)
