@@ -3,6 +3,7 @@ import com.strikegod.downloader.service.Amf3TypedObject;
 import com.strikegod.downloader.service.Amf3Decoder;
 import java.io.*;
 import java.net.*;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.util.*;
 import java.util.concurrent.*;
@@ -344,6 +345,332 @@ public class LobbyLoginServer {
         LobbySession(DataOutputStream out) { this.out = out; }
     }
 
+    static final class ModeBotCountRule {
+        final boolean enabled;
+        final Integer allyBotCount;
+        final Integer enemyBotCount;
+        final Integer totalBotCount;
+        ModeBotCountRule(boolean enabled, Integer allyBotCount, Integer enemyBotCount, Integer totalBotCount) {
+            this.enabled = enabled;
+            this.allyBotCount = allyBotCount;
+            this.enemyBotCount = enemyBotCount;
+            this.totalBotCount = totalBotCount;
+        }
+    }
+
+    static final class StudioBotOverrides {
+        final boolean botModeOff;
+        final ModeBotCountRule defaultRule;
+        final ModeBotCountRule tdm;
+        final ModeBotCountRule gunKing;
+        final ModeBotCountRule bighead;
+        final ModeBotCountRule blade;
+        final ModeBotCountRule ffa;
+        final ModeBotCountRule explode;
+        final ModeBotCountRule biohazard;
+        final Map<String, ModeBotCountRule> byRaceType;
+        StudioBotOverrides(boolean botModeOff, ModeBotCountRule defaultRule, ModeBotCountRule tdm,
+                ModeBotCountRule gunKing, ModeBotCountRule bighead, ModeBotCountRule blade,
+                ModeBotCountRule ffa, ModeBotCountRule explode, ModeBotCountRule biohazard,
+                Map<String, ModeBotCountRule> byRaceType) {
+            this.botModeOff = botModeOff;
+            this.defaultRule = defaultRule;
+            this.tdm = tdm;
+            this.gunKing = gunKing;
+            this.bighead = bighead;
+            this.blade = blade;
+            this.ffa = ffa;
+            this.explode = explode;
+            this.biohazard = biohazard;
+            this.byRaceType = byRaceType;
+        }
+    }
+
+    static final class SimpleJsonParser {
+        private final String src;
+        private int pos;
+        SimpleJsonParser(String src) { this.src = src; }
+
+        Object parse() {
+            skipWs();
+            Object val = parseValue();
+            skipWs();
+            return val;
+        }
+
+        private void skipWs() {
+            while (pos < src.length()) {
+                char c = src.charAt(pos);
+                if (c == ' ' || c == '\t' || c == '\r' || c == '\n') pos++;
+                else break;
+            }
+        }
+
+        private Object parseValue() {
+            skipWs();
+            if (pos >= src.length()) throw new IllegalArgumentException("Unexpected end of JSON");
+            char c = src.charAt(pos);
+            if (c == '{') return parseObject();
+            if (c == '[') return parseArray();
+            if (c == '"') return parseString();
+            if (c == 't' && src.startsWith("true", pos)) { pos += 4; return Boolean.TRUE; }
+            if (c == 'f' && src.startsWith("false", pos)) { pos += 5; return Boolean.FALSE; }
+            if (c == 'n' && src.startsWith("null", pos)) { pos += 4; return null; }
+            if (c == '-' || (c >= '0' && c <= '9')) return parseNumber();
+            throw new IllegalArgumentException("Unexpected char at " + pos + ": " + c);
+        }
+
+        private Map<String, Object> parseObject() {
+            pos++; // '{'
+            Map<String, Object> map = new LinkedHashMap<>();
+            skipWs();
+            if (pos < src.length() && src.charAt(pos) == '}') { pos++; return map; }
+            while (true) {
+                skipWs();
+                String key = parseString();
+                skipWs();
+                if (pos >= src.length() || src.charAt(pos) != ':') {
+                    throw new IllegalArgumentException("Expected ':' at " + pos);
+                }
+                pos++;
+                Object val = parseValue();
+                map.put(key, val);
+                skipWs();
+                if (pos < src.length() && src.charAt(pos) == ',') { pos++; continue; }
+                if (pos < src.length() && src.charAt(pos) == '}') { pos++; break; }
+                throw new IllegalArgumentException("Expected ',' or '}' at " + pos);
+            }
+            return map;
+        }
+
+        private List<Object> parseArray() {
+            pos++; // '['
+            List<Object> list = new ArrayList<>();
+            skipWs();
+            if (pos < src.length() && src.charAt(pos) == ']') { pos++; return list; }
+            while (true) {
+                list.add(parseValue());
+                skipWs();
+                if (pos < src.length() && src.charAt(pos) == ',') { pos++; continue; }
+                if (pos < src.length() && src.charAt(pos) == ']') { pos++; break; }
+                throw new IllegalArgumentException("Expected ',' or ']' at " + pos);
+            }
+            return list;
+        }
+
+        private String parseString() {
+            if (pos >= src.length() || src.charAt(pos) != '"') {
+                throw new IllegalArgumentException("Expected '\"' at " + pos);
+            }
+            pos++;
+            StringBuilder sb = new StringBuilder();
+            while (pos < src.length()) {
+                char c = src.charAt(pos++);
+                if (c == '"') return sb.toString();
+                if (c == '\\') {
+                    if (pos >= src.length()) throw new IllegalArgumentException("Unterminated escape");
+                    char esc = src.charAt(pos++);
+                    switch (esc) {
+                        case '"': sb.append('"'); break;
+                        case '\\': sb.append('\\'); break;
+                        case '/': sb.append('/'); break;
+                        case 'b': sb.append('\b'); break;
+                        case 'f': sb.append('\f'); break;
+                        case 'n': sb.append('\n'); break;
+                        case 'r': sb.append('\r'); break;
+                        case 't': sb.append('\t'); break;
+                        case 'u':
+                            if (pos + 4 > src.length()) throw new IllegalArgumentException("Invalid unicode escape");
+                            sb.append((char) Integer.parseInt(src.substring(pos, pos + 4), 16));
+                            pos += 4;
+                            break;
+                        default:
+                            throw new IllegalArgumentException("Invalid escape \\" + esc);
+                    }
+                } else {
+                    sb.append(c);
+                }
+            }
+            throw new IllegalArgumentException("Unterminated string");
+        }
+
+        private Number parseNumber() {
+            int start = pos;
+            if (src.charAt(pos) == '-') pos++;
+            while (pos < src.length() && Character.isDigit(src.charAt(pos))) pos++;
+            if (pos < src.length() && src.charAt(pos) == '.') {
+                pos++;
+                while (pos < src.length() && Character.isDigit(src.charAt(pos))) pos++;
+            }
+            if (pos < src.length() && (src.charAt(pos) == 'e' || src.charAt(pos) == 'E')) {
+                pos++;
+                if (pos < src.length() && (src.charAt(pos) == '+' || src.charAt(pos) == '-')) pos++;
+                while (pos < src.length() && Character.isDigit(src.charAt(pos))) pos++;
+            }
+            return Double.parseDouble(src.substring(start, pos));
+        }
+    }
+
+    static final Object STUDIO_OVERRIDES_LOCK = new Object();
+    static volatile Path studioOverridesPathOverride = null;
+    static long studioOverridesMtime = Long.MIN_VALUE;
+    static long studioOverridesSize = -1L;
+    static StudioBotOverrides studioOverridesCache = null;
+
+    static boolean isFreeForAllRaceType(int rt) {
+        return rt == 5 || rt == 9 || rt == 12 || rt == 30 || rt == 64 || rt == 74;
+    }
+
+    static boolean isMeleeOnlyRaceType(int rt) {
+        return rt == 15 || rt == 2041;
+    }
+
+    static boolean isBiohazardRaceType(int rt) {
+        return rt == 6;
+    }
+
+    static boolean isExplodeRaceType(int rt) {
+        return rt == 2;
+    }
+
+    static boolean isPveRaceType(int rt) {
+        return rt == 1001 || rt == 10001 || rt == 10002 || rt == 10003;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static ModeBotCountRule parseModeBotCountRule(Object obj) {
+        if (!(obj instanceof Map<?, ?> m)) return null;
+        boolean enabled = Boolean.TRUE.equals(m.get("enabled"));
+        Integer ally = m.get("ally_bot_count") instanceof Number n ? n.intValue() : null;
+        Integer enemy = m.get("enemy_bot_count") instanceof Number n ? n.intValue() : null;
+        Integer total = m.get("total_bot_count") instanceof Number n ? n.intValue() : null;
+        return new ModeBotCountRule(enabled, ally, enemy, total);
+    }
+
+    static StudioBotOverrides loadStudioBotOverrides() {
+        String ignoreEnv = System.getenv("SSJJ_IGNORE_LOCAL_BOT_MODE");
+        if (ignoreEnv != null && "1".equalsIgnoreCase(ignoreEnv.trim())) return null;
+        try {
+            Path p = studioOverridesPathOverride != null
+                ? studioOverridesPathOverride
+                : projectRoot().resolve("tools").resolve("studio_overrides.local.json");
+            synchronized (STUDIO_OVERRIDES_LOCK) {
+                if (!Files.isRegularFile(p)) {
+                    studioOverridesMtime = Long.MIN_VALUE;
+                    studioOverridesSize = -1L;
+                    studioOverridesCache = null;
+                    return null;
+                }
+                long mtime = Files.getLastModifiedTime(p).toMillis();
+                long size = Files.size(p);
+                if (mtime == studioOverridesMtime && size == studioOverridesSize) {
+                    return studioOverridesCache;
+                }
+                studioOverridesMtime = mtime;
+                studioOverridesSize = size;
+                try {
+                    String text = Files.readString(p, StandardCharsets.UTF_8);
+                    Object rootObj = new SimpleJsonParser(text).parse();
+                    if (!(rootObj instanceof Map<?, ?> root)) {
+                        studioOverridesCache = null;
+                        return null;
+                    }
+                    boolean botModeOff = false;
+                    Object bmObj = root.get("bot_mode");
+                    if (bmObj instanceof String bmStr) {
+                        String norm = bmStr.trim().toLowerCase(Locale.ROOT);
+                        if ("off".equals(norm) || "none".equals(norm) || "zero".equals(norm) || "disabled".equals(norm)) {
+                            botModeOff = true;
+                        }
+                    }
+                    ModeBotCountRule defRule = null, tdm = null, gunKing = null, bighead = null,
+                        blade = null, ffa = null, explode = null, biohazard = null;
+                    Map<String, ModeBotCountRule> byRaceType = new LinkedHashMap<>();
+                    if (root.get("mode_bot_counts") instanceof Map<?, ?> counts) {
+                        defRule = parseModeBotCountRule(counts.get("default"));
+                        tdm = parseModeBotCountRule(counts.get("tdm"));
+                        gunKing = parseModeBotCountRule(counts.get("gun_king"));
+                        bighead = parseModeBotCountRule(counts.get("bighead"));
+                        blade = parseModeBotCountRule(counts.get("blade"));
+                        ffa = parseModeBotCountRule(counts.get("ffa"));
+                        explode = parseModeBotCountRule(counts.get("explode"));
+                        biohazard = parseModeBotCountRule(counts.get("biohazard"));
+                        if (counts.get("by_race_type") instanceof Map<?, ?> byMap) {
+                            for (var entry : byMap.entrySet()) {
+                                if (entry.getKey() == null) continue;
+                                ModeBotCountRule r = parseModeBotCountRule(entry.getValue());
+                                if (r != null) byRaceType.put(String.valueOf(entry.getKey()), r);
+                            }
+                        }
+                    }
+                    studioOverridesCache = new StudioBotOverrides(
+                        botModeOff, defRule, tdm, gunKing, bighead, blade, ffa, explode, biohazard, byRaceType);
+                    return studioOverridesCache;
+                } catch (Exception ex) {
+                    System.err.println("[Lobby] WARNING: failed to parse studio_overrides.local.json: " + ex.getMessage());
+                    studioOverridesCache = null;
+                    return null;
+                }
+            }
+        } catch (Exception ex) {
+            System.err.println("[Lobby] WARNING: failed to access studio_overrides.local.json: " + ex.getMessage());
+            return null;
+        }
+    }
+
+    private static int clampBotCount(int val) {
+        return Math.max(0, Math.min(31, val));
+    }
+
+    static int[] resolveStudioBotCounts(int raceType, int subRaceType, int fallbackAlly, int fallbackEnemy) {
+        if (isPveRaceType(raceType) || raceType == 30) return null;
+        StudioBotOverrides ov = loadStudioBotOverrides();
+        if (ov == null) return null;
+        if (ov.botModeOff) return new int[] { 0, 0, 0 };
+
+        ModeBotCountRule matched = null;
+        ModeBotCountRule byId = ov.byRaceType.get(String.valueOf(raceType));
+        if (byId != null && byId.enabled) {
+            matched = byId;
+        }
+        if (matched == null) {
+            if (isExplodeRaceType(raceType) && ov.explode != null && ov.explode.enabled) {
+                matched = ov.explode;
+            } else if (isBiohazardRaceType(raceType) && ov.biohazard != null && ov.biohazard.enabled) {
+                matched = ov.biohazard;
+            } else if ((isMeleeOnlyRaceType(raceType) || (raceType == 4 && subRaceType == 41) || (raceType == 5 && subRaceType == 52))
+                    && ov.blade != null && ov.blade.enabled) {
+                matched = ov.blade;
+            } else if (raceType == 9 && ov.gunKing != null && ov.gunKing.enabled) {
+                matched = ov.gunKing;
+            } else if (raceType == 2019 && ov.bighead != null && ov.bighead.enabled) {
+                matched = ov.bighead;
+            } else if (isFreeForAllRaceType(raceType) && ov.ffa != null && ov.ffa.enabled) {
+                matched = ov.ffa;
+            } else if ((raceType == 3 || raceType == 2003) && ov.tdm != null && ov.tdm.enabled) {
+                matched = ov.tdm;
+            } else if (ov.defaultRule != null && ov.defaultRule.enabled) {
+                matched = ov.defaultRule;
+            }
+        }
+        if (matched == null) return null;
+
+        if (isFreeForAllRaceType(raceType)) {
+            int total;
+            if (matched.totalBotCount != null) {
+                total = clampBotCount(matched.totalBotCount);
+            } else {
+                int a = matched.allyBotCount != null ? matched.allyBotCount : fallbackAlly;
+                int e = matched.enemyBotCount != null ? matched.enemyBotCount : fallbackEnemy;
+                total = clampBotCount(a + e);
+            }
+            return new int[] { 0, total, 1 };
+        }
+        int ally = matched.allyBotCount != null ? clampBotCount(matched.allyBotCount) : Math.max(0, fallbackAlly);
+        int enemy = matched.enemyBotCount != null ? clampBotCount(matched.enemyBotCount) : Math.max(0, fallbackEnemy);
+        return new int[] { ally, enemy, 0 };
+    }
+
     static void applyProfileToSession(LobbySession s, ProfileManager.Profile p) {
         if (s == null || p == null) return;
         s.playerName = p.playerName;
@@ -384,6 +711,13 @@ public class LobbyLoginServer {
             this.hostVipLv = host.vipLv;
         }
 
+        int hostTeam() {
+            for (LobbySession m : members) {
+                if (m.characterId == hostCharId) return m.team == 2 ? 2 : 1;
+            }
+            return 1;
+        }
+
         int[] visibleBotCounts() {
             if (channelId != BOT_CHANNEL_ID) return new int[] { 0, 0 };
             int t1Humans = 0, t2Humans = 0;
@@ -392,13 +726,43 @@ public class LobbyLoginServer {
                 if (m.team == 2) t2Humans++; else t1Humans++;
             }
             int half = limitNumber / 2;
-            int t1Bots = Math.max(0, half - t1Humans);
-            int t2Bots = Math.max(0, limitNumber - half - t2Humans);
+            int defT1 = Math.max(0, half - t1Humans);
+            int defT2 = Math.max(0, limitNumber - half - t2Humans);
+            int hTeam = hostTeam();
+            int defAlly = (hTeam == 1) ? defT1 : defT2;
+            int defEnemy = (hTeam == 1) ? defT2 : defT1;
+            int[] resolved = resolveStudioBotCounts(raceType, subRaceType, defAlly, defEnemy);
+            if (resolved == null) return new int[] { defT1, defT2 };
+
+            if (resolved[2] == 0) {
+                int rawT1 = (hTeam == 1) ? resolved[0] : resolved[1];
+                int rawT2 = (hTeam == 1) ? resolved[1] : resolved[0];
+                int t1Bots = Math.min(rawT1, Math.max(0, 8 - t1Humans));
+                int t2Bots = Math.min(rawT2, Math.max(0, 8 - t2Humans));
+                return new int[] { t1Bots, t2Bots };
+            }
+
+            int t1Free = Math.max(0, 8 - t1Humans);
+            int t2Free = Math.max(0, 8 - t2Humans);
+            int capped = Math.min(resolved[1], t1Free + t2Free);
+            int desiredTotal = t1Humans + t2Humans + capped;
+            int targetT1 = Math.min(8, Math.max(t1Humans, (desiredTotal + 1) / 2));
+            int t1Bots = Math.min(capped, Math.max(0, targetT1 - t1Humans));
+            int t2Bots = Math.min(capped - t1Bots, t2Free);
+            t1Bots = Math.min(t1Free, capped - t2Bots);
             return new int[] { t1Bots, t2Bots };
         }
 
         int displayLimitNumber() {
-            return limitNumber;
+            int t1Humans = 0, t2Humans = 0;
+            for (LobbySession m : members) {
+                if (m.observerFlag) continue;
+                if (m.team == 2) t2Humans++; else t1Humans++;
+            }
+            int[] bots = visibleBotCounts();
+            int dispAccess = members.size() + bots[0] + bots[1];
+            int maxSide = Math.max(t1Humans + bots[0], t2Humans + bots[1]);
+            return Math.min(16, Math.max(limitNumber, Math.max(dispAccess, maxSide * 2)));
         }
 
         int displayAccessNumber() {
@@ -459,15 +823,20 @@ public class LobbyLoginServer {
             int[] bots = visibleBotCounts();
             int t1Bots = bots[0];
             int t2Bots = bots[1];
+            int hTeam = hostTeam();
+            boolean ffa = isFreeForAllRaceType(raceType);
+            String t1Prefix = ffa ? "[人机] AI-" : (hTeam == 1 ? "[人机] 友方AI-" : "[人机] 敌方AI-");
+            String t2Prefix = ffa ? "[人机] AI-" : (hTeam == 2 ? "[人机] 友方AI-" : "[人机] 敌方AI-");
             var list = new ArrayList<Object>(members.size() + t1Bots + t2Bots);
             for (LobbySession m : members) {
                 list.add(makeClientRoomUser(m));
             }
             for (int i = 0; i < t1Bots; i++) {
-                list.add(makeBotRoomUser(900000100.0 + i, "[人机] 友方AI-" + (i + 1), 1));
+                list.add(makeBotRoomUser(900000100.0 + i, t1Prefix + (i + 1), 1));
             }
             for (int i = 0; i < t2Bots; i++) {
-                list.add(makeBotRoomUser(900000200.0 + i, "[人机] 敌方AI-" + (i + 1), 2));
+                int idx = ffa ? (t1Bots + i + 1) : (i + 1);
+                list.add(makeBotRoomUser(900000200.0 + i, t2Prefix + idx, 2));
             }
             return list;
         }
@@ -2008,6 +2377,7 @@ public class LobbyLoginServer {
                     if (room != null) {
                         room.broadcast("callBackChangeTeam", List.of(session.characterId, newTeam, obs));
                         if (room.channelId == BOT_CHANNEL_ID) {
+                            room.broadcast("callBackRefreshCurrentRoom", List.of(room.toAmf3()));
                             room.broadcast("callBackRefreshUser", List.of(room.userListAmf3()));
                         }
                     } else {
@@ -2020,6 +2390,7 @@ public class LobbyLoginServer {
                     if (room != null) {
                         room.broadcast("callBackChangeGameToObserver", List.of(session.characterId, obs));
                         if (room.channelId == BOT_CHANNEL_ID) {
+                            room.broadcast("callBackRefreshCurrentRoom", List.of(room.toAmf3()));
                             room.broadcast("callBackRefreshUser", List.of(room.userListAmf3()));
                         }
                     } else {
@@ -2084,6 +2455,13 @@ public class LobbyLoginServer {
                     int t2Bots = fillBots ? Math.max(0, totalSlots - perSide - t2Humans) : 0;
                     int allyBots = session.team == 1 ? t1Bots : t2Bots;
                     int enemyBots = session.team == 1 ? t2Bots : t1Bots;
+                    if (fillBots) {
+                        int[] studioCounts = resolveStudioBotCounts(room.raceType, room.subRaceType, allyBots, enemyBots);
+                        if (studioCounts != null) {
+                            allyBots = studioCounts[0];
+                            enemyBots = studioCounts[1];
+                        }
+                    }
                     if (isLocalDualBattle() && !isHeadlessBattleBridge() && humanCount < 2) {
                         send(out, "callBackStartGameFail", List.of(162));
                         continue;
@@ -2178,7 +2556,14 @@ public class LobbyLoginServer {
                     String[] resolvedRole = resolveCareerAndSkin(latestProfile, avatarPresetIdx, latestProfile.team);
                     session.career = resolvedRole[0];
                     session.selectedBagIndex = latestProfile.selectedBagIndex;
-                    launchBattleClient(resolvedRole[0], resolvedRole[1], latestProfile.selectedBagIndex, 12, 2003, latestProfile.team, 4, 5, 1, 27100, 27101);
+                    int raceAllyBots = 4;
+                    int raceEnemyBots = 5;
+                    int[] raceStudioCounts = resolveStudioBotCounts(2003, 0, raceAllyBots, raceEnemyBots);
+                    if (raceStudioCounts != null) {
+                        raceAllyBots = raceStudioCounts[0];
+                        raceEnemyBots = raceStudioCounts[1];
+                    }
+                    launchBattleClient(resolvedRole[0], resolvedRole[1], latestProfile.selectedBagIndex, 12, 2003, latestProfile.team, raceAllyBots, raceEnemyBots, 1, 27100, 27101);
                     send(out, "onStartRaceMatch", List.of(1));
                 } else if ("equip".equals(fn)) {
                     int bagIdx = 0;

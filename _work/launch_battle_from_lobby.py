@@ -227,6 +227,9 @@ def weapon_skin(profile: dict, item: dict | None) -> str:
     return resolve_skin_codename(value)
 
 
+DEFAULT_MELEE_SLOT = {"storageId": 10000009, "tid": 9, "codeName": "dagger"}
+
+
 def bag_weapons(profile: dict, bag: dict) -> dict:
     bag_src = bag if isinstance(bag, dict) else {}
     has_main_slot = any(isinstance(bag_src.get(k), dict) for k in ("master", "secondary", "closed", "bom1"))
@@ -238,7 +241,9 @@ def bag_weapons(profile: dict, bag: dict) -> dict:
             **bag_src,
         }
     else:
-        bag_eff = bag_src
+        bag_eff = dict(bag_src)
+    if not weapon_code(bag_eff, "closed"):
+        bag_eff["closed"] = DEFAULT_MELEE_SLOT
     primary = bag_eff.get("master")
     secondary = bag_eff.get("secondary")
     melee = bag_eff.get("closed")
@@ -462,14 +467,6 @@ def prepare_config(profile_path: Path, config_path: Path, template_path: Path | 
     validate_battle_assets(map_key, mode_key)
 
     battle_bags = [bag_weapons(profile, bag) for bag in bags[:5]]
-    def has_any_weapon(b: dict) -> bool:
-        return bool(b.get("primary") or b.get("secondary") or b.get("melee"))
-
-    if not has_any_weapon(battle_bags[active_bag]):
-        fallback_bag = next((i for i, b in enumerate(battle_bags) if has_any_weapon(b)), -1)
-        if fallback_bag < 0:
-            raise RuntimeError("当前所有背包均未装备武器，请至少在出战背包中装备一把武器")
-        active_bag = fallback_bag
 
     avatar_bag_idx = max(0, min(1, int(profile.get("selectedAvatarBagIndex", 0) or 0)))
     avatar_bag = bags[avatar_bag_idx]
@@ -514,7 +511,7 @@ def prepare_config(profile_path: Path, config_path: Path, template_path: Path | 
                 start_skin = cur_bag[s_key]
                 break
         else:
-            start_wpn = "m4a1"
+            start_wpn = "dagger"
             start_skin = ""
     config["weapon"] = start_wpn
     config["weapon_skin"] = start_skin

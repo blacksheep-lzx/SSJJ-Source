@@ -1749,7 +1749,7 @@ namespace SSJJ.Server
                 if (loadout != null ? loadout.Get(bagId, s) != null : !string.IsNullOrWhiteSpace(bag.GetSlotWeapon(s)))
                     return s;
             }
-            return 0;
+            return 3;
         }
 
         private static void ApplyWeaponSlotSwitch(ServerConfig cfg, GameTables tables, HumanRuntime human, DecodedUserCmd cmd, bool meleeOnly, int curMs)
@@ -1760,8 +1760,7 @@ namespace SSJJ.Server
             human.Loadout = activeLoadout;
             if (p.IsDead)
             {
-                if (p.CanChangeBag && cmd.BagId >= 1 && cmd.BagId <= bags.Count && cmd.BagId != p.CurrentBagId
-                    && ResolveBagStartSlot(activeLoadout, bags[cmd.BagId - 1], cmd.BagId, meleeOnly) != 0)
+                if (p.CanChangeBag && cmd.BagId >= 1 && cmd.BagId <= bags.Count && cmd.BagId != p.CurrentBagId)
                 {
                     p.CurrentBagId = cmd.BagId;
                     cfg.SetHumanActiveBag(p.CharacterId, cmd.BagId);
@@ -1805,7 +1804,6 @@ namespace SSJJ.Server
             {
                 if (bagId == p.CurrentBagId) return;
                 int bagStartSlot = ResolveBagStartSlot(activeLoadout, bags[bagId - 1], bagId, meleeOnly);
-                if (bagStartSlot == 0) return;
                 slot = bagStartSlot;
                 weaponIndex = bagStartSlot;
                 sourceSlot = bagStartSlot;

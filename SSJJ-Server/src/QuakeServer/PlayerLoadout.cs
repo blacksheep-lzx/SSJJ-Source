@@ -38,6 +38,15 @@ public sealed class PlayerLoadout
                         CarriedWeapon.FromConfig(name, bag.GetSlotSkin(storageSlot), tables.GetWeapon(name), bag.GetSlotId(storageSlot)));
                 }
             }
+            if (!_weapons.ContainsKey((bagIdx + 1, 3)))
+            {
+                string fallbackMelee = tables.ResolveWeaponName("dagger", team);
+                if (!string.IsNullOrWhiteSpace(fallbackMelee))
+                {
+                    _weapons.Add((bagIdx + 1, 3),
+                        CarriedWeapon.FromConfig(fallbackMelee, "", tables.GetWeapon(fallbackMelee), 10000009));
+                }
+            }
         }
     }
 
